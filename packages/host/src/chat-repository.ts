@@ -16,6 +16,8 @@ interface ChatSessionRow {
   id: string;
   title: string | null;
   status: ChatSessionStatus;
+  pinned: number;
+  version: number;
   engagement_id: string | null;
   task_id: string | null;
   active_task_id: string | null;
@@ -69,16 +71,18 @@ export class ChatSessionRepository {
     this.db
       .prepare(
         `INSERT INTO chat_sessions
-          (id, title, status, engagement_id, task_id, active_task_id, pi_session_file, model,
+          (id, title, status, pinned, version, engagement_id, task_id, active_task_id, pi_session_file, model,
            approval_mode, loop_mode, max_loop_iterations,
            budget_envelope_json, budget_state_json, active_turn_id,
            turn_lease_expires_at, created_at, updated_at, last_activity_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
         record.title,
         record.status,
+        record.pinned ? 1 : 0,
+        record.version,
         record.engagementId,
         record.taskId,
         record.activeTaskId,
@@ -308,6 +312,8 @@ export class ChatSessionRepository {
       id: row.id,
       title: row.title,
       status: row.status,
+      pinned: row.pinned !== 0,
+      version: Math.max(1, row.version),
       engagementId: row.engagement_id,
       taskId: row.task_id,
       activeTaskId: row.active_task_id,

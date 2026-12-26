@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.2.1",
+    "@screwllum/composition": "workspace:*",
     "@screwllum/core": "workspace:*",
     "@screwllum/host": "workspace:*",
     "@screwllum/plugin-pi": "workspace:*",

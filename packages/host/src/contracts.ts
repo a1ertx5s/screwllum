@@ -10,11 +10,16 @@ import type { ChatSessionService } from './chat-sessions.js';
 import type { EngagementService } from './engagement.js';
 import type { EngineService } from './engine.js';
 import type { EvidenceService } from './evidence.js';
+import type { EventsService } from './events.js';
 import type { FindingService } from './findings.js';
+import type { IdempotencyService } from './idempotency.js';
+import type { NotificationsService } from './notifications.js';
 import type { OperatorService } from './operator.js';
 import type { PolicyService } from './policy.js';
+import type { SettingsService } from './settings.js';
 import type { StoreService } from './store.js';
 import type { ToolGatewayService } from './tools.js';
+import type { WorkspaceService } from './workspace.js';
 
 /**
  * The host package owns the Cordis type surface for its first-party services.
@@ -37,6 +42,11 @@ declare module '@deepseek-ai/cordis' {
     screwPiChat: ChatAgentRuntime;
     screwOperator: OperatorService;
     screwArtifacts: ArtifactService;
+    screwEvents: EventsService;
+    screwIdempotency: IdempotencyService;
+    screwSettings: SettingsService;
+    screwWorkspace: WorkspaceService;
+    screwNotifications: NotificationsService;
     /** Optional execution plugin; absent in M2a unless a runtime/executor plugin is mounted. */
     screwExecutor?: ToolExecutor;
   }

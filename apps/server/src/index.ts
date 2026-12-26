@@ -1,8 +1,121 @@
-/**
- * Process entry point placeholder for the Web MVP.
- *
- * M1 will parse runtime options, bootstrap the Web Cordis profile through
- * @screwllum/composition, mount WebApiPlugin, and handle graceful shutdown.
- * No HTTP or business logic belongs in this app root.
- */
-export {};
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { Context } from '@deepseek-ai/cordis';
+import { createScrewllumRuntime } from '@screwllum/composition';
+import { WebApiPlugin } from '@screwllum/web-api';
+
+export interface WebServerOptions {
+  home?: string;
+  host?: string;
+  port?: number;
+  staticDir?: string;
+  model?: string;
+}
+
+export interface RunningWebServer {
+  ctx: Context;
+  url: string;
+  close(): Promise<void>;
+}
+
+function loopbackHost(value: string): string {
+  if (value === '127.0.0.1' || value === '::1' || value === 'localhost') return value;
+  throw new Error(
+    `The Web MVP has no authentication and only supports loopback hosts, got: ${value}`,
+  );
+}
+
+function defaultStaticDir(): string | undefined {
+  const candidate = resolve(process.cwd(), 'screwllum-ui', 'dist');
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+/** Start the real Web profile for tests and the CLI entry point. */
+export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
+  const home = resolve(options.home ?? process.env.SCREWLLUM_HOME ?? join(homedir(), '.screwllum'));
+  const host = loopbackHost(options.host ?? process.env.SCREWLLUM_WEB_HOST ?? '127.0.0.1');
+  const port = options.port ?? 3840;
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error(`Invalid port: ${port}`);
+  const staticDir = options.staticDir ?? process.env.SCREWLLUM_STATIC_DIR ?? defaultStaticDir();
+  const model = options.model ?? process.env.SCREWLLUM_MODEL;
+  const ctx = await createScrewllumRuntime({
+    profile: 'web',
+    storePath: join(home, 'screwllum.db'),
+    agentDir: join(home, 'pi'),
+    ...(model === undefined ? {} : { model }),
+  });
+  try {
+    await ctx.plugin(WebApiPlugin, {
+      host,
+      port,
+      ...(staticDir === undefined ? {} : { staticDir }),
+      heartbeatMs: 15_000,
+      logger: false,
+    });
+  } catch (error) {
+    await ctx.fiber.dispose();
+    throw error;
+  }
+  return {
+    ctx,
+    url: ctx.screwWebApi.url,
+    close: async () => ctx.fiber.dispose(),
+  };
+}
+
+interface ParsedArgs extends WebServerOptions {}
+
+function parseArgs(argv: string[]): ParsedArgs {
+  const options: ParsedArgs = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    const value = (): string => {
+      const next = argv[index + 1];
+      if (next === undefined) throw new Error(`Missing value for ${arg ?? ''}`);
+      index += 1;
+      return next;
+    };
+    if (arg === '--home') options.home = value();
+    else if (arg === '--host') options.host = value();
+    else if (arg === '--port') options.port = Number(value());
+    else if (arg === '--static-dir') options.staticDir = value();
+    else if (arg === '--model') options.model = value();
+    else if (arg === '--help' || arg === '-h') {
+      process.stdout.write(
+        'Usage: node dist/src/index.js [--home dir] [--host loopback] [--port n] [--static-dir dir] [--model provider/model]\n',
+      );
+      process.exit(0);
+    } else {
+      throw new Error(`Unknown option: ${arg ?? ''}`);
+    }
+  }
+  return options;
+}
+
+async function main(): Promise<void> {
+  const options = parseArgs(process.argv.slice(2));
+  const server = await startWebServer(options);
+  process.stdout.write(
+    `Screwllum Web API listening on ${server.url} (contract 0.3.0-mvp.1, loopback only)\n`,
+  );
+  await new Promise<void>((resolvePromise) => {
+    let stopping = false;
+    const stop = (): void => {
+      if (stopping) return;
+      stopping = true;
+      void server.close().finally(() => resolvePromise());
+    };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  });
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && pathToFileURL(resolve(entry)).href === import.meta.url) {
+  main().catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  });
+}

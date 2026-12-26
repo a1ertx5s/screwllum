@@ -1249,6 +1249,9 @@ const OperatorPluginConfigSchema = Schema.object({
   defaultMaxWorkers: Schema.number(),
   leaseMs: Schema.number(),
   defaultModel: Schema.string(),
+  defaultApprovalMode: Schema.string(),
+  defaultLoopMode: Schema.string(),
+  defaultMaxLoopIterations: Schema.number(),
 });
 
 export const OperatorPlugin: Plugin.Object<OperatorServiceConfig> = {

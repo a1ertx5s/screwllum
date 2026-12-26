@@ -74,6 +74,8 @@ export class ChatSessionService extends Service {
       id: newId('session'),
       title: input.title?.trim() || null,
       status: 'open',
+      pinned: false,
+      version: 1,
       engagementId: null,
       taskId: null,
       activeTaskId: null,

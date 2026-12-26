@@ -375,6 +375,44 @@ const MIGRATIONS: readonly Migration[] = [
       WHERE task_id IS NOT NULL AND active_task_id IS NULL;
     `,
   },
+  {
+    version: 10,
+    name: 'web_runtime_foundation',
+    sql: `
+      CREATE TABLE workspace_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        session_id TEXT,
+        task_id TEXT,
+        turn_id TEXT,
+        node_id TEXT,
+        payload_json TEXT NOT NULL
+      );
+      CREATE INDEX events_occurred_at_idx ON events (occurred_at);
+      CREATE INDEX events_type_idx ON events (type);
+
+      CREATE TABLE idempotency_records (
+        scope_key TEXT PRIMARY KEY,
+        request_hash TEXT NOT NULL,
+        status_code INTEGER NOT NULL,
+        response_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      );
+      CREATE INDEX idempotency_records_expires_idx
+        ON idempotency_records (expires_at);
+
+      ALTER TABLE chat_sessions ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE chat_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 /**
@@ -388,6 +426,7 @@ export class StoreService extends Service {
   private readonly config: StorePluginConfig;
   private closed = false;
   private transactionDepth = 0;
+  private afterCommitCallbacks: Array<() => void> = [];
 
   constructor(ctx: Context, config: StorePluginConfig) {
     super(ctx, 'screwStore');
@@ -455,8 +494,18 @@ export class StoreService extends Service {
     try {
       const result = fn(this.db);
       this.db.exec('COMMIT');
+      const callbacks = this.afterCommitCallbacks;
+      this.afterCommitCallbacks = [];
+      for (const callback of callbacks) {
+        try {
+          callback();
+        } catch {
+          // Delivery/wakeup callbacks must never turn a committed write into a failure.
+        }
+      }
       return result;
     } catch (error) {
+      this.afterCommitCallbacks = [];
       try {
         this.db.exec('ROLLBACK');
       } catch {
@@ -466,6 +515,20 @@ export class StoreService extends Service {
     } finally {
       this.transactionDepth -= 1;
     }
+  }
+
+  /**
+   * Register a process-local notification to run only after the outer
+   * transaction commits. If called outside a transaction it runs immediately.
+   * Delivery is best-effort; durable state/events must already be in SQLite.
+   */
+  afterCommit(callback: () => void): void {
+    if (this.closed) throw new Error('screwStore is closed');
+    if (this.transactionDepth > 0) {
+      this.afterCommitCallbacks.push(callback);
+      return;
+    }
+    callback();
   }
 
   appendActivity(input: AppendActivityInput): ActivityRecord {
@@ -536,6 +599,7 @@ export class StoreService extends Service {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.afterCommitCallbacks = [];
     this.db.close();
   }
 }

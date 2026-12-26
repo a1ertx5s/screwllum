@@ -21,6 +21,8 @@ export interface ChatSessionRecord {
   id: string;
   title: string | null;
   status: ChatSessionStatus;
+  pinned: boolean;
+  version: number;
   engagementId: string | null;
   taskId: string | null;
   activeTaskId: string | null;
