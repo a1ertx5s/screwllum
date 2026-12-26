@@ -4,6 +4,7 @@ import { createCliHost } from './runtime.js';
 import { runTui } from './tui.js';
 import { runM1Command } from './commands.js';
 import { runM3Command } from './m3.js';
+import { runChatCommand } from './chat.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,6 +13,8 @@ export const VERSION = '0.0.0-m3';
 const HELP = `Screwllum — authorized security testing agent (M3)
 
 Usage:
+  screwllum chat [--continue] [--resume <session-id>] [--json]
+                 [--max-total-turns N] [--max-total-tool-calls N] [--max-topups N]
   screwllum doctor [--json]
   screwllum engagement create --file <engagement.yaml> [--json]
   screwllum engagement list [--json]
@@ -131,6 +134,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   }
   if (command === 'doctor') {
     return runDoctor(rest.includes('--json'));
+  }
+  if (command === 'chat') {
+    return runChatCommand(rest);
   }
   if (command === 'tui') {
     return runTuiCommand();

@@ -4,11 +4,13 @@ import { dirname, join } from 'node:path';
 import {
   ApprovalPlugin,
   BudgetPlugin,
+  ChatSessionsPlugin,
   EngagementPlugin,
   EnginePlugin,
   EvidencePlugin,
   FindingPlugin,
   HttpProbeExecutorPlugin,
+  OperatorPlugin,
   PolicyPlugin,
   StorePlugin,
   ToolsPlugin,
@@ -23,6 +25,8 @@ export interface CliHostOptions {
   agentDir?: string;
   evidenceDir?: string;
   model?: string;
+  chatDir?: string;
+  reportDir?: string;
 }
 
 /**
@@ -39,8 +43,10 @@ export async function createCliHost(options: CliHostOptions): Promise<Context> {
       : join(dirname(options.storePath), 'evidence'));
   const piConfig = defaultPiPluginConfig(options.agentDir);
   if (options.model !== undefined) piConfig.defaultModel = options.model;
+  const dataDir = options.storePath === ':memory:' ? tmpdir() : dirname(options.storePath);
   try {
     await ctx.plugin(StorePlugin, { path: options.storePath });
+    await ctx.plugin(ChatSessionsPlugin);
     await ctx.plugin(BudgetPlugin);
     await ctx.plugin(EngagementPlugin);
     await ctx.plugin(FindingPlugin);
@@ -54,6 +60,10 @@ export async function createCliHost(options: CliHostOptions): Promise<Context> {
     });
     await ctx.plugin(PiPlugin, piConfig);
     await ctx.plugin(EnginePlugin);
+    await ctx.plugin(OperatorPlugin, {
+      sessionDir: options.chatDir ?? join(dataDir, 'chat'),
+      reportDir: options.reportDir ?? join(dataDir, 'reports'),
+    });
     return ctx;
   } catch (error) {
     await ctx.fiber.dispose();
