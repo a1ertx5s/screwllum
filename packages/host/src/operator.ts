@@ -9,7 +9,9 @@ import {
   type AgentToolHandler,
   type AgentToolResult,
   type BudgetAmounts,
+  type ChatApprovalMode,
   type ChatBudgetEnvelope,
+  type ChatLoopMode,
   type ChatSessionRecord,
   type ChatTurnEvent,
   type ChatTurnHandle,
@@ -43,6 +45,9 @@ export interface OperatorServiceConfig {
   defaultMaxWorkers?: number;
   leaseMs?: number;
   defaultModel?: string;
+  defaultApprovalMode?: ChatApprovalMode;
+  defaultLoopMode?: ChatLoopMode;
+  defaultMaxLoopIterations?: number;
 }
 
 interface ResolvedOperatorConfig {
@@ -54,6 +59,9 @@ interface ResolvedOperatorConfig {
   defaultMaxWorkers: number;
   leaseMs: number;
   defaultModel?: string;
+  defaultApprovalMode: ChatApprovalMode;
+  defaultLoopMode: ChatLoopMode;
+  defaultMaxLoopIterations: number;
 }
 
 class OperatorToolError extends Error {
@@ -235,6 +243,9 @@ export class OperatorService extends Service {
       defaultMaxWorkers: config.defaultMaxWorkers ?? 3,
       leaseMs: config.leaseMs ?? 120_000,
       ...(config.defaultModel === undefined ? {} : { defaultModel: config.defaultModel }),
+      defaultApprovalMode: config.defaultApprovalMode ?? 'self-approve',
+      defaultLoopMode: config.defaultLoopMode ?? 'autonomous',
+      defaultMaxLoopIterations: config.defaultMaxLoopIterations ?? 8,
     };
     mkdirSync(this.config.sessionDir, { recursive: true });
     mkdirSync(this.config.reportDir, { recursive: true });
@@ -245,6 +256,9 @@ export class OperatorService extends Service {
     maxTotalTurns?: number;
     maxTotalToolCalls?: number;
     maxTopups?: number;
+    approvalMode?: ChatApprovalMode;
+    loopMode?: ChatLoopMode;
+    maxLoopIterations?: number;
   }): ChatSessionRecord {
     const envelope: ChatBudgetEnvelope = {
       ...this.config.defaultBudgetEnvelope,
@@ -257,7 +271,22 @@ export class OperatorService extends Service {
     return this.host.screwChatSessions.createSession({
       budgetEnvelope: envelope,
       model: input?.model ?? this.config.defaultModel ?? null,
+      approvalMode: input?.approvalMode ?? this.config.defaultApprovalMode,
+      loopMode: input?.loopMode ?? this.config.defaultLoopMode,
+      maxLoopIterations:
+        input?.maxLoopIterations ?? this.config.defaultMaxLoopIterations,
     });
+  }
+
+  configureSession(
+    sessionId: string,
+    patch: {
+      approvalMode?: ChatApprovalMode;
+      loopMode?: ChatLoopMode;
+      maxLoopIterations?: number;
+    },
+  ): ChatSessionRecord {
+    return this.host.screwChatSessions.configureSession(sessionId, patch);
   }
 
   resumeLatest(): ChatSessionRecord | undefined {

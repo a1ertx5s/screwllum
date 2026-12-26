@@ -2,6 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import type {
   ChatBudgetEnvelope,
   ChatBudgetState,
+  ChatApprovalMode,
+  ChatLoopMode,
   ChatMessageRecord,
   ChatSessionRecord,
   ChatSessionStatus,
@@ -18,6 +20,9 @@ interface ChatSessionRow {
   task_id: string | null;
   pi_session_file: string | null;
   model: string | null;
+  approval_mode: ChatApprovalMode;
+  loop_mode: ChatLoopMode;
+  max_loop_iterations: number;
   budget_envelope_json: string;
   budget_state_json: string;
   active_turn_id: string | null;
@@ -64,9 +69,10 @@ export class ChatSessionRepository {
       .prepare(
         `INSERT INTO chat_sessions
           (id, title, status, engagement_id, task_id, pi_session_file, model,
+           approval_mode, loop_mode, max_loop_iterations,
            budget_envelope_json, budget_state_json, active_turn_id,
            turn_lease_expires_at, created_at, updated_at, last_activity_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -76,6 +82,9 @@ export class ChatSessionRepository {
         record.taskId,
         record.piSessionFile,
         record.model,
+        record.approvalMode,
+        record.loopMode,
+        record.maxLoopIterations,
         JSON.stringify(record.budgetEnvelope),
         JSON.stringify(record.budgetState),
         record.activeTurnId,
@@ -91,6 +100,13 @@ export class ChatSessionRepository {
     const row = this.db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(id) as
       | ChatSessionRow
       | undefined;
+    return row === undefined ? undefined : this.map(row);
+  }
+
+  getByTaskId(taskId: string): ChatSessionRecord | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM chat_sessions WHERE task_id = ?')
+      .get(taskId) as ChatSessionRow | undefined;
     return row === undefined ? undefined : this.map(row);
   }
 
@@ -149,6 +165,27 @@ export class ChatSessionRepository {
     const result = this.db
       .prepare('UPDATE chat_sessions SET model = ?, updated_at = ? WHERE id = ?')
       .run(model, updatedAt, id);
+    return result.changes === 0 ? undefined : this.get(id);
+  }
+
+  updatePolicy(
+    id: string,
+    policy: { approvalMode: ChatApprovalMode; loopMode: ChatLoopMode; maxLoopIterations: number },
+    updatedAt: string,
+  ): ChatSessionRecord | undefined {
+    const result = this.db
+      .prepare(
+        `UPDATE chat_sessions
+         SET approval_mode = ?, loop_mode = ?, max_loop_iterations = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        policy.approvalMode,
+        policy.loopMode,
+        policy.maxLoopIterations,
+        updatedAt,
+        id,
+      );
     return result.changes === 0 ? undefined : this.get(id);
   }
 
@@ -227,6 +264,9 @@ export class ChatSessionRepository {
       taskId: row.task_id,
       piSessionFile: row.pi_session_file,
       model: row.model,
+      approvalMode: row.approval_mode,
+      loopMode: row.loop_mode,
+      maxLoopIterations: row.max_loop_iterations,
       budgetEnvelope: parseJson<ChatBudgetEnvelope>(row.budget_envelope_json),
       budgetState: parseJson<ChatBudgetState>(row.budget_state_json),
       activeTurnId: row.active_turn_id,

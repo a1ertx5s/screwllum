@@ -2,6 +2,8 @@ import type { AgentToolResult, JsonObject, JsonValue } from './agent-runtime.js'
 
 export const CHAT_SESSION_STATUSES = ['open', 'archived'] as const;
 export type ChatSessionStatus = (typeof CHAT_SESSION_STATUSES)[number];
+export type ChatApprovalMode = 'human' | 'self-approve';
+export type ChatLoopMode = 'single' | 'autonomous';
 
 export interface ChatBudgetEnvelope {
   maxTotalTurns: number;
@@ -23,6 +25,9 @@ export interface ChatSessionRecord {
   taskId: string | null;
   piSessionFile: string | null;
   model: string | null;
+  approvalMode: ChatApprovalMode;
+  loopMode: ChatLoopMode;
+  maxLoopIterations: number;
   budgetEnvelope: ChatBudgetEnvelope;
   budgetState: ChatBudgetState;
   activeTurnId: string | null;

@@ -7,6 +7,7 @@ import {
   type JsonObject,
 } from '@screwllum/core';
 import { newId } from './ids.js';
+import { ChatSessionRepository } from './chat-repository.js';
 import { ApprovalRepository } from './repositories.js';
 import type {} from './contracts.js';
 
@@ -36,6 +37,7 @@ function sleep(ms: number): Promise<void> {
 
 export class ApprovalService extends Service {
   private readonly repo: ApprovalRepository;
+  private readonly chatSessions: ChatSessionRepository;
 
   constructor(
     private readonly host: Context,
@@ -43,6 +45,7 @@ export class ApprovalService extends Service {
   ) {
     super(host, 'screwApprovals');
     this.repo = new ApprovalRepository(host.screwStore.database);
+    this.chatSessions = new ChatSessionRepository(host.screwStore.database);
   }
 
   request(input: RequestApprovalInput): ApprovalRecord {
@@ -72,6 +75,14 @@ export class ApprovalService extends Service {
       message: `Approval ${record.id} requested for ${input.capability}.`,
       data: { approvalId: record.id, actionDigest: input.actionDigest },
     });
+    if (this.chatSessions.getByTaskId(input.taskId)?.approvalMode === 'self-approve') {
+      return this.decide(
+        record.id,
+        'approved',
+        'self-approve-mode',
+        'auto-approved by autonomous session policy',
+      );
+    }
     return record;
   }
 

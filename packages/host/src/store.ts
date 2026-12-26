@@ -309,6 +309,15 @@ const MIGRATIONS: readonly Migration[] = [
         ON chat_tool_calls (session_id, turn_id);
     `,
   },
+  {
+    version: 8,
+    name: 'chat_operator_policy',
+    sql: `
+      ALTER TABLE chat_sessions ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'human';
+      ALTER TABLE chat_sessions ADD COLUMN loop_mode TEXT NOT NULL DEFAULT 'single';
+      ALTER TABLE chat_sessions ADD COLUMN max_loop_iterations INTEGER NOT NULL DEFAULT 8;
+    `,
+  },
 ];
 
 /**

@@ -3,8 +3,10 @@ import {
   DomainValidationError,
   type AgentToolCall,
   type AgentToolResult,
+  type ChatApprovalMode,
   type ChatBudgetEnvelope,
   type ChatBudgetState,
+  type ChatLoopMode,
   type ChatMessageRecord,
   type ChatSessionRecord,
   type ChatToolCallRecord,
@@ -59,6 +61,9 @@ export class ChatSessionService extends Service {
     budgetEnvelope: ChatBudgetEnvelope;
     model?: string | null;
     title?: string | null;
+    approvalMode?: ChatApprovalMode;
+    loopMode?: ChatLoopMode;
+    maxLoopIterations?: number;
   }): ChatSessionRecord {
     const now = new Date().toISOString();
     const record: ChatSessionRecord = {
@@ -69,6 +74,9 @@ export class ChatSessionService extends Service {
       taskId: null,
       piSessionFile: null,
       model: input.model ?? null,
+      approvalMode: input.approvalMode ?? 'human',
+      loopMode: input.loopMode ?? 'single',
+      maxLoopIterations: input.maxLoopIterations ?? 8,
       budgetEnvelope: normalizeEnvelope(input.budgetEnvelope),
       budgetState: { allocatedTurns: 0, allocatedToolCalls: 0, topups: 0 },
       activeTurnId: null,
@@ -78,12 +86,32 @@ export class ChatSessionService extends Service {
       lastActivityAt: now,
       archivedAt: null,
     };
+    if (
+      record.approvalMode !== 'human' &&
+      record.approvalMode !== 'self-approve'
+    ) {
+      throw new DomainValidationError(`Unknown approval mode: ${String(record.approvalMode)}`);
+    }
+    if (record.loopMode !== 'single' && record.loopMode !== 'autonomous') {
+      throw new DomainValidationError(`Unknown loop mode: ${String(record.loopMode)}`);
+    }
+    if (
+      !Number.isInteger(record.maxLoopIterations) ||
+      record.maxLoopIterations < 1 ||
+      record.maxLoopIterations > 100
+    ) {
+      throw new DomainValidationError('maxLoopIterations must be an integer between 1 and 100');
+    }
     this.sessions.insert(record);
     return this.sessions.get(record.id) ?? record;
   }
 
   getSession(id: string): ChatSessionRecord | undefined {
     return this.sessions.get(id);
+  }
+
+  getSessionByTaskId(taskId: string): ChatSessionRecord | undefined {
+    return this.sessions.getByTaskId(taskId);
   }
 
   listSessions(): ChatSessionRecord[] {
@@ -227,6 +255,42 @@ export class ChatSessionService extends Service {
   setModel(sessionId: string, model: string): ChatSessionRecord {
     const updated = this.sessions.setModel(sessionId, model, new Date().toISOString());
     if (updated === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    return updated;
+  }
+
+  configureSession(
+    sessionId: string,
+    patch: {
+      approvalMode?: ChatApprovalMode;
+      loopMode?: ChatLoopMode;
+      maxLoopIterations?: number;
+    },
+  ): ChatSessionRecord {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    if (session.status !== 'open') {
+      throw new DomainValidationError(`Chat session is ${session.status}`);
+    }
+    const next = {
+      approvalMode: patch.approvalMode ?? session.approvalMode,
+      loopMode: patch.loopMode ?? session.loopMode,
+      maxLoopIterations: patch.maxLoopIterations ?? session.maxLoopIterations,
+    };
+    if (next.approvalMode !== 'human' && next.approvalMode !== 'self-approve') {
+      throw new DomainValidationError(`Unknown approval mode: ${String(next.approvalMode)}`);
+    }
+    if (next.loopMode !== 'single' && next.loopMode !== 'autonomous') {
+      throw new DomainValidationError(`Unknown loop mode: ${String(next.loopMode)}`);
+    }
+    if (
+      !Number.isInteger(next.maxLoopIterations) ||
+      next.maxLoopIterations < 1 ||
+      next.maxLoopIterations > 100
+    ) {
+      throw new DomainValidationError('maxLoopIterations must be an integer between 1 and 100');
+    }
+    const updated = this.sessions.updatePolicy(sessionId, next, new Date().toISOString());
+    if (updated === undefined) throw new DomainValidationError('Session policy update failed');
     return updated;
   }
 
