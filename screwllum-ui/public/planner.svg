@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 104" aria-hidden="true">
+                <defs>
+                  <linearGradient id="layer-face" x1=".22" y1=".08" x2=".75" y2=".86"><stop stop-color="#8bbeff"></stop><stop offset=".47" stop-color="#558ffc"></stop><stop offset="1" stop-color="#2859ed"></stop></linearGradient>
+                  <linearGradient id="layer-wall"><stop stop-color="#79adff"></stop><stop offset=".46" stop-color="#3464f6"></stop><stop offset=".52" stop-color="#2348d2"></stop><stop offset="1" stop-color="#528aff"></stop></linearGradient>
+                  <filter id="glow" x="-50%" width="200%" y="-80%" height="300%"><feGaussianBlur stdDeviation="5"></feGaussianBlur></filter>
+                  <g id="layer">
+                    <path d="M8 32v7q0 2.5 4 5l35 19q5 3 10 0l35-19q4-2.5 4-5v-7z" fill="url(#layer-wall)"/>
+                    <path d="M12 27.5 47 8q5-2.8 10 0l35 19.5q8 4.5 0 9L57 56q-5 2.8-10 0L12 36.5q-8-4.5 0-9" stroke="#a3ceff" stroke-width="1" fill="url(#layer-face)"/>
+                    <path d="M10 35.2 47 56q5 2.7 10 0l37-20.8" fill="none" stroke="#cbe0ff" stroke-width="1"/>
+                  </g>
+                </defs>
+                <path d="m10 75 42-22 42 22-42 25" fill="#548dff" opacity=".33" filter="url(#glow)"/>
+                <use href="#layer" y="32" opacity=".52"></use><use href="#layer" y="16" opacity=".85"></use><use href="#layer"></use>
+                <path fill="white" d="m52 17 10 5.6-10 5.6-10-5.6zm-15 8.5 10 5.6-10 5.6-10-5.6zm30 0 10 5.6-10 5.6-10-5.6zM52 34l10 5.6-10 5.6-10-5.6z"/>
+              </svg>

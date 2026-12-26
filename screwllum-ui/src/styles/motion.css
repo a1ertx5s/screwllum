@@ -1,0 +1,274 @@
+/* Shared timing. Both the workspace preference and prefers-reduced-motion disable
+   transitions and animations (including pseudo elements) in the base styles. */
+:root {
+  --ease-panel: cubic-bezier(0.28, 0.08, 0.14, 1);
+  --ease-control: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --panel-time: 300ms;
+  --choice-time: 230ms;
+}
+
+/* Keep the marker in the same scroll coordinate system as the choices. */
+.switch-group {
+  isolation: isolate;
+}
+.switch-group:not(.settings-nav) {
+  position: relative;
+}
+.switch-group[data-marked]::before {
+  content: '';
+  box-sizing: border-box;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+  width: var(--mark-w);
+  height: var(--mark-h);
+  transform: translate(var(--mark-x), var(--mark-y));
+  border-radius: 9px;
+  background: var(--blue-bg);
+}
+.switch-group[data-glide]::before {
+  transition-property: transform, width, height;
+  transition-duration: var(--choice-time);
+  transition-timing-function: var(--ease-control);
+}
+.switch-group[data-marked] > :is([aria-pressed='true'], [aria-current='page']) {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+}
+.switch-group.under-tabs[data-marked]::before {
+  height: 2px;
+  transform: translate(var(--mark-x), calc(var(--mark-y) + var(--mark-h) - 2px));
+  background: var(--blue);
+}
+.switch-group.tabs::before {
+  border-radius: 6px;
+  background: white;
+  box-shadow: 0 1px 4px #1b376d15;
+}
+.switch-group.view-switch::before {
+  border-radius: 6px;
+}
+.switch-group.room-links::before {
+  background: #eaf0ff;
+  border: 1px solid #dce6ff;
+  border-radius: 11px;
+}
+.switch-group > button,
+.switch-group > a {
+  transition:
+    color 135ms ease,
+    background-color 130ms ease,
+    border-color 140ms ease;
+}
+@media (hover: hover) {
+  .under-tabs button:hover,
+  .tabs button:hover,
+  .room-links a:hover {
+    color: var(--blue);
+  }
+  .room-links a:not(.chosen):hover {
+    background: #edf2fc;
+  }
+}
+
+/* The content stays at its open width behind a clipping edge. Only the tracks resize. */
+@media (min-width: 1221px) {
+  .session-shell {
+    transition: grid-template-columns var(--panel-time) var(--ease-panel);
+  }
+  .session-heading .info-toggle {
+    display: flex;
+    width: 0;
+    margin-left: -8px;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      width var(--panel-time) var(--ease-panel),
+      margin-left var(--panel-time) var(--ease-panel),
+      opacity 110ms,
+      visibility 0s 110ms;
+  }
+  .hide-context .session-heading .info-toggle {
+    width: 32px;
+    margin-left: 0;
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s, 0s, 100ms, 0s;
+  }
+  .room-context {
+    transition:
+      opacity 175ms ease-out 65ms,
+      visibility 0s;
+  }
+  .hide-context .room-context {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 130ms ease,
+      visibility 0s 140ms;
+  }
+}
+@media (min-width: 1081px) {
+  .detail-grid {
+    transition:
+      grid-template-columns var(--panel-time) var(--ease-panel),
+      column-gap var(--panel-time) var(--ease-panel);
+  }
+  .task-chat-panel {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 130ms ease,
+      visibility 0s 140ms;
+  }
+  .with-chat .task-chat-panel {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity 175ms ease-out 65ms,
+      visibility 0s;
+  }
+}
+
+/* The two session drawers keep their scroll offset. Inert removes closed controls
+   from focus navigation as soon as the user dismisses them. */
+@media (max-width: 1220px) {
+  .session-shade {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 180ms ease,
+      visibility 0s 180ms;
+  }
+  .session-shade.visible {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+  .room-context {
+    transform: translateX(100%);
+    visibility: hidden;
+    transition:
+      transform 210ms var(--ease-control),
+      visibility 0s 210ms;
+  }
+  .room-context.visible {
+    visibility: visible;
+    transform: translateX(0);
+    transition:
+      transform 270ms var(--ease-panel),
+      visibility 0s;
+  }
+}
+@media (max-width: 780px) {
+  .room-index {
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 210ms var(--ease-control),
+      visibility 0s 210ms;
+  }
+  .room-index.visible {
+    visibility: visible;
+    transform: translateX(0);
+    transition:
+      transform 270ms var(--ease-panel),
+      visibility 0s;
+  }
+}
+
+/* Feedback stays local to the changed region, leaving the editor and keyboard focus in place. */
+@keyframes pane-enter {
+  from {
+    opacity: 0.38;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes dialog-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.987);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+.pane-enter,
+.slot-options,
+.target-menu,
+.cite-drafts,
+.composer .quote-preview,
+.report-paper {
+  animation: pane-enter 185ms var(--ease-control);
+}
+.overlay,
+.veil {
+  animation: surface-enter 150ms ease-out;
+}
+.modal {
+  animation: dialog-enter 190ms var(--ease-control);
+  transition:
+    width 230ms var(--ease-panel),
+    height 230ms var(--ease-panel),
+    max-height 230ms var(--ease-panel);
+}
+.context-card {
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+.context-card.focus {
+  box-shadow: 0 2px 10px #376deb0b;
+}
+.model-mode .lucide:last-child {
+  transition:
+    opacity 150ms,
+    scale 190ms var(--ease-control);
+}
+.model-mode button[aria-pressed='false'] .lucide:last-child {
+  opacity: 0;
+  scale: 0.65;
+}
+.btn,
+.icon {
+  transition:
+    color 135ms,
+    background-color 145ms,
+    border-color 145ms,
+    box-shadow 145ms,
+    scale 145ms var(--ease-control);
+}
+:is(.btn, .icon):not(:disabled):active {
+  scale: 0.97;
+  transition-duration: 75ms;
+}
+
+.input-box .target-select {
+  transition:
+    color 145ms,
+    background-color 160ms,
+    box-shadow 160ms;
+}
+.input-box .target-select[data-target='task'] {
+  color: #5046ba;
+  background: #f0efff;
+  box-shadow: inset 0 0 0 1px #dfddff;
+}

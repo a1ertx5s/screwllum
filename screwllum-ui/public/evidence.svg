@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 104" aria-hidden="true">
+                <defs><filter id="glow" x="-50%" width="200%" y="-80%" height="300%"><feGaussianBlur stdDeviation="5"></feGaussianBlur></filter>
+                  <linearGradient id="cyl"><stop stop-color="#25b0ad"></stop><stop offset=".2" stop-color="#5cded0"></stop><stop offset=".37" stop-color="#50cdbe"></stop><stop offset=".77" stop-color="#13afa4"></stop><stop offset="1" stop-color="#129a9c"></stop></linearGradient>
+                  <linearGradient id="lid" x1=".25" y1="0" x2=".65" y2="1"><stop stop-color="#b2f7e9"></stop><stop offset="1" stop-color="#3ed2c4"></stop></linearGradient>
+                  <g id="disk">
+                    <path d="M15 26v14c0 9 16.6 16.5 37 16.5S89 49 89 40V26" fill="url(#cyl)"/>
+                    <ellipse cx="52" cy="26" rx="37" ry="16.5" fill="url(#lid)" stroke="#b8fff4" stroke-width="1.25"></ellipse>
+                    <path d="M23 41.4q3 1.8 6 2.8" stroke="white" stroke-width="2.25" fill="none" stroke-linecap="round"/>
+                  </g>
+                </defs>
+                <ellipse cx="52" cy="85" rx="37" ry="13" filter="url(#glow)" opacity=".22" fill="#0aaca5"></ellipse>
+                <use href="#disk" y="38" opacity=".62"></use><use href="#disk" y="19" opacity=".86"></use><use href="#disk"></use>
+                <ellipse cx="52" cy="26" rx="31" ry="12.4" fill="none" stroke="#ddfff9" stroke-width=".9"></ellipse>
+              </svg>
