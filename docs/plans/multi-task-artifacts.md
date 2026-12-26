@@ -1,6 +1,6 @@
 # 多任务 Session + 本地附件/逆向任务改造
 
-状态：In progress
+状态：Implemented（2026-12-26）
 目标：Session 变成长期工作空间（可拥有多个 Task、Engagement 和附件），支持
 Web/Reverse/Code Audit/Crypto/Forensics 等非 URL 任务，并让 Operator Loop 能连续处理
 Session 中的多个题目。
@@ -105,3 +105,15 @@ Session 中的多个题目。
 - 每 Task 有独立 45/240/2 等包络，一个 Task 用尽预算不影响下一个 Task；
 - 多任务 Loop 在单 Task 完成后自动处理下一个未完成 Task，全部终态才结束；
 - 现有 72 测试与新增测试全绿；每个 WP 独立 commit。
+
+## 实施记录
+
+- migration v9 + 多 Engagement/Task 归属 + 每 Task 预算、Task kind、Task list、
+  Operator 多 Task Loop：本次核心实现提交。
+- ArtifactService、CLI `--file` / `/attach` / `/tasks`、`artifact_list`、`task_create.artifactIds`、
+  Engine → PiRuntimeService 的 scratch staging：同上。
+- 自动化测试：77 个通过（新增多 Task 绑定/每 Task 预算、Artifact、真实 Pi inputFiles staging、
+  CLI 附件、跨 Task Operator Loop 测试）。
+- 尚未实现：具体比赛平台登录/抓题/交 flag API、后台队列 worker、Bash OS/argv 沙箱。
+  当前“批量做题”方式为同一 Session 中已有多个 Task 时，Operator Loop 自动跨 Task 继续；
+  题目/附件仍需通过对话、`--file` 或 `/attach` 导入。
