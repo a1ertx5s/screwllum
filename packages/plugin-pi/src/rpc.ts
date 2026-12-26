@@ -3,6 +3,7 @@ import type {
   AgentRunRequest,
   AgentRunResult,
   AgentToolResult,
+  ChatRuntimeEvent,
   JsonObject,
 } from '@screwllum/core';
 
@@ -58,7 +59,13 @@ export interface WorkerBuiltinAfter {
 export interface WorkerResult {
   type: 'result';
   protocolVersion: ProtocolVersion;
-  result: AgentRunResult;
+  result: AgentRunResult & { piSessionFile?: string };
+}
+
+export interface WorkerChatEvent {
+  type: 'chat.event';
+  protocolVersion: ProtocolVersion;
+  event: ChatRuntimeEvent;
 }
 
 export type WorkerToParent =
@@ -67,12 +74,20 @@ export type WorkerToParent =
   | WorkerBuiltinBefore
   | WorkerBuiltinAfter
   | WorkerEvent
+  | WorkerChatEvent
   | WorkerResult;
+
+export interface ChatRpcConfig {
+  sessionId: string;
+  sessionDir: string;
+  piSessionFile?: string;
+}
 
 export interface ParentRunStart {
   type: 'run.start';
   protocolVersion: ProtocolVersion;
   request: AgentRunRequest;
+  chat?: ChatRpcConfig;
   runtime: {
     agentDir: string;
     provider: string;
@@ -170,6 +185,17 @@ export function parseParentToWorker(line: string): ParentToWorker | undefined {
       ) {
         return undefined;
       }
+      if (value.chat !== undefined) {
+        const chat = value.chat;
+        if (
+          !isRecord(chat) ||
+          typeof chat.sessionId !== 'string' ||
+          typeof chat.sessionDir !== 'string' ||
+          (chat.piSessionFile !== undefined && typeof chat.piSessionFile !== 'string')
+        ) {
+          return undefined;
+        }
+      }
       return value as unknown as ParentRunStart;
     }
     case 'tool.result': {
@@ -238,6 +264,17 @@ export function parseWorkerToParent(line: string): WorkerToParent | undefined {
     case 'event':
       if (!isRecord(value.event) || typeof value.event.type !== 'string') return undefined;
       return value as unknown as WorkerEvent;
+    case 'chat.event': {
+      if (!isRecord(value.event)) return undefined;
+      const event = value.event;
+      if (
+        (event.type !== 'assistant.delta' && event.type !== 'assistant.message') ||
+        typeof event.text !== 'string'
+      ) {
+        return undefined;
+      }
+      return value as unknown as WorkerChatEvent;
+    }
     case 'builtin.before': {
       if (
         typeof value.requestId !== 'string' ||

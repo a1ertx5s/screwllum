@@ -8,6 +8,11 @@ import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 import {
   createPushStream,
+  type ChatAgentRuntime,
+  type ChatRuntimeEvent,
+  type ChatTurnHandle,
+  type ChatTurnRequest,
+  type ChatTurnResult,
   type AgentRunEvent,
   type AgentRunOptions,
   type AgentRunHandle,
@@ -22,10 +27,14 @@ import {
 import {
   AGENT_RPC_PROTOCOL_VERSION,
   parseWorkerToParent,
+  type ChatRpcConfig,
   type ParentToWorker,
   type PiThinkingLevel,
   type WorkerToParent,
 } from './rpc.js';
+import { PiChatRuntimeService } from './chat.js';
+
+export { PiChatRuntimeService } from './chat.js';
 
 export {
   AGENT_RPC_PROTOCOL_VERSION,
@@ -124,6 +133,11 @@ interface RunControl {
   cancel(reason?: string): Promise<void>;
 }
 
+interface InternalRunOptions extends AgentRunOptions {
+  chat?: ChatRpcConfig;
+  onChatEvent?: (event: ChatRuntimeEvent) => void;
+}
+
 export class PiRuntimeService extends Service implements AgentRuntime {
   private readonly active = new Set<RunControl>();
   private closed = false;
@@ -172,6 +186,46 @@ export class PiRuntimeService extends Service implements AgentRuntime {
     request: AgentRunRequest,
     handler: AgentToolHandler,
     options?: AgentRunOptions,
+  ): AgentRunHandle {
+    return this.runInternal(request, handler, options ?? {});
+  }
+
+  runChatTurn(
+    request: ChatTurnRequest,
+    handler: AgentToolHandler,
+    options: { signal?: AbortSignal; onEvent?: (event: ChatRuntimeEvent) => void } = {},
+  ): ChatTurnHandle {
+    const runRequest: AgentRunRequest = {
+      runId: `chat:${request.sessionId}:${request.turnId}`,
+      role: 'operator',
+      prompt: request.prompt,
+      systemPrompt: request.systemPrompt,
+      tools: request.tools,
+      ...(request.model === undefined ? {} : { model: request.model }),
+    };
+    const handle = this.runInternal(runRequest, handler, {
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.onEvent === undefined ? {} : { onChatEvent: options.onEvent }),
+      chat: {
+        sessionId: request.sessionId,
+        sessionDir: request.sessionDir,
+        ...(request.piSessionFile === undefined
+          ? {}
+          : { piSessionFile: request.piSessionFile }),
+      },
+    });
+    return {
+      completed: handle.completed as Promise<ChatTurnResult>,
+      abort: async (reason?: string): Promise<void> => {
+        await handle.cancel(reason);
+      },
+    };
+  }
+
+  private runInternal(
+    request: AgentRunRequest,
+    handler: AgentToolHandler,
+    options: InternalRunOptions,
   ): AgentRunHandle {
     if (this.closed) throw new Error('Pi runtime plugin is closed');
     validateRunRequest(request);
@@ -382,6 +436,7 @@ export class PiRuntimeService extends Service implements AgentRuntime {
           type: 'run.start',
           protocolVersion: AGENT_RPC_PROTOCOL_VERSION,
           request,
+          ...(options.chat === undefined ? {} : { chat: options.chat }),
           runtime: {
             agentDir: this.config.agentDir,
             provider: modelRef.provider,
@@ -405,6 +460,10 @@ export class PiRuntimeService extends Service implements AgentRuntime {
       }
       if (message.type === 'event') {
         events.push(message.event);
+        return;
+      }
+      if (message.type === 'chat.event') {
+        options.onChatEvent?.(message.event);
         return;
       }
       if (message.type === 'result') {
@@ -534,6 +593,7 @@ export const PiPlugin: Plugin.Object<PiPluginConfig> = {
   Config: PiPluginConfigSchema as unknown as Plugin.Object<PiPluginConfig>['Config'],
   apply(ctx: Context, config: PiPluginConfig): void {
     const runtime = new PiRuntimeService(ctx, config);
+    new PiChatRuntimeService(ctx, runtime);
     ctx.effect(() => () => runtime.close());
   },
 };

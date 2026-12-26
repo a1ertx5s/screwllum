@@ -11,7 +11,7 @@
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   ModelRuntime,
@@ -33,6 +33,7 @@ import type {
   AgentRunRequest,
   AgentRunResult,
   AgentToolResult,
+  ChatRuntimeEvent,
   JsonObject,
 } from '@screwllum/core';
 import {
@@ -110,6 +111,7 @@ let modelRuntime: ModelRuntime | undefined;
 let cancelRequested = false;
 let resultSent = false;
 let runStarted = false;
+let activePiSessionFile: string | undefined;
 const pendingToolResults = new Map<string, (result: AgentToolResult) => void>();
 const pendingBuiltinDecisions = new Map<string, (decision: { allow: boolean; reason?: string }) => void>();
 const pendingBuiltinResults = new Map<string, (result: { appendText?: string }) => void>();
@@ -126,14 +128,27 @@ function finish(result: AgentRunResult): void {
   modelRuntime = undefined;
   const exit = () => process.exit(0);
   void Promise.resolve(runtime?.dispose()).catch(() => {}).finally(() => {
+    const finalResult =
+      activePiSessionFile === undefined
+        ? result
+        : { ...result, piSessionFile: activePiSessionFile };
     writeMessage(
       {
         type: 'result',
         protocolVersion: AGENT_RPC_PROTOCOL_VERSION,
-        result,
+        result: finalResult,
       },
       exit,
     );
+  });
+}
+
+function emitChatEvent(event: ChatRuntimeEvent): void {
+  if (resultSent) return;
+  writeMessage({
+    type: 'chat.event',
+    protocolVersion: AGENT_RPC_PROTOCOL_VERSION,
+    event,
   });
 }
 
@@ -283,6 +298,7 @@ async function createGatewayExtensionState(
 
 async function startRun(message: Extract<ParentToWorker, { type: 'run.start' }>): Promise<void> {
   const { request, runtime } = message;
+  const chat = message.chat;
   const cwd = process.cwd();
   const agentDir = runtime.agentDir;
 
@@ -341,12 +357,23 @@ async function startRun(message: Extract<ParentToWorker, { type: 'run.start' }>)
   }));
 
   const customToolNames = new Set(request.tools.map((tool) => tool.name));
-  const builtinToolsEnabled = request.builtinTools === true;
+  const builtinToolsEnabled = chat === undefined && request.builtinTools === true;
   const gatewayExtensionState = await createGatewayExtensionState(
     cwd,
     customToolNames,
     builtinToolsEnabled,
   );
+
+  let sessionManager;
+  if (chat !== undefined) {
+    mkdirSync(chat.sessionDir, { recursive: true });
+    sessionManager =
+      chat.piSessionFile !== undefined && existsSync(chat.piSessionFile)
+        ? SessionManager.open(chat.piSessionFile, chat.sessionDir, cwd)
+        : SessionManager.create(cwd, chat.sessionDir, { id: chat.sessionId });
+  } else {
+    sessionManager = SessionManager.inMemory(cwd);
+  }
 
   const { session: createdSession } = await createAgentSession({
     cwd,
@@ -358,7 +385,7 @@ async function startRun(message: Extract<ParentToWorker, { type: 'run.start' }>)
       request.systemPrompt ?? 'You are a role inside Screwllum. Follow the run request.',
       gatewayExtensionState,
     ),
-    sessionManager: SessionManager.inMemory(cwd),
+    sessionManager,
     settingsManager: SettingsManager.inMemory({ compaction: { enabled: false } }),
     customTools,
     ...(builtinToolsEnabled
@@ -366,6 +393,7 @@ async function startRun(message: Extract<ParentToWorker, { type: 'run.start' }>)
       : { tools: request.tools.map((tool) => tool.name), noTools: 'builtin' as const }),
   });
   session = createdSession;
+  activePiSessionFile = chat === undefined ? undefined : sessionManager.getSessionFile();
 
   if (cancelRequested) {
     session.abort().catch(() => {});
@@ -378,6 +406,29 @@ async function startRun(message: Extract<ParentToWorker, { type: 'run.start' }>)
   }
 
   session.subscribe((event) => {
+    if (chat !== undefined) {
+      const streamed = event as {
+        type: string;
+        message?: { role?: string; content?: Array<{ type?: string; text?: string }> };
+        assistantMessageEvent?: { type?: string; delta?: string };
+      };
+      if (streamed.type === 'message_update' && streamed.message?.role === 'assistant') {
+        const update = streamed.assistantMessageEvent;
+        if (
+          update?.type === 'text_delta' &&
+          typeof update.delta === 'string' &&
+          update.delta !== ''
+        ) {
+          emitChatEvent({ type: 'assistant.delta', text: update.delta });
+        }
+      } else if (streamed.type === 'message_end' && streamed.message?.role === 'assistant') {
+        const text = (streamed.message.content ?? [])
+          .filter((block) => block.type === 'text' && typeof block.text === 'string')
+          .map((block) => block.text ?? '')
+          .join('');
+        if (text.trim() !== '') emitChatEvent({ type: 'assistant.message', text });
+      }
+    }
     if (event.type === 'tool_execution_end' && event.isError) {
       emitEvent({
         type: 'activity',
