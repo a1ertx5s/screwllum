@@ -1,0 +1,12 @@
+{
+  "name": "@screwllum/server",
+  "version": "0.0.0-m3",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@screwllum/composition": "workspace:*",
+    "@screwllum/core": "workspace:*",
+    "@screwllum/host": "workspace:*",
+    "@screwllum/web-api": "workspace:*"
+  }
+}

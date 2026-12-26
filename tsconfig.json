@@ -5,6 +5,9 @@
     { "path": "./packages/testkit" },
     { "path": "./packages/plugin-pi" },
     { "path": "./packages/host" },
+    { "path": "./packages/composition" },
+    { "path": "./packages/web-api" },
+    { "path": "./apps/server" },
     { "path": "./apps/cli" }
   ]
 }
