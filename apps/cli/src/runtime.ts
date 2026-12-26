@@ -1,0 +1,62 @@
+import { Context } from '@deepseek-ai/cordis';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  ApprovalPlugin,
+  BudgetPlugin,
+  EngagementPlugin,
+  EnginePlugin,
+  EvidencePlugin,
+  FindingPlugin,
+  HttpProbeExecutorPlugin,
+  PolicyPlugin,
+  StorePlugin,
+  ToolsPlugin,
+} from '@screwllum/host';
+import {
+  PiPlugin,
+  defaultPiPluginConfig,
+} from '@screwllum/plugin-pi';
+
+export interface CliHostOptions {
+  storePath: string;
+  agentDir?: string;
+  evidenceDir?: string;
+  model?: string;
+}
+
+/**
+ * The single composition root. First-party capabilities are mounted in
+ * dependency order: persistence, budget, domain, policy, the Pi runtime plugin,
+ * then the engine which injects `screwStore` and `screwPi`.
+ */
+export async function createCliHost(options: CliHostOptions): Promise<Context> {
+  const ctx = new Context();
+  const evidenceDir =
+    options.evidenceDir ??
+    (options.storePath === ':memory:'
+      ? join(tmpdir(), 'screwllum-doctor-evidence')
+      : join(dirname(options.storePath), 'evidence'));
+  const piConfig = defaultPiPluginConfig(options.agentDir);
+  if (options.model !== undefined) piConfig.defaultModel = options.model;
+  try {
+    await ctx.plugin(StorePlugin, { path: options.storePath });
+    await ctx.plugin(BudgetPlugin);
+    await ctx.plugin(EngagementPlugin);
+    await ctx.plugin(FindingPlugin);
+    await ctx.plugin(PolicyPlugin);
+    await ctx.plugin(EvidencePlugin, { dir: evidenceDir });
+    await ctx.plugin(ApprovalPlugin, { ttlMs: 300_000, pollIntervalMs: 100 });
+    await ctx.plugin(ToolsPlugin);
+    await ctx.plugin(HttpProbeExecutorPlugin, {
+      timeoutMs: 12_000,
+      maxBodyBytes: 65_536,
+    });
+    await ctx.plugin(PiPlugin, piConfig);
+    await ctx.plugin(EnginePlugin);
+    return ctx;
+  } catch (error) {
+    await ctx.fiber.dispose();
+    throw error;
+  }
+}

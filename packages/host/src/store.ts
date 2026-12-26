@@ -1,0 +1,433 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
+import Schema from '@deepseek-ai/schemastery';
+import type {
+  ActivityRecord,
+  AppendActivityInput,
+  JsonValue,
+} from '@screwllum/core';
+import type {} from './contracts.js';
+
+export interface StorePluginConfig {
+  path: string;
+}
+
+export const StorePluginConfigSchema = Schema.object({
+  path: Schema.string().required(),
+});
+
+interface Migration {
+  version: number;
+  name: string;
+  sql: string;
+}
+
+const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'm0_activity',
+    sql: `
+      CREATE TABLE activity (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        occurred_at TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        task_id TEXT,
+        message TEXT NOT NULL,
+        data_json TEXT
+      );
+      CREATE INDEX activity_occurred_at_idx ON activity (occurred_at);
+    `,
+  },
+  {
+    version: 2,
+    name: 'm1_domain',
+    sql: `
+      CREATE TABLE engagements (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        authorization_ref TEXT NOT NULL,
+        status TEXT NOT NULL,
+        scope_version INTEGER NOT NULL,
+        allow_json TEXT NOT NULL,
+        deny_json TEXT NOT NULL,
+        ports_json TEXT,
+        allowed_risks_json TEXT NOT NULL,
+        auto_approve_risks_json TEXT NOT NULL,
+        allowed_capabilities_json TEXT NOT NULL,
+        not_before TEXT,
+        not_after TEXT,
+        budget_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE tasks (
+        id TEXT PRIMARY KEY,
+        engagement_id TEXT NOT NULL REFERENCES engagements(id) ON DELETE RESTRICT,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX tasks_engagement_idx ON tasks (engagement_id);
+
+      CREATE TABLE goals (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        vuln_class TEXT,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX goals_task_idx ON goals (task_id);
+
+      CREATE TABLE intents (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        summary TEXT NOT NULL,
+        status TEXT NOT NULL,
+        priority INTEGER NOT NULL DEFAULT 0,
+        dedupe_key TEXT,
+        revision INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX intents_task_idx ON intents (task_id);
+
+      CREATE TABLE assets (
+        id TEXT PRIMARY KEY,
+        engagement_id TEXT NOT NULL REFERENCES engagements(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        canonical_value TEXT NOT NULL,
+        props_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (engagement_id, kind, canonical_value)
+      );
+    `,
+  },
+  {
+    version: 3,
+    name: 'm1_budget',
+    sql: `
+      CREATE TABLE budget_accounts (
+        scope_kind TEXT NOT NULL,
+        scope_id TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        limit_value INTEGER NOT NULL,
+        used_value INTEGER NOT NULL DEFAULT 0,
+        reserved_value INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (scope_kind, scope_id, unit)
+      );
+
+      CREATE TABLE budget_reservations (
+        id TEXT PRIMARY KEY,
+        scope_kind TEXT NOT NULL,
+        scope_id TEXT NOT NULL,
+        amounts_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX budget_reservations_scope_idx
+        ON budget_reservations (scope_kind, scope_id);
+    `,
+  },
+  {
+    version: 4,
+    name: 'm2_engine_runtime',
+    sql: `
+      ALTER TABLE intents ADD COLUMN claim_token TEXT;
+      ALTER TABLE intents ADD COLUMN claimed_by TEXT;
+      ALTER TABLE intents ADD COLUMN lease_expires_at TEXT;
+
+      CREATE TABLE task_runtime (
+        task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+        plan_dirty INTEGER NOT NULL DEFAULT 0,
+        planner_no_progress INTEGER NOT NULL DEFAULT 0,
+        planner_round INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE facts (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        intent_id TEXT REFERENCES intents(id) ON DELETE SET NULL,
+        source TEXT NOT NULL,
+        confidence TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        detail TEXT,
+        evidence_refs_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX facts_task_idx ON facts (task_id);
+
+      CREATE TABLE evidence (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE RESTRICT,
+        sha256 TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        metadata_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX evidence_task_idx ON evidence (task_id);
+      CREATE INDEX evidence_sha_idx ON evidence (sha256);
+
+      CREATE TABLE approvals (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        intent_id TEXT,
+        capability TEXT NOT NULL,
+        action_digest TEXT NOT NULL,
+        risk TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        details_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        requested_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by TEXT,
+        decision_reason TEXT
+      );
+      CREATE INDEX approvals_task_idx ON approvals (task_id);
+      CREATE INDEX approvals_status_idx ON approvals (status);
+    `,
+  },
+  {
+    version: 5,
+    name: 'm2b_wrapup',
+    sql: `
+      ALTER TABLE task_runtime ADD COLUMN wrapup_phase TEXT NOT NULL DEFAULT 'exploring';
+      ALTER TABLE task_runtime ADD COLUMN wrapup_reason TEXT;
+      ALTER TABLE task_runtime ADD COLUMN wrapup_started_at TEXT;
+      ALTER TABLE task_runtime ADD COLUMN wrapup_completed_at TEXT;
+
+      CREATE TABLE task_checkpoints (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        summary TEXT NOT NULL,
+        details_json TEXT NOT NULL,
+        origin TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX task_checkpoints_task_created_idx
+        ON task_checkpoints (task_id, created_at);
+    `,
+  },
+  {
+    version: 6,
+    name: 'm3_findings',
+    sql: `
+      CREATE TABLE findings (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        vuln_class TEXT,
+        goal_id TEXT REFERENCES goals(id) ON DELETE SET NULL,
+        status TEXT NOT NULL,
+        evidence_refs_json TEXT NOT NULL,
+        fact_refs_json TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX findings_task_status_idx ON findings (task_id, status);
+
+      CREATE TABLE finding_verifications (
+        id TEXT PRIMARY KEY,
+        finding_id TEXT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        verdict TEXT NOT NULL,
+        note TEXT NOT NULL,
+        evidence_refs_json TEXT NOT NULL,
+        verified_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX finding_verifications_finding_idx
+        ON finding_verifications (finding_id, created_at);
+    `,
+  },
+];
+
+/**
+ * Persistence service. A single DatabaseSync connection is owned by the host
+ * process; every mutation is explicit and synchronous. Domain services use
+ * repository objects over this connection and wrap multi-write operations in
+ * `transaction()`. The database is never exposed to Agent Worker processes.
+ */
+export class StoreService extends Service {
+  private readonly db: DatabaseSync;
+  private readonly config: StorePluginConfig;
+  private closed = false;
+  private transactionDepth = 0;
+
+  constructor(ctx: Context, config: StorePluginConfig) {
+    super(ctx, 'screwStore');
+    this.config = config;
+
+    if (config.path !== ':memory:') {
+      mkdirSync(dirname(config.path), { recursive: true });
+    }
+    this.db = new DatabaseSync(config.path);
+    this.db.exec('PRAGMA foreign_keys = ON');
+    this.db.exec('PRAGMA busy_timeout = 5000');
+    if (config.path !== ':memory:') {
+      this.db.exec('PRAGMA journal_mode = WAL');
+    }
+    this.migrate();
+  }
+
+  private migrate(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      )
+    `);
+
+    const appliedRows = this.db
+      .prepare('SELECT version FROM schema_migrations')
+      .all() as Array<{ version: number }>;
+    const applied = new Set(appliedRows.map((row) => row.version));
+
+    for (const migration of MIGRATIONS) {
+      if (applied.has(migration.version)) continue;
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        this.db.exec(migration.sql);
+        this.db
+          .prepare(
+            'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+          )
+          .run(migration.version, migration.name, new Date().toISOString());
+        this.db.exec('COMMIT');
+      } catch (error) {
+        this.db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  }
+
+  get database(): DatabaseSync {
+    if (this.closed) throw new Error('screwStore is closed');
+    return this.db;
+  }
+
+  /**
+   * Run a synchronous unit of work atomically. Nested calls join the outer
+   * transaction: an error from any inner call propagates to the outer rollback.
+   */
+  transaction<T>(fn: (database: DatabaseSync) => T): T {
+    if (this.closed) throw new Error('screwStore is closed');
+    if (this.transactionDepth > 0) return fn(this.db);
+
+    this.db.exec('BEGIN IMMEDIATE');
+    this.transactionDepth += 1;
+    try {
+      const result = fn(this.db);
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Preserve the original failure.
+      }
+      throw error;
+    } finally {
+      this.transactionDepth -= 1;
+    }
+  }
+
+  appendActivity(input: AppendActivityInput): ActivityRecord {
+    if (this.closed) throw new Error('screwStore is closed');
+    const occurredAt = input.occurredAt ?? new Date().toISOString();
+    const data = input.data ?? null;
+    const dataJson = data === null ? null : JSON.stringify(data);
+    const result = this.db
+      .prepare(
+        `INSERT INTO activity (occurred_at, kind, actor, task_id, message, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        occurredAt,
+        input.kind,
+        input.actor,
+        input.taskId ?? null,
+        input.message,
+        dataJson,
+      );
+    return {
+      id: Number(result.lastInsertRowid),
+      occurredAt,
+      kind: input.kind,
+      actor: input.actor,
+      taskId: input.taskId ?? null,
+      message: input.message,
+      data,
+    };
+  }
+
+  listActivity(limit = 50): ActivityRecord[] {
+    if (this.closed) throw new Error('screwStore is closed');
+    const bounded = Math.max(1, Math.min(500, Math.trunc(limit)));
+    const rows = this.db
+      .prepare(
+        `SELECT id, occurred_at, kind, actor, task_id, message, data_json
+         FROM activity ORDER BY id DESC LIMIT ?`,
+      )
+      .all(bounded) as Array<{
+      id: number;
+      occurred_at: string;
+      kind: string;
+      actor: string;
+      task_id: string | null;
+      message: string;
+      data_json: string | null;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      occurredAt: row.occurred_at,
+      kind: row.kind,
+      actor: row.actor,
+      taskId: row.task_id,
+      message: row.message,
+      data: row.data_json === null ? null : (JSON.parse(row.data_json) as JsonValue),
+    }));
+  }
+
+  countActivity(): number {
+    if (this.closed) throw new Error('screwStore is closed');
+    const row = this.db.prepare('SELECT COUNT(*) AS count FROM activity').get() as {
+      count: number;
+    };
+    return row.count;
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.db.close();
+  }
+}
+
+export const StorePlugin: Plugin.Object<StorePluginConfig> = {
+  name: 'screw-store',
+  Config: StorePluginConfigSchema as unknown as Plugin.Object<StorePluginConfig>['Config'],
+  apply(ctx: Context, config: StorePluginConfig): void {
+    const store = new StoreService(ctx, config);
+    ctx.effect(() => () => {
+      store.close();
+    });
+  },
+};

@@ -1,0 +1,5 @@
+title: Example web surface verification
+description: M1 demonstration task; no network execution is started by these commands.
+goals:
+  - text: Inventory the authorized web surface
+  - text: Verify one finding with reproducible evidence

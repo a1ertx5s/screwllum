@@ -1,0 +1,21 @@
+{
+  "name": "screwllum",
+  "version": "0.0.0-m3",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "test": "pnpm run build && node --test apps/cli/dist/test/*.test.js packages/*/dist/test/*.test.js",
+    "typecheck": "tsc -b --pretty false",
+    "cli": "node apps/cli/dist/src/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "5.9.3"
+  }
+}

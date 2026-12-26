@@ -1,0 +1,7 @@
+allow:
+  - kind: host
+    value: new.example.test
+deny:
+  - kind: host
+    value: admin.new.example.test
+ports: [443]

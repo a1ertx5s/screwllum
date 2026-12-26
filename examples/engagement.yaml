@@ -1,0 +1,21 @@
+name: Local lab demonstration
+authorizationRef: LAB-AUTH-2026-001
+allow:
+  - kind: domain
+    value: example.test
+  - kind: cidr
+    value: 192.0.2.0/24
+deny:
+  - kind: host
+    value: admin.example.test
+ports: [80, 443]
+allowedRisks: [passive, active]
+autoApproveRisks: [passive]
+allowedCapabilities: [http_probe, dns_lookup]
+notBefore: "2026-01-01T00:00:00Z"
+notAfter: "2027-12-31T23:59:59Z"
+budget:
+  tokens: 200000
+  turns: 40
+  toolCalls: 100
+  wallClockMs: 3600000

@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/testkit" },
+    { "path": "./packages/plugin-pi" },
+    { "path": "./packages/host" },
+    { "path": "./apps/cli" }
+  ]
+}
