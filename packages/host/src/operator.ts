@@ -808,11 +808,19 @@ export class OperatorService extends Service {
       };
     });
     const title = requiredString(args, 'title');
-    const description = optionalString(args, 'description');
+    const requestedDescription = optionalString(args, 'description');
+    const targetBoundary =
+      'Work only against the authorized target and inside the Worker scratch directory. ' +
+      'Never inspect the local host filesystem, environment variables, process lists, Docker, /tmp, ' +
+      'other sessions, or credentials to find answers. If the target gives no progress, report a blocker.';
+    const description =
+      requestedDescription === undefined || requestedDescription.trim() === ''
+        ? targetBoundary
+        : `${requestedDescription.trim()}\n\n${targetBoundary}`;
     const created = this.host.screwEngagement.createTask({
       engagementId,
       title,
-      ...(description === undefined ? {} : { description }),
+      description,
       goals,
     });
     try {

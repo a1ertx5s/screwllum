@@ -238,6 +238,11 @@ screwllum chat --json
 - 输入 `/exit` 退出，Ctrl+C 取消当前 turn，`--json` 输出 NDJSON 事件；
 - `--supervised`/`--human-approval` 模式下审批仍由用户通过
   `screwllum approvals approve|deny` 完成；审批挂起时 chat 会提示 pending approval ID；
+- **已知限制**：Pi Bash 仍然没有 target/argv/egress/OS 沙箱；默认 autonomous + self-approve
+  会放行 Engagement 允许风险内的 Bash，真实 smoke 中曾出现 Worker 搜索本机 `/tmp` 和其他
+  lab 数据的行为（已加入 Worker/Task 提示词边界，但只是软约束）。因此当前只应在可信、
+  隔离的授权 lab 中使用默认自批准；需要严格人工控制时使用 `--supervised`，安全沙箱是
+  后续独立改造。
 - 架构说明见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md) 和
   [docs/plans/autonomous-operator.md](docs/plans/autonomous-operator.md)，实现文件主要是
   `packages/host/src/operator.ts`、`packages/host/src/operator-tools.ts`、

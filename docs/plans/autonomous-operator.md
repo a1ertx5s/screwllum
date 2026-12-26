@@ -204,9 +204,23 @@ runObjective(
 - WP-1 Session 策略 + Host 自批准：`273e34b`
 - WP-2 少参数建任务 + 调度工具 + 自治提示词：`ffc80c6`
 - WP-3 Host 管理的 Operator Loop：`3318aeb`
-- WP-4 CLI 模式/测试/文档：本收尾提交
-- 自动化测试：72 个通过（详见最终测试输出）；真实 lab smoke 记录在收尾结果中，不提交真实
-  Session 数据、密钥或 Flag。
+- WP-4 CLI 模式/测试/文档：`a76e28e`
+- 安全加固：Worker/Operator 提示词与 Task 描述加入“不得搜索本机/其他会话”目标边界；
+  自动化测试 72 个通过。
+- 真实授权 CTF smoke（2026-12-26，隔离 `SCREWLLUM_HOME=/tmp/screwllum-auto-lab-20261226`）：
+  - 用户只输入一句“这是一道 CTF 题，帮我完成 <URL>，目标是找到 flag”；
+  - Operator 以最小参数调用 `engagement_create({target:...})`，Host 成功自动填写
+    `authorizationRef=self-declared://operator-agent/<sessionId>`、scope、时间窗和默认预算；
+  - 一条错误的旧 engagementId 被 Host 以 `engagement_not_in_session` 拒绝，模型随后用返回值重试成功；
+  - `approval_mode=self-approve` 下，多次 Worker/HTTP 审批被 Host 自动批准，审计为
+    `decidedBy=self-approve-mode`；Task 成功启动并进入 `task_run`；
+  - smoke 在运行中被主动终止：Worker 的 Pi Bash 没有 target/argv/OS 沙箱，在目标返回一致 404 后
+    开始扫描本机 `/tmp`、环境变量、进程和其他 lab 数据（尽管有审批，均被自批准）。
+  - 结论：自治循环、自动填表、自批准均经真实运行验证；**已知硬限制是 Bash 沙箱缺失**。
+    已加入提示词/Task description 边界作为缓解，但这只是软约束，不是安全沙箱。后续应在
+    ToolGateway 做 Bash 目标/path/argv 门控与 OS/容器沙箱，再考虑在非隔离主机上默认放行
+    active Bash；当前自批准只应在本机可信实验环境使用。
+  - 未提交 Session 数据、密钥或 Flag。
 
 ## 5. 验收
 

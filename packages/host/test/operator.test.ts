@@ -623,6 +623,7 @@ test('autonomous operator fills engagement defaults from target and can inject i
     assert.ok(Date.parse(engagement.notAfter) > Date.parse(engagement.notBefore));
     const details = ctx.screwEngagement.getTaskDetails(bound.taskId);
     assert.equal(details?.task.status, 'completed');
+    assert.match(details?.task.description ?? '', /Never inspect the local host filesystem/);
     const injected = details?.intents.find((intent) => intent.dedupeKey === 'admin');
     assert.ok(injected !== undefined);
     assert.equal(injected?.summary, 'Check the admin path');
