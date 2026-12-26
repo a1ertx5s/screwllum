@@ -16,6 +16,8 @@ export interface ArtifactRecord {
   sha256: string;
   storagePath: string;
   createdAt: string;
+  mediaType: string;
+  version: number;
 }
 
 export interface ArtifactPluginConfig {
@@ -35,6 +37,8 @@ interface ArtifactRow {
   sha256: string;
   storage_path: string;
   created_at: string;
+  media_type: string | null;
+  version: number | null;
 }
 
 function mapRow(row: ArtifactRow): ArtifactRecord {
@@ -47,6 +51,8 @@ function mapRow(row: ArtifactRow): ArtifactRecord {
     sha256: row.sha256,
     storagePath: row.storage_path,
     createdAt: row.created_at,
+    mediaType: row.media_type ?? 'application/octet-stream',
+    version: Math.max(1, row.version ?? 1),
   };
 }
 
@@ -98,11 +104,14 @@ export class ArtifactService extends Service {
       sha256,
       storagePath,
       createdAt: now,
+      mediaType: 'application/octet-stream',
+      version: 1,
     };
     db.prepare(
       `INSERT INTO artifacts
-        (id, session_id, task_id, filename, size, sha256, storage_path, created_at)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?)`,
+        (id, session_id, task_id, filename, size, sha256, storage_path, created_at,
+         media_type, version)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'application/octet-stream', 1)`,
     ).run(
       record.id,
       record.sessionId,
@@ -118,6 +127,61 @@ export class ArtifactService extends Service {
       taskId: null,
       message: `Attached local artifact ${filename} (${bytes.length} bytes).`,
       data: { artifactId: record.id, sessionId, filename, sha256, size: bytes.length },
+    });
+    return record;
+  }
+
+  /**
+   * Web upload path: bytes never pass through a local filesystem path supplied
+   * by the caller. The stored file is still content-addressed by SHA-256.
+   */
+  upload(
+    sessionId: string,
+    filename: string,
+    mediaType: string,
+    bytes: Uint8Array,
+  ): ArtifactRecord {
+    if (this.host.screwChatSessions.getSession(sessionId) === undefined) {
+      throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    }
+    const now = new Date().toISOString();
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const db = this.host.screwStore.database;
+    const registryPath = join(this.config.dir, sha256);
+    if (!existsSync(registryPath)) writeFileSync(registryPath, bytes);
+    const record: ArtifactRecord = {
+      id: newId('file'),
+      sessionId,
+      taskId: null,
+      filename,
+      size: bytes.length,
+      sha256,
+      storagePath: registryPath,
+      createdAt: now,
+      mediaType,
+      version: 1,
+    };
+    db.prepare(
+      `INSERT INTO artifacts
+        (id, session_id, task_id, filename, size, sha256, storage_path, created_at,
+         media_type, version)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 1)`,
+    ).run(
+      record.id,
+      record.sessionId,
+      record.filename,
+      record.size,
+      record.sha256,
+      record.storagePath,
+      record.createdAt,
+      record.mediaType,
+    );
+    this.host.screwStore.appendActivity({
+      kind: 'artifact.uploaded',
+      actor: 'user',
+      taskId: null,
+      message: `Uploaded attachment ${filename} (${bytes.length} bytes).`,
+      data: { attachmentId: record.id, sessionId, filename, sha256, size: bytes.length },
     });
     return record;
   }
@@ -138,9 +202,24 @@ export class ArtifactService extends Service {
 
   listTaskArtifacts(taskId: string): ArtifactRecord[] {
     const rows = this.host.screwStore.database
-      .prepare('SELECT * FROM artifacts WHERE task_id = ? ORDER BY rowid ASC')
-      .all(taskId) as unknown as ArtifactRow[];
+      .prepare(
+        `SELECT a.* FROM artifacts a
+         WHERE a.task_id = ?
+            OR EXISTS (
+              SELECT 1 FROM artifact_tasks at
+              WHERE at.artifact_id = a.id AND at.task_id = ?
+            )
+         ORDER BY a.rowid ASC`,
+      )
+      .all(taskId, taskId) as unknown as ArtifactRow[];
     return rows.map(mapRow);
+  }
+
+  listTaskIdsForArtifact(artifactId: string): string[] {
+    const rows = this.host.screwStore.database
+      .prepare('SELECT task_id FROM artifact_tasks WHERE artifact_id = ? ORDER BY rowid ASC')
+      .all(artifactId) as Array<{ task_id: string }>;
+    return rows.map((row) => row.task_id);
   }
 
   attachToTask(sessionId: string, artifactId: string, taskId: string): ArtifactRecord {
@@ -152,12 +231,15 @@ export class ArtifactService extends Service {
     if (!this.host.screwChatSessions.sessionHasTask(sessionId, taskId)) {
       throw new DomainValidationError('Task does not belong to this chat session');
     }
-    if (artifact.taskId !== null && artifact.taskId !== taskId) {
-      throw new DomainValidationError('Artifact is already attached to another task');
-    }
-    this.host.screwStore.database
-      .prepare('UPDATE artifacts SET task_id = ? WHERE id = ? AND session_id = ?')
-      .run(taskId, artifactId, sessionId);
+    const db = this.host.screwStore.database;
+    db.prepare(
+      `INSERT OR IGNORE INTO artifact_tasks (artifact_id, task_id, created_at)
+       VALUES (?, ?, ?)`,
+    ).run(artifactId, taskId, new Date().toISOString());
+    // Keep the legacy single-task column populated for older CLI code paths.
+    db.prepare(
+      'UPDATE artifacts SET task_id = COALESCE(task_id, ?) WHERE id = ? AND session_id = ?',
+    ).run(taskId, artifactId, sessionId);
     return this.getArtifact(artifactId) as ArtifactRecord;
   }
 

@@ -21,6 +21,7 @@ export class ApiProblem extends Error {
     message: string,
     readonly retryable = false,
     readonly fields?: ProblemField[],
+    readonly extras: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiProblem';
@@ -48,6 +49,7 @@ export function problemBody(problem: ApiProblem, requestId: string): ProblemBody
     requestId,
     retryable: problem.retryable,
     ...(problem.fields === undefined ? {} : { fields: problem.fields }),
+    ...problem.extras,
   };
 }
 

@@ -19,6 +19,7 @@ import {
   SettingsPlugin,
   StorePlugin,
   ToolsPlugin,
+  WebBatchBPlugin,
   WorkspacePlugin,
 } from '@screwllum/host';
 import { PiPlugin, defaultPiPluginConfig } from '@screwllum/plugin-pi';
@@ -98,6 +99,7 @@ export async function createScrewllumRuntime(
     });
     await ctx.plugin(WorkspacePlugin);
     await ctx.plugin(NotificationsPlugin);
+    await ctx.plugin(WebBatchBPlugin);
     return ctx;
   } catch (error) {
     await ctx.fiber.dispose();

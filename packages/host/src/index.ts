@@ -20,5 +20,8 @@ export * from './reports.js';
 export * from './settings.js';
 export * from './store.js';
 export * from './tools.js';
+export * from './web-authorization.js';
+export * from './web-batch-b.js';
+export * from './web-errors.js';
 export * from './web-presenters.js';
 export * from './workspace.js';

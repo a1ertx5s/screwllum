@@ -14,7 +14,8 @@
     "typecheck": "tsc -b --pretty false",
     "cli": "node apps/cli/dist/src/index.js",
     "web:server": "node apps/server/dist/src/index.js",
-    "web:smoke:batch-a": "node scripts/web-smoke/batch-a.mjs"
+    "web:smoke:batch-a": "node scripts/web-smoke/batch-a.mjs",
+    "web:smoke:batch-b": "node scripts/web-smoke/batch-b.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

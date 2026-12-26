@@ -413,6 +413,93 @@ const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE chat_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 11,
+    name: 'web_batch_b_catalog',
+    sql: `
+      ALTER TABLE engagements ADD COLUMN owner TEXT NOT NULL DEFAULT '';
+      ALTER TABLE engagements ADD COLUMN scope TEXT NOT NULL DEFAULT '';
+      ALTER TABLE engagements ADD COLUMN exclusions_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE engagements ADD COLUMN valid_from TEXT;
+      ALTER TABLE engagements ADD COLUMN valid_to TEXT;
+      ALTER TABLE engagements ADD COLUMN policy TEXT NOT NULL DEFAULT 'confirm_write';
+      ALTER TABLE engagements ADD COLUMN target TEXT;
+      ALTER TABLE engagements ADD COLUMN note TEXT;
+      ALTER TABLE engagements ADD COLUMN enabled INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE engagements ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+
+      UPDATE engagements
+      SET owner = 'legacy',
+          scope = COALESCE(NULLIF(scope, ''), authorization_ref),
+          valid_from = COALESCE(valid_from, substr(not_before, 1, 10), substr(created_at, 1, 10)),
+          valid_to = COALESCE(valid_to, substr(not_after, 1, 10), '9999-12-31'),
+          version = scope_version;
+
+      ALTER TABLE tasks ADD COLUMN objective TEXT NOT NULL DEFAULT '';
+      ALTER TABLE tasks ADD COLUMN client_request_id TEXT;
+      ALTER TABLE tasks ADD COLUMN source_message_id TEXT;
+      ALTER TABLE tasks ADD COLUMN engagement_version INTEGER;
+      ALTER TABLE tasks ADD COLUMN engagement_snapshot_json TEXT;
+      ALTER TABLE tasks ADD COLUMN config_json TEXT;
+      ALTER TABLE tasks ADD COLUMN ended_at TEXT;
+      ALTER TABLE tasks ADD COLUMN end_reason TEXT;
+      ALTER TABLE tasks ADD COLUMN execution_version INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE tasks ADD COLUMN budget_version INTEGER NOT NULL DEFAULT 1;
+
+      UPDATE tasks
+      SET objective = CASE WHEN objective = '' THEN description ELSE objective END;
+
+      CREATE UNIQUE INDEX tasks_client_request_idx
+        ON tasks (client_request_id)
+        WHERE client_request_id IS NOT NULL;
+
+      ALTER TABLE artifacts ADD COLUMN media_type TEXT NOT NULL DEFAULT 'application/octet-stream';
+      ALTER TABLE artifacts ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+
+      CREATE TABLE artifact_tasks (
+        artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (artifact_id, task_id)
+      );
+      CREATE INDEX artifact_tasks_task_idx ON artifact_tasks (task_id);
+
+      INSERT OR IGNORE INTO artifact_tasks (artifact_id, task_id, created_at)
+      SELECT id, task_id, created_at FROM artifacts WHERE task_id IS NOT NULL;
+
+      CREATE TABLE task_creation_requests (
+        client_request_id TEXT PRIMARY KEY,
+        request_hash TEXT NOT NULL,
+        status TEXT NOT NULL,
+        result_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      );
+      CREATE INDEX task_creation_requests_expires_idx
+        ON task_creation_requests (expires_at);
+
+      ALTER TABLE chat_messages ADD COLUMN message_uid TEXT;
+      ALTER TABLE chat_messages ADD COLUMN session_sequence INTEGER;
+      ALTER TABLE chat_messages ADD COLUMN task_id TEXT;
+      ALTER TABLE chat_messages ADD COLUMN state TEXT NOT NULL DEFAULT 'final';
+      ALTER TABLE chat_messages ADD COLUMN last_index INTEGER;
+      ALTER TABLE chat_messages ADD COLUMN reply_to TEXT;
+      ALTER TABLE chat_messages ADD COLUMN citations_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE chat_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE chat_messages ADD COLUMN links_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE chat_messages ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+
+      UPDATE chat_messages
+      SET message_uid = 'msg_' || id,
+          session_sequence = id
+      WHERE message_uid IS NULL;
+
+      CREATE UNIQUE INDEX chat_messages_message_uid_idx
+        ON chat_messages (message_uid)
+        WHERE message_uid IS NOT NULL;
+    `,
+  },
 ];
 
 /**

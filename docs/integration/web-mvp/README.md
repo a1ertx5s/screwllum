@@ -5,6 +5,7 @@
 ## 批次
 
 - [Batch A — 启动基线与工作区只读接口](./batch-a-startup.md)
+- [Batch B — 会话、附件、授权与任务创建](./batch-b-create.md)
 
 ## 交付约定
 

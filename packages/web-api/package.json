@@ -14,6 +14,7 @@
     "@deepseek-ai/schemastery": "3.20.1",
     "@screwllum/core": "workspace:*",
     "@screwllum/host": "workspace:*",
+    "@fastify/multipart": "^10.1.10",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "fastify": "^5.12.10",

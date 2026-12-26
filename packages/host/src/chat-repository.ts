@@ -356,8 +356,14 @@ export class ChatMessageRepository {
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(sessionId, turnId, seq, role, JSON.stringify(content), createdAt);
+    const id = Number(result.lastInsertRowid);
+    this.db
+      .prepare(
+        'UPDATE chat_messages SET message_uid = ?, session_sequence = ? WHERE id = ? AND message_uid IS NULL',
+      )
+      .run(`msg_${id}`, id, id);
     return {
-      id: Number(result.lastInsertRowid),
+      id,
       sessionId,
       turnId,
       seq,

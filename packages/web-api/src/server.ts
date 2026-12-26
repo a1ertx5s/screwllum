@@ -1,15 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
+import { basename, extname, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import Fastify, {
   type FastifyInstance,
   type FastifyReply,
   type FastifyRequest,
 } from 'fastify';
+import multipart from '@fastify/multipart';
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
-import type {} from '@screwllum/host';
+import {
+  WebApplicationError,
+  type AttachmentQuery,
+  type BusinessEngagementInput,
+  type NewSessionBody,
+  type NewTaskBody,
+  type TaskListQuery,
+} from '@screwllum/host';
+import type { JsonRecord } from './contract.js';
+import { loadContract, type ContractValidator } from './contract.js';
 import {
   ApiProblem,
   assertAllowedQuery,
@@ -94,6 +104,7 @@ declare module '@deepseek-ai/cordis' {
 export class WebApiService extends Service {
   readonly app: FastifyInstance;
   private readonly config: ResolvedWebApiConfig;
+  private readonly contract: ContractValidator;
   private readonly streams = new Set<AbortController>();
   private started = false;
   private urlValue = '';
@@ -110,10 +121,14 @@ export class WebApiService extends Service {
       heartbeatMs: config.heartbeatMs ?? 15_000,
       logger: config.logger ?? false,
     };
+    this.contract = loadContract().validator;
     this.app = Fastify({
       logger: this.config.logger,
       genReqId: () => newRequestId(),
       bodyLimit: 21 * 1024 * 1024,
+    });
+    this.app.register(multipart, {
+      limits: { fileSize: 20 * 1024 * 1024, files: 1, parts: 100 },
     });
     this.configureHooks();
     this.registerRoutes();
@@ -160,6 +175,21 @@ export class WebApiService extends Service {
     this.app.setErrorHandler((error, request, reply) => {
       if (error instanceof ApiProblem) {
         sendProblem(reply, String(request.id), error);
+        return;
+      }
+      if (error instanceof WebApplicationError) {
+        sendProblem(
+          reply,
+          String(request.id),
+          new ApiProblem(
+            error.statusCode,
+            error.code,
+            error.message,
+            error.options.retryable ?? false,
+            error.options.fields,
+            error.options.extras ?? {},
+          ),
+        );
         return;
       }
       const candidate = error as {
@@ -216,13 +246,172 @@ export class WebApiService extends Service {
     reply: FastifyReply,
     snapshot: { cursor: string; asOf: string },
     data: unknown,
+    statusCode = 200,
   ): void {
     reply
-      .code(200)
+      .code(statusCode)
       .header('X-Event-Cursor', snapshot.cursor)
       .header('X-Synced-At', snapshot.asOf)
       .type('application/json; charset=utf-8')
       .send(data);
+  }
+
+  private isJsonRecord(value: unknown): value is JsonRecord {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  private validateBody<T>(schemaName: string, value: unknown): T {
+    if (!this.isJsonRecord(value)) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '请求体必须是 JSON 对象',
+        false,
+        [{ field: 'body', reason: '必须是 JSON 对象' }],
+      );
+    }
+    const result = this.contract.validateSchema(schemaName, value);
+    if (!result.valid) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '请求字段校验失败',
+        false,
+        result.errors.slice(0, 8).map((issue) => ({
+          field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+          reason: issue.message,
+        })),
+      );
+    }
+    return value as T;
+  }
+
+  private idempotencyKey(request: FastifyRequest): string {
+    const raw = request.headers['idempotency-key'];
+    if (Array.isArray(raw)) throw badRequest('Idempotency-Key must be a single value', 'Idempotency-Key');
+    if (typeof raw !== 'string' || raw.length < 1 || raw.length > 128) {
+      throw new ApiProblem(
+        400,
+        'BAD_REQUEST',
+        'Idempotency-Key 必须为 1..128 个字符',
+        false,
+        [{ field: 'Idempotency-Key', reason: '必须为 1..128 个字符' }],
+      );
+    }
+    return raw;
+  }
+
+  private pathParam(request: FastifyRequest, name: string): string {
+    const value = (request.params as Record<string, string | undefined>)[name];
+    if (value === undefined || value.length < 1 || value.length > 128) {
+      throw badRequest(`${name} must be 1..128 characters`, name);
+    }
+    return value;
+  }
+
+  private currentSnapshotMeta(): { cursor: string; asOf: string } {
+    return {
+      cursor: this.host.screwEvents.headCursor(),
+      asOf: new Date().toISOString(),
+    };
+  }
+
+  private async handleUploadAttachment(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    const sessionId = this.pathParam(request, 'sessionId');
+    if (this.host.screwChatSessions.getSession(sessionId) === undefined) {
+      throw new WebApplicationError(404, 'NOT_FOUND', `Session not found: ${sessionId}`);
+    }
+    const idempotencyKey = this.idempotencyKey(request);
+    if (!request.isMultipart()) {
+      throw new ApiProblem(415, 'UNSUPPORTED_MEDIA', '请求必须为 multipart/form-data');
+    }
+    let file: { filename: string; mediaType: string; bytes: Uint8Array } | undefined;
+    let count = 0;
+    try {
+      for await (const part of request.parts()) {
+        if (part.type === 'field') {
+          throw new ApiProblem(
+            422,
+            'VALIDATION_FAILED',
+            '只允许单个 file 表单字段',
+            false,
+            [{ field: part.fieldname, reason: '不允许的表单字段' }],
+          );
+        }
+        count += 1;
+        if (part.fieldname !== 'file' || count > 1) {
+          throw new ApiProblem(
+            422,
+            'VALIDATION_FAILED',
+            '只允许上传一个 file 文件',
+            false,
+            [{ field: 'file', reason: '必须是唯一的 file 字段' }],
+          );
+        }
+        const bytes = await part.toBuffer();
+        if (bytes.length > 20 * 1024 * 1024) {
+          throw new ApiProblem(413, 'FILE_TOO_LARGE', '单个文件最大 20 MiB');
+        }
+        const filename = basename((part.filename ?? '').replaceAll('\\', '/'));
+        if (filename === '' || filename === '.' || filename === '..' || filename.length > 255) {
+          throw new ApiProblem(
+            422,
+            'VALIDATION_FAILED',
+            '文件名必须为 1..255 个字符',
+            false,
+            [{ field: 'file', reason: '文件名无效' }],
+          );
+        }
+        file = {
+          filename,
+          mediaType: part.mimetype || 'application/octet-stream',
+          bytes,
+        };
+      }
+    } catch (error) {
+      if (error instanceof ApiProblem || error instanceof WebApplicationError) throw error;
+      const candidate = error as { code?: string; statusCode?: number; message?: string };
+      if (candidate.code === 'FST_REQ_FILE_TOO_LARGE') {
+        throw new ApiProblem(413, 'FILE_TOO_LARGE', '单个文件最大 20 MiB');
+      }
+      if (candidate.code === 'FST_FILES_LIMIT' || candidate.code === 'FST_PARTS_LIMIT') {
+        throw new ApiProblem(422, 'VALIDATION_FAILED', '只允许上传一个 file 文件');
+      }
+      if (candidate.code === 'FST_INVALID_MULTIPART_CONTENT_TYPE') {
+        throw new ApiProblem(415, 'UNSUPPORTED_MEDIA', '请求必须为 multipart/form-data');
+      }
+      throw new ApiProblem(400, 'BAD_REQUEST', candidate.message ?? 'multipart 请求格式错误');
+    }
+    if (file === undefined) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '缺少 file 文件',
+        false,
+        [{ field: 'file', reason: '必须提供一个文件' }],
+      );
+    }
+    if (file.bytes.length === 0) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '文件不能为空',
+        false,
+        [{ field: 'file', reason: '文件至少需要 1 字节' }],
+      );
+    }
+    const result = this.host.screwWebBatchB.uploadAttachment(sessionId, file, idempotencyKey);
+    this.sendJson(reply, this.currentSnapshotMeta(), result.body, result.statusCode);
+  }
+
+  private sendMutation<T>(
+    reply: FastifyReply,
+    result: { statusCode: number; body: T },
+  ): void {
+    this.sendJson(reply, this.currentSnapshotMeta(), result.body, result.statusCode);
   }
 
   private registerRoutes(): void {
@@ -285,6 +474,145 @@ export class WebApiService extends Service {
         nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
       };
       this.sendJson(reply, snapshot, page);
+    });
+
+    this.app.post('/api/sessions', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const raw = request.body ?? {};
+      if (this.isJsonRecord(raw) && (raw.approvalMode === 'self-approve' || raw.loopMode === 'autonomous')) {
+        throw new ApiProblem(
+          422,
+          'POLICY_UNSUPPORTED',
+          'Web 首版仅支持 human 与 single',
+          false,
+          [
+            ...(raw.approvalMode === 'self-approve'
+              ? [{ field: 'approvalMode', reason: '请改用 human' }]
+              : []),
+            ...(raw.loopMode === 'autonomous'
+              ? [{ field: 'loopMode', reason: '请改用 single' }]
+              : []),
+          ],
+        );
+      }
+      const input = this.validateBody<NewSessionBody>('NewSession', raw);
+      const key = this.idempotencyKey(request);
+      this.sendMutation(reply, this.host.screwWebBatchB.createSession(input, key));
+    });
+
+    this.app.get('/api/sessions/:sessionId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const snapshot = this.snapshot(() => this.host.screwWebBatchB.getSessionDetail(sessionId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/sessions/:sessionId/attachments', async (request, reply) => {
+      const sessionId = this.pathParam(request, 'sessionId');
+      const raw = assertAllowedQuery(request.query, ['taskId', 'query', 'limit', 'cursor']);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const limit = parseLimit(raw.limit);
+      const scope = `attachments|${sessionId}|task=${taskId ?? ''}|query=${text ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebBatchB.listAttachments(sessionId, {
+          ...(taskId === undefined ? {} : { taskId }),
+          ...(text === undefined ? {} : { query: text }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.post('/api/sessions/:sessionId/attachments', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      await this.handleUploadAttachment(request, reply);
+    });
+
+    this.app.get('/api/sessions/:sessionId/attachments/:attachmentId/preview', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const attachmentId = this.pathParam(request, 'attachmentId');
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebBatchB.previewAttachment(sessionId, attachmentId),
+      );
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/engagements', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const input = this.validateBody<BusinessEngagementInput>('EngagementInput', request.body);
+      const key = this.idempotencyKey(request);
+      this.sendMutation(reply, this.host.screwWebBatchB.createEngagement(input, key));
+    });
+
+    this.app.get('/api/tasks/create-options', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const snapshot = this.snapshot(() => this.host.screwWebBatchB.createOptions());
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/tasks', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'status', 'engagementId', 'sessionId', 'pendingApproval', 'sort', 'limit', 'cursor',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const status =
+        parseOptionalEnum(raw.status, 'status', [
+          'all', 'draft', 'active', 'paused', 'closing', 'completed', 'failed', 'cancelled',
+        ] as const) ?? 'all';
+      const engagementId = parseOptionalString(raw.engagementId, 'engagementId', 128);
+      const sessionId = parseOptionalString(raw.sessionId, 'sessionId', 128);
+      const pendingApproval = parseOptionalBoolean(raw.pendingApproval, 'pendingApproval');
+      const sort =
+        parseOptionalEnum(raw.sort, 'sort', ['updated_desc', 'created_desc', 'name_asc'] as const) ??
+        'updated_desc';
+      const limit = parseLimit(raw.limit);
+      const scope = `tasks|query=${text ?? ''}|status=${status}|engagement=${engagementId ?? ''}|session=${sessionId ?? ''}|pending=${String(pendingApproval)}|sort=${sort}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const query: TaskListQuery = {
+        ...(text === undefined ? {} : { query: text }),
+        status,
+        ...(engagementId === undefined ? {} : { engagementId }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(pendingApproval === undefined ? {} : { pendingApproval }),
+        sort,
+        limit,
+        offset,
+      };
+      const snapshot = this.snapshot(() => this.host.screwWebBatchB.listTasks(query));
+      this.sendJson(reply, snapshot, {
+        ...snapshot.data,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.post('/api/tasks', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const input = this.validateBody<NewTaskBody>('NewTask', request.body);
+      this.sendMutation(reply, this.host.screwWebBatchB.createTask(input));
+    });
+
+    this.app.get('/api/task-requests/:clientRequestId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const clientRequestId = this.pathParam(request, 'clientRequestId');
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebBatchB.getTaskCreation(clientRequestId),
+      );
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/tasks/:taskId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const snapshot = this.snapshot(() => this.host.screwWebBatchB.getTaskDetail(taskId));
+      this.sendJson(reply, snapshot, snapshot.data);
     });
 
     this.app.get('/api/events', async (request, reply) => {
@@ -429,10 +757,12 @@ export const WebApiPlugin: Plugin.Object<WebApiConfig> = {
   Config: WebApiConfigSchema as unknown as Plugin.Object<WebApiConfig>['Config'],
   inject: [
     'screwStore',
+    'screwChatSessions',
     'screwEvents',
     'screwWorkspace',
     'screwSettings',
     'screwNotifications',
+    'screwWebBatchB',
   ],
   async apply(ctx: Context, config: WebApiConfig = {}): Promise<void> {
     const service = new WebApiService(ctx, config);

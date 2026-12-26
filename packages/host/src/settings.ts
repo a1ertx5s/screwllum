@@ -62,6 +62,25 @@ export interface SettingsPluginConfig {
   defaults?: { workers?: number; turns?: number; calls?: number };
 }
 
+export interface ResolvedConfigView {
+  defaultsVersion: number;
+  modelSnapshots: Array<{
+    providerId: string;
+    modelId: string;
+    providerName: string;
+    modelName: string;
+  }>;
+  source: 'inherited' | 'custom';
+  models: { pi: string; planner: string; worker: string };
+  parameters: {
+    pi: ModelParametersView;
+    planner: ModelParametersView;
+    worker: ModelParametersView;
+  };
+  budget: { workers: number; turns: number; calls: number };
+  unavailableModelIds: string[];
+}
+
 export const SettingsPluginConfigSchema = Schema.object({
   modelsJsonPath: Schema.string(),
   defaultModel: Schema.string(),
@@ -277,6 +296,74 @@ export class SettingsService extends Service {
         updatedAt,
       };
     });
+  }
+
+  /**
+   * Resolve the current read-only model allocation into the task DTO shape.
+   * The provider-prefixed assignment is converted to a modelId per role while
+   * provider/model display names are kept in modelSnapshots.
+   */
+  resolvedDefaults(settings: SettingsView = this.snapshot()): ResolvedConfigView {
+    const roles = ['pi', 'planner', 'worker'] as const;
+    const models: ResolvedConfigView['models'] = {
+      pi: 'unconfigured',
+      planner: 'unconfigured',
+      worker: 'unconfigured',
+    };
+    const snapshots: ResolvedConfigView['modelSnapshots'] = [];
+    const unavailable = new Set<string>();
+    for (const role of roles) {
+      const assignment = settings.allocation.assignment[role];
+      let found = false;
+      for (const provider of settings.providers) {
+        for (const model of provider.models) {
+          if (`${provider.providerId}/${model.modelId}` === assignment) {
+            models[role] = model.modelId;
+            found = true;
+            if (!snapshots.some((item) => item.providerId === provider.providerId && item.modelId === model.modelId)) {
+              snapshots.push({
+                providerId: provider.providerId,
+                modelId: model.modelId,
+                providerName: provider.name,
+                modelName: model.name,
+              });
+            }
+          }
+        }
+      }
+      if (!found) unavailable.add(models[role]);
+    }
+    return {
+      defaultsVersion: settings.defaultsVersion,
+      modelSnapshots: snapshots,
+      source: 'inherited',
+      models,
+      parameters: {
+        pi: { ...settings.allocation.options.pi },
+        planner: { ...settings.allocation.options.planner },
+        worker: { ...settings.allocation.options.worker },
+      },
+      budget: { ...settings.defaults },
+      unavailableModelIds: [...unavailable],
+    };
+  }
+
+  modelOptions(settings: SettingsView = this.snapshot()): Array<{
+    providerId: string;
+    modelId: string;
+    label: string;
+    available: boolean;
+    reason: string | null;
+  }> {
+    return settings.providers.flatMap((provider) =>
+      provider.models.map((model) => ({
+        providerId: provider.providerId,
+        modelId: model.modelId,
+        label: model.name,
+        available: model.enabled,
+        reason: model.enabled ? null : '模型已停用',
+      })),
+    );
   }
 }
 
