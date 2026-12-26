@@ -5,6 +5,8 @@ import Schema from '@deepseek-ai/schemastery';
 import {
   DomainValidationError,
   FINDING_STATUSES,
+  TASK_KINDS,
+  TASK_STATUSES,
   type AgentToolCall,
   type AgentToolHandler,
   type AgentToolResult,
@@ -20,6 +22,7 @@ import {
   type JsonObject,
   type JsonValue,
   type ScopeRule,
+  type TaskKind,
 } from '@screwllum/core';
 import type { ChatAgentRuntime, ChatTurnRequest } from '@screwllum/core';
 import { newId } from './ids.js';
@@ -38,10 +41,13 @@ export const DEFAULT_CHAT_ENGAGEMENT_BUDGET = { turns: 15, toolCalls: 70 } as co
 
 const AUTONOMOUS_CONTINUATION_PROMPT =
   'Continue autonomously toward the user objective without asking the user. ' +
-  'Use task_show to inspect the bound Task, then take the next tool actions: task_run again, ' +
+  'Use task_list to see all Tasks in this session and pick an unfinished one; if the user supplied more ' +
+  'challenge files, use artifact_list and create its Task with artifactIds and the right kind. ' +
+  'Use task_show to inspect the active Task, then take the next tool actions: task_run again, ' +
   'budget_top_up and task_resume when allowed, task_resume + task_add_intents when no new directions remain, ' +
   'verify evidence-backed findings, generate the report, and call task_close when complete. ' +
-  'Do not stop for routine confirmations.';
+  'After a Task closes, move on to the next unfinished Task instead of stopping. ' +
+  'Do not ask for routine confirmations.';
 
 export interface OperatorServiceConfig {
   sessionDir: string;
@@ -228,10 +234,11 @@ function toolErrorFrom(error: unknown): AgentToolResult {
   return errorResult('operator_tool_error', error instanceof Error ? error.message : String(error));
 }
 
-function requireBoundTask(session: ChatSessionRecord, args: JsonObject): string {
+function requireSessionTask(host: Context, sessionId: string, args: JsonObject): string {
   const taskId = requiredString(args, 'taskId');
-  if (session.taskId === null) throw new OperatorToolError('task_not_bound', 'No Task is bound to this session');
-  if (session.taskId !== taskId) throw new OperatorToolError('task_not_in_session', 'Task does not belong to this session');
+  if (!host.screwChatSessions.sessionHasTask(sessionId, taskId)) {
+    throw new OperatorToolError('task_not_in_session', 'Task does not belong to this session');
+  }
   return taskId;
 }
 
@@ -239,25 +246,33 @@ function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
-function assertEnvelope(
+function assertNewTaskEnvelope(
   session: ChatSessionRecord,
-  add: { turns?: number; toolCalls?: number; topup?: boolean; commandTurns?: number; commandToolCalls?: number },
+  turns: number,
+  toolCalls: number,
+): void {
+  if (turns > session.budgetEnvelope.maxTotalTurns) {
+    throw new OperatorToolError('budget_envelope_exceeded', 'Total turns envelope exceeded');
+  }
+  if (toolCalls > session.budgetEnvelope.maxTotalToolCalls) {
+    throw new OperatorToolError('budget_envelope_exceeded', 'Total toolCalls envelope exceeded');
+  }
+}
+
+function assertTaskEnvelope(
+  session: ChatSessionRecord,
+  state: { allocatedTurns: number; allocatedToolCalls: number; topups: number },
+  add: { turns?: number; toolCalls?: number },
 ): void {
   const turns = add.turns ?? 0;
   const toolCalls = add.toolCalls ?? 0;
-  if (add.topup === true && session.budgetState.topups >= session.budgetEnvelope.maxTopups) {
+  if (state.topups >= session.budgetEnvelope.maxTopups) {
     throw new OperatorToolError('budget_envelope_exceeded', 'Top-up count limit reached');
   }
-  if (add.topup === true && (add.commandTurns ?? 0) < 1 && (add.commandToolCalls ?? 0) < 1) {
-    throw new OperatorToolError('invalid_arguments', 'turns or toolCalls is required');
-  }
-  if (session.budgetState.allocatedTurns + turns > session.budgetEnvelope.maxTotalTurns) {
+  if (state.allocatedTurns + turns > session.budgetEnvelope.maxTotalTurns) {
     throw new OperatorToolError('budget_envelope_exceeded', 'Total turns envelope exceeded');
   }
-  if (
-    session.budgetState.allocatedToolCalls + toolCalls >
-    session.budgetEnvelope.maxTotalToolCalls
-  ) {
+  if (state.allocatedToolCalls + toolCalls > session.budgetEnvelope.maxTotalToolCalls) {
     throw new OperatorToolError('budget_envelope_exceeded', 'Total toolCalls envelope exceeded');
   }
 }
@@ -411,11 +426,22 @@ export class OperatorService extends Service {
           push,
         );
       };
+      const attachedArtifacts = this.host.screwArtifacts?.listSessionArtifacts(sessionId) ?? [];
+      const artifactPrompt =
+        attachedArtifacts.length === 0
+          ? ''
+          : `\nSession local artifacts already attached by the user:\n${attachedArtifacts
+              .map(
+                (artifact) =>
+                  `- artifactId=${artifact.id} filename=${artifact.filename} size=${artifact.size}` +
+                  `${artifact.taskId === null ? '' : ` taskId=${artifact.taskId}`}`,
+              )
+              .join('\n')}\nUse artifact_list when you need fresh IDs. Pass artifactIds to task_create.`;
       const request: ChatTurnRequest = {
         sessionId,
         turnId,
         prompt,
-        systemPrompt: buildOperatorSystemPrompt(),
+        systemPrompt: buildOperatorSystemPrompt() + artifactPrompt,
         tools: OPERATOR_TOOL_SPECS,
         cwd: this.config.sessionDir,
         sessionDir: this.config.sessionDir,
@@ -530,6 +556,8 @@ export class OperatorService extends Service {
     const maxIterations = initial.maxLoopIterations;
     let prompt = objective;
     let iterations = 0;
+    const terminalStatuses = new Set<string>(['completed', 'failed', 'cancelled']);
+    const blockedTaskIds = new Set<string>();
     while (iterations < maxIterations) {
       if (isAborted(options.signal)) {
         yield { type: 'loop.finished', status: 'aborted', iterations };
@@ -572,19 +600,36 @@ export class OperatorService extends Service {
         };
         return;
       }
-      if (session.taskId !== null) {
-        const task = this.host.screwEngagement.getTaskDetails(session.taskId)?.task;
-        if (task !== undefined) {
-          if (task.status === 'completed') {
-            yield { type: 'loop.finished', status: 'completed', iterations };
-            return;
-          }
-          if (task.status === 'failed' || task.status === 'cancelled') {
-            yield { type: 'loop.finished', status: task.status, iterations };
-            return;
-          }
+      const tasks = this.host.screwChatSessions.listSessionTasks(sessionId);
+      let activeTask =
+        session.activeTaskId === null
+          ? undefined
+          : tasks.find((task) => task.id === session.activeTaskId);
+      if (activeTask === undefined) {
+        const next = tasks.find(
+          (task) => !blockedTaskIds.has(task.id) && !terminalStatuses.has(task.status),
+        );
+        if (next !== undefined) {
+          this.host.screwChatSessions.setActiveTask(sessionId, next.id);
+          activeTask = next;
         }
-        if (this.isBudgetBlocked(session)) {
+      }
+      if (activeTask === undefined) {
+        if (tasks.length > 0 && tasks.every((task) => terminalStatuses.has(task.status))) {
+          const lastStatus = tasks[tasks.length - 1]?.status;
+          yield {
+            type: 'loop.finished',
+            status:
+              lastStatus === 'completed'
+                ? 'completed'
+                : lastStatus === 'failed'
+                  ? 'failed'
+                  : 'cancelled',
+            iterations,
+          };
+          return;
+        }
+        if (tasks.length > 0 && blockedTaskIds.size > 0) {
           yield {
             type: 'loop.finished',
             status: 'blocked',
@@ -593,6 +638,67 @@ export class OperatorService extends Service {
           };
           return;
         }
+      } else if (terminalStatuses.has(activeTask.status)) {
+        const next = tasks.find(
+          (task) =>
+            task.id !== activeTask.id &&
+            !blockedTaskIds.has(task.id) &&
+            !terminalStatuses.has(task.status),
+        );
+        if (next === undefined) {
+          yield {
+            type: 'loop.finished',
+            status:
+              activeTask.status === 'completed'
+                ? 'completed'
+                : activeTask.status === 'failed'
+                  ? 'failed'
+                  : 'cancelled',
+            iterations,
+          };
+          return;
+        }
+        if (iterations >= maxIterations) {
+          yield {
+            type: 'loop.finished',
+            status: 'max-iterations',
+            iterations,
+            reason: `Reached maxLoopIterations=${maxIterations} before all session Tasks reached a terminal state`,
+          };
+          return;
+        }
+        this.host.screwChatSessions.setActiveTask(sessionId, next.id);
+        prompt = AUTONOMOUS_CONTINUATION_PROMPT;
+        continue;
+      } else if (this.isBudgetBlocked(session, activeTask.id)) {
+        blockedTaskIds.add(activeTask.id);
+        const next = tasks.find(
+          (task) =>
+            task.id !== activeTask.id &&
+            !blockedTaskIds.has(task.id) &&
+            !terminalStatuses.has(task.status),
+        );
+        if (next === undefined) {
+          yield {
+            type: 'loop.finished',
+            status: 'blocked',
+            iterations,
+            reason: 'budget_envelope_exhausted',
+          };
+          return;
+        }
+        if (iterations >= maxIterations) {
+          yield {
+            type: 'loop.finished',
+            status: 'max-iterations',
+            iterations,
+            reason: `Reached maxLoopIterations=${maxIterations} before all session Tasks reached a terminal state`,
+          };
+          return;
+        }
+        this.host.screwChatSessions.setActiveTask(sessionId, next.id);
+        prompt = AUTONOMOUS_CONTINUATION_PROMPT;
+        continue;
       }
       if (iterations >= maxIterations) {
         yield {
@@ -613,18 +719,22 @@ export class OperatorService extends Service {
     };
   }
 
-  private isBudgetBlocked(session: ChatSessionRecord): boolean {
-    if (session.taskId === null) return false;
-    const balances = this.host.screwBudget.getBalances({ kind: 'task', id: session.taskId });
+  private isBudgetBlocked(session: ChatSessionRecord, taskId: string): boolean {
+    const state = this.host.screwChatSessions.getTaskBudgetState(taskId) ?? {
+      allocatedTurns: 0,
+      allocatedToolCalls: 0,
+      topups: 0,
+    };
+    const balances = this.host.screwBudget.getBalances({ kind: 'task', id: taskId });
     const available = (unit: string): number =>
       balances.find((balance) => balance.unit === unit)?.available ?? 0;
     const needsTurns = available('turns') < 1;
     const needsTools = available('toolCalls') < 1;
     if (!needsTurns && !needsTools) return false;
-    if (session.budgetState.topups >= session.budgetEnvelope.maxTopups) return true;
-    const turnsRoom = session.budgetEnvelope.maxTotalTurns - session.budgetState.allocatedTurns;
+    if (state.topups >= session.budgetEnvelope.maxTopups) return true;
+    const turnsRoom = session.budgetEnvelope.maxTotalTurns - state.allocatedTurns;
     const toolsRoom =
-      session.budgetEnvelope.maxTotalToolCalls - session.budgetState.allocatedToolCalls;
+      session.budgetEnvelope.maxTotalToolCalls - state.allocatedToolCalls;
     if (needsTurns && turnsRoom < 1) return true;
     if (needsTools && toolsRoom < 1) return true;
     return false;
@@ -681,6 +791,8 @@ export class OperatorService extends Service {
         return this.taskCreate(session, args, push);
       case 'task_start':
         return this.taskStart(session, args);
+      case 'task_list':
+        return this.taskList(session, args);
       case 'task_show':
         return this.taskShow(session, args);
       case 'task_run':
@@ -693,6 +805,8 @@ export class OperatorService extends Service {
         return this.taskAddIntents(session, args);
       case 'task_close':
         return this.taskClose(session, args);
+      case 'artifact_list':
+        return this.artifactList(session);
       case 'finding_list':
         return this.findingList(session, args);
       case 'finding_show':
@@ -710,19 +824,13 @@ export class OperatorService extends Service {
 
   private engagementCreate(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
     if (session.status !== 'open') throw new OperatorToolError('session_archived', 'Session is not open');
-    if (session.engagementId !== null || session.taskId !== null) {
-      throw new OperatorToolError('session_already_has_engagement', 'Session already has an engagement');
-    }
     const explicitAllow = args.allow === undefined ? undefined : parseScopeRules(args.allow, 'allow');
     const target = optionalString(args, 'target');
     const fromTarget = target === undefined ? undefined : scopeFromTarget(target);
-    const allow = explicitAllow ?? fromTarget?.allow;
-    if (allow === undefined) {
-      throw new OperatorToolError(
-        'target_required',
-        'Provide target (URL or host) or explicit allow scope for the engagement',
-      );
-    }
+    const allow = explicitAllow ??
+      fromTarget?.allow ?? [
+        { kind: 'host', value: 'local-artifact' } satisfies ScopeRule,
+      ];
     const deny = args.deny === undefined ? undefined : parseScopeRules(args.deny, 'deny');
     const risks =
       args.allowedRisks === undefined
@@ -737,7 +845,7 @@ export class OperatorService extends Service {
     const budgetArg = parseBudget(args.budget);
     const turns = budgetArg?.turns ?? this.config.defaultEngagementBudget.turns;
     const toolCalls = budgetArg?.toolCalls ?? this.config.defaultEngagementBudget.toolCalls;
-    assertEnvelope(session, { turns, toolCalls });
+    assertNewTaskEnvelope(session, turns, toolCalls);
     const now = Date.now();
     const notBefore = optionalString(args, 'notBefore') ?? new Date(now).toISOString();
     const notAfter =
@@ -761,13 +869,12 @@ export class OperatorService extends Service {
     };
     const engagement = this.host.screwEngagement.createEngagement(input);
     this.host.screwChatSessions.bindEngagement(session.id, engagement.id);
-    this.host.screwChatSessions.recordBudgetAllocation(session.id, { turns, toolCalls });
     return ok({ engagementId: engagement.id, engagement });
   }
 
   private engagementShow(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
     const engagementId = requiredString(args, 'engagementId');
-    if (session.engagementId === null || session.engagementId !== engagementId) {
+    if (!this.host.screwChatSessions.sessionHasEngagement(session.id, engagementId)) {
       throw new OperatorToolError('engagement_not_in_session', 'Engagement does not belong to this session');
     }
     const engagement = this.host.screwEngagement.getEngagement(engagementId);
@@ -785,12 +892,14 @@ export class OperatorService extends Service {
       throw new OperatorToolError('engagement_not_bound', 'Create and bind an engagement first');
     }
     const engagementId = requiredString(args, 'engagementId');
-    if (engagementId !== session.engagementId) {
+    if (!this.host.screwChatSessions.sessionHasEngagement(session.id, engagementId)) {
       throw new OperatorToolError('engagement_not_in_session', 'Engagement does not belong to this session');
     }
-    if (session.taskId !== null) {
-      throw new OperatorToolError('session_already_has_task', 'Session already has a task');
+    const kindArg = optionalString(args, 'kind') ?? 'general';
+    if (!(TASK_KINDS as readonly string[]).includes(kindArg)) {
+      throw new OperatorToolError('invalid_arguments', `Unknown task kind: ${kindArg}`);
     }
+    const kind = kindArg as TaskKind;
     if (!Array.isArray(args.goals) || args.goals.length === 0) {
       throw new OperatorToolError('invalid_arguments', 'goals must be a non-empty array');
     }
@@ -809,16 +918,38 @@ export class OperatorService extends Service {
     });
     const title = requiredString(args, 'title');
     const requestedDescription = optionalString(args, 'description');
+    const artifactIds = [...new Set(optionalStringArray(args, 'artifactIds') ?? [])];
+    const artifactService = this.host.screwArtifacts;
+    const artifacts = artifactIds.map((artifactId) => {
+      const artifact = artifactService?.getArtifact(artifactId);
+      if (artifact === undefined) {
+        throw new OperatorToolError('artifact_not_found', `Artifact not found: ${artifactId}`);
+      }
+      if (artifact.sessionId !== session.id) {
+        throw new OperatorToolError('artifact_not_in_session', 'Artifact does not belong to this session');
+      }
+      if (artifact.taskId !== null) {
+        throw new OperatorToolError('artifact_already_attached', 'Artifact is already attached to another task');
+      }
+      return artifact;
+    });
     const targetBoundary =
-      'Work only against the authorized target and inside the Worker scratch directory. ' +
-      'Never inspect the local host filesystem, environment variables, process lists, Docker, /tmp, ' +
-      'other sessions, or credentials to find answers. If the target gives no progress, report a blocker.';
-    const description =
-      requestedDescription === undefined || requestedDescription.trim() === ''
-        ? targetBoundary
-        : `${requestedDescription.trim()}\n\n${targetBoundary}`;
+      'Work only against the authorized target or the explicitly attached task artifacts, and only inside ' +
+      'the Worker scratch directory for local files. Never inspect unrelated local host files, ' +
+      'environment variables, process lists, Docker, /tmp, other sessions, or credentials to find answers. ' +
+      'If the target gives no progress, report a blocker.';
+    const artifactSection =
+      artifacts.length === 0
+        ? ''
+        : `Attached local file(s) are staged in the Worker scratch directory: ${artifacts
+            .map((artifact) => artifact.filename)
+            .join(', ')}. Treat them as the task input.`;
+    const description = [requestedDescription?.trim(), artifactSection, targetBoundary]
+      .filter((part): part is string => part !== undefined && part !== '')
+      .join('\n\n');
     const created = this.host.screwEngagement.createTask({
       engagementId,
+      kind,
       title,
       description,
       goals,
@@ -833,6 +964,18 @@ export class OperatorService extends Service {
       }
       throw error;
     }
+    const engagement = this.host.screwEngagement.getEngagement(engagementId);
+    const budget = engagement?.budget;
+    this.host.screwChatSessions.initTaskBudget(
+      session.id,
+      created.task.id,
+      budget?.turns ?? this.config.defaultEngagementBudget.turns,
+      budget?.toolCalls ?? this.config.defaultEngagementBudget.toolCalls,
+    );
+    this.host.screwChatSessions.setActiveTask(session.id, created.task.id);
+    for (const artifact of artifacts) {
+      artifactService?.attachToTask(session.id, artifact.id, created.task.id);
+    }
     push({
       type: 'session.task_bound',
       sessionId: session.id,
@@ -842,19 +985,45 @@ export class OperatorService extends Service {
     return ok({
       taskId: created.task.id,
       engagementId,
+      kind,
       title,
+      artifactIds,
       goalIds: created.goals.map((goal) => goal.id),
     });
   }
 
   private taskStart(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
+    this.host.screwChatSessions.setActiveTask(session.id, taskId);
     const task = this.host.screwEngagement.transitionTask(taskId, 'start', 'operator-agent');
     return ok({ taskId, task });
   }
 
+  private taskList(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
+    const status = optionalString(args, 'status');
+    if (status !== undefined && !(TASK_STATUSES as readonly string[]).includes(status)) {
+      throw new OperatorToolError('invalid_arguments', 'Unknown task status filter');
+    }
+    const kind = optionalString(args, 'kind');
+    if (kind !== undefined && !(TASK_KINDS as readonly string[]).includes(kind)) {
+      throw new OperatorToolError('invalid_arguments', 'Unknown task kind filter');
+    }
+    const tasks = this.host.screwChatSessions
+      .listSessionTasks(session.id)
+      .filter((task) => (status === undefined || task.status === status) && (kind === undefined || task.kind === kind))
+      .map((task) => ({
+        taskId: task.id,
+        engagementId: task.engagementId,
+        kind: task.kind,
+        title: task.title,
+        status: task.status,
+      }));
+    return ok({ tasks });
+  }
+
   private taskShow(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
+    this.host.screwChatSessions.setActiveTask(session.id, taskId);
     const details = this.host.screwEngagement.getTaskDetails(taskId);
     if (details === undefined) throw new OperatorToolError('task_not_found', 'Task not found');
     return ok({
@@ -867,6 +1036,7 @@ export class OperatorService extends Service {
       wrapup: details.wrapup,
       lastCheckpoint: details.lastCheckpoint,
       findings: this.host.screwFindings.listFindings(taskId),
+      artifacts: this.host.screwArtifacts?.listTaskArtifacts(taskId) ?? [],
     });
   }
 
@@ -875,7 +1045,8 @@ export class OperatorService extends Service {
     args: JsonObject,
     signal: AbortSignal | undefined,
   ): Promise<AgentToolResult> {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
+    this.host.screwChatSessions.setActiveTask(session.id, taskId);
     const maxSteps = optionalInteger(args, 'maxSteps') ?? this.config.defaultMaxSteps;
     const maxWorkers = optionalInteger(args, 'maxWorkers') ?? this.config.defaultMaxWorkers;
     const result = await this.host.screwEngine.runTask(taskId, {
@@ -887,25 +1058,28 @@ export class OperatorService extends Service {
   }
 
   private budgetTopUp(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
+    this.host.screwChatSessions.setActiveTask(session.id, taskId);
     const turns = optionalInteger(args, 'turns');
     const toolCalls = optionalInteger(args, 'toolCalls');
     if (turns === undefined && toolCalls === undefined) {
       throw new OperatorToolError('invalid_arguments', 'At least one of turns or toolCalls is required');
     }
-    assertEnvelope(session, {
+    const state = this.host.screwChatSessions.getTaskBudgetState(taskId) ?? {
+      allocatedTurns: 0,
+      allocatedToolCalls: 0,
+      topups: 0,
+    };
+    assertTaskEnvelope(session, state, {
       turns: turns ?? 0,
       toolCalls: toolCalls ?? 0,
-      topup: true,
-      commandTurns: turns ?? 0,
-      commandToolCalls: toolCalls ?? 0,
     });
     const amounts: BudgetAmounts = {
       ...(turns === undefined ? {} : { turns }),
       ...(toolCalls === undefined ? {} : { toolCalls }),
     };
     const balances = this.host.screwBudget.topUp({ kind: 'task', id: taskId }, amounts);
-    this.host.screwChatSessions.recordBudgetAllocation(session.id, {
+    this.host.screwChatSessions.recordTaskBudgetAllocation(session.id, taskId, {
       ...(turns === undefined ? {} : { turns }),
       ...(toolCalls === undefined ? {} : { toolCalls }),
       topup: true,
@@ -914,13 +1088,15 @@ export class OperatorService extends Service {
   }
 
   private taskResume(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
+    this.host.screwChatSessions.setActiveTask(session.id, taskId);
     const task = this.host.screwEngagement.transitionTask(taskId, 'resume', 'operator-agent');
     return ok({ taskId, task });
   }
 
   private taskAddIntents(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
+    this.host.screwChatSessions.setActiveTask(session.id, taskId);
     if (!Array.isArray(args.intents) || args.intents.length === 0) {
       throw new OperatorToolError('invalid_arguments', 'intents must be a non-empty array');
     }
@@ -949,7 +1125,8 @@ export class OperatorService extends Service {
   }
 
   private taskClose(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
+    this.host.screwChatSessions.setActiveTask(session.id, taskId);
     const result = requiredString(args, 'result');
     if (result !== 'completed' && result !== 'failed' && result !== 'cancelled') {
       throw new OperatorToolError('invalid_arguments', 'result must be completed, failed, or cancelled');
@@ -958,8 +1135,21 @@ export class OperatorService extends Service {
     return ok({ taskId, task });
   }
 
+  private artifactList(session: ChatSessionRecord): AgentToolResult {
+    const artifacts = this.host.screwArtifacts?.listSessionArtifacts(session.id) ?? [];
+    return ok({
+      artifacts: artifacts.map((artifact) => ({
+        artifactId: artifact.id,
+        filename: artifact.filename,
+        size: artifact.size,
+        sha256: artifact.sha256,
+        taskId: artifact.taskId,
+      })),
+    });
+  }
+
   private findingList(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
     const status = optionalString(args, 'status');
     if (status !== undefined && !(FINDING_STATUSES as readonly string[]).includes(status)) {
       throw new OperatorToolError('invalid_arguments', 'status must be candidate, verified, or rejected');
@@ -972,10 +1162,9 @@ export class OperatorService extends Service {
 
   private findingForSession(session: ChatSessionRecord, args: JsonObject) {
     const findingId = requiredString(args, 'findingId');
-    if (session.taskId === null) throw new OperatorToolError('task_not_bound', 'No Task is bound to this session');
     const details = this.host.screwFindings.getFindingDetails(findingId);
     if (details === undefined) throw new OperatorToolError('finding_not_found', 'Finding not found');
-    if (details.finding.taskId !== session.taskId) {
+    if (!this.host.screwChatSessions.sessionHasTask(session.id, details.finding.taskId)) {
       throw new OperatorToolError('finding_not_in_session', 'Finding does not belong to this session');
     }
     return details;
@@ -1008,7 +1197,7 @@ export class OperatorService extends Service {
   }
 
   private reportGenerate(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
-    const taskId = requireBoundTask(session, args);
+    const taskId = requireSessionTask(this.host, session.id, args);
     const format = optionalString(args, 'format') ?? 'markdown';
     if (format !== 'markdown' && format !== 'json') {
       throw new OperatorToolError('invalid_arguments', 'format must be markdown or json');
@@ -1057,6 +1246,7 @@ export const OperatorPlugin: Plugin.Object<OperatorServiceConfig> = {
     'screwEngine',
     'screwFindings',
     'screwEvidence',
+    'screwArtifacts',
   ],
   apply(ctx: Context, config: OperatorServiceConfig): void {
     new OperatorService(ctx, config);

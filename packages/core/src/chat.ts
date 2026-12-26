@@ -23,6 +23,7 @@ export interface ChatSessionRecord {
   status: ChatSessionStatus;
   engagementId: string | null;
   taskId: string | null;
+  activeTaskId: string | null;
   piSessionFile: string | null;
   model: string | null;
   approvalMode: ChatApprovalMode;

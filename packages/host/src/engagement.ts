@@ -27,8 +27,10 @@ import {
   type ScopeUpdateInput,
   type TaskAction,
   type TaskCheckpoint,
+  type TaskKind,
   type TaskRecord,
   type WrapUpPhase,
+  TASK_KINDS,
 } from '@screwllum/core';
 import { newId } from './ids.js';
 import {
@@ -46,6 +48,7 @@ export interface CreateTaskInput {
   engagementId: string;
   title: string;
   description?: string;
+  kind?: TaskKind;
   goals: Array<{ text: string; vulnClass?: string | null }>;
 }
 
@@ -194,6 +197,10 @@ export class EngagementService extends Service {
   createTask(input: CreateTaskInput): TaskDetails {
     const engagementId = nonEmpty(input.engagementId, 'engagementId');
     const title = nonEmpty(input.title, 'title');
+    const kind: TaskKind = input.kind ?? 'general';
+    if (!(TASK_KINDS as readonly string[]).includes(kind)) {
+      throw new DomainValidationError(`Unknown task kind: ${String(kind)}`);
+    }
     if (typeof input.description !== 'string' && input.description !== undefined) {
       throw new DomainValidationError('description must be a string');
     }
@@ -222,6 +229,7 @@ export class EngagementService extends Service {
       const task: TaskRecord = {
         id: newId('task'),
         engagementId,
+        kind,
         title,
         description: input.description?.trim() ?? '',
         status: 'draft',

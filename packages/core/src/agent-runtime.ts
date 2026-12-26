@@ -88,6 +88,15 @@ export interface AgentRunRequest {
   builtinTools?: boolean;
   /** Optional model selector, for example "provider/model-id". */
   model?: string;
+  /** Host files copied into the Worker's temporary scratch directory before spawn. */
+  inputFiles?: AgentInputFile[];
+}
+
+export interface AgentInputFile {
+  /** Relative file name inside the Worker scratch workspace. */
+  name: string;
+  /** Host-side source path; copied only for this run and never exposed as a tool. */
+  path: string;
 }
 
 export interface AgentRunEvent {

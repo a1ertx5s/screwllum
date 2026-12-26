@@ -351,6 +351,18 @@ export const TASK_STATUSES = [
 ] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+export const TASK_KINDS = [
+  'general',
+  'web',
+  'reverse',
+  'crypto',
+  'pwn',
+  'code_audit',
+  'forensics',
+  'misc',
+] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+
 export const TASK_TERMINAL_STATUSES: readonly TaskStatus[] = [
   'completed',
   'failed',
@@ -389,6 +401,7 @@ export function applyTaskTransition(current: TaskStatus, action: TaskAction): Ta
 export interface TaskRecord {
   id: string;
   engagementId: string;
+  kind: TaskKind;
   title: string;
   description: string;
   status: TaskStatus;

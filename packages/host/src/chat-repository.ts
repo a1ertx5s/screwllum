@@ -18,6 +18,7 @@ interface ChatSessionRow {
   status: ChatSessionStatus;
   engagement_id: string | null;
   task_id: string | null;
+  active_task_id: string | null;
   pi_session_file: string | null;
   model: string | null;
   approval_mode: ChatApprovalMode;
@@ -68,11 +69,11 @@ export class ChatSessionRepository {
     this.db
       .prepare(
         `INSERT INTO chat_sessions
-          (id, title, status, engagement_id, task_id, pi_session_file, model,
+          (id, title, status, engagement_id, task_id, active_task_id, pi_session_file, model,
            approval_mode, loop_mode, max_loop_iterations,
            budget_envelope_json, budget_state_json, active_turn_id,
            turn_lease_expires_at, created_at, updated_at, last_activity_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -80,6 +81,7 @@ export class ChatSessionRepository {
         record.status,
         record.engagementId,
         record.taskId,
+        record.activeTaskId,
         record.piSessionFile,
         record.model,
         record.approvalMode,
@@ -105,7 +107,11 @@ export class ChatSessionRepository {
 
   getByTaskId(taskId: string): ChatSessionRecord | undefined {
     const row = this.db
-      .prepare('SELECT * FROM chat_sessions WHERE task_id = ?')
+      .prepare(
+        `SELECT cs.* FROM chat_sessions cs
+         JOIN chat_session_tasks cst ON cst.session_id = cs.id
+         WHERE cst.task_id = ?`,
+      )
       .get(taskId) as ChatSessionRow | undefined;
     return row === undefined ? undefined : this.map(row);
   }
@@ -127,14 +133,21 @@ export class ChatSessionRepository {
   }
 
   bindEngagement(id: string, engagementId: string, updatedAt: string): ChatSessionRecord | undefined {
-    const result = this.db
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO chat_session_engagements (session_id, engagement_id, created_at)
+         VALUES (?, ?, ?)`,
+      )
+      .run(id, engagementId, updatedAt);
+    this.db
       .prepare(
         `UPDATE chat_sessions
-         SET engagement_id = ?, updated_at = ?, last_activity_at = ?
-         WHERE id = ? AND status = 'open' AND engagement_id IS NULL AND task_id IS NULL`,
+         SET engagement_id = COALESCE(engagement_id, ?),
+             updated_at = ?, last_activity_at = ?
+         WHERE id = ? AND status = 'open'`,
       )
       .run(engagementId, updatedAt, updatedAt, id);
-    return result.changes === 0 ? undefined : this.get(id);
+    return this.get(id);
   }
 
   bindTask(
@@ -144,14 +157,49 @@ export class ChatSessionRepository {
     title: string | null,
     updatedAt: string,
   ): ChatSessionRecord | undefined {
-    const result = this.db
+    this.db
+      .prepare(
+        `INSERT INTO chat_session_tasks (session_id, task_id, created_at)
+         VALUES (?, ?, ?)`,
+      )
+      .run(id, taskId, updatedAt);
+    this.db
       .prepare(
         `UPDATE chat_sessions
-         SET task_id = ?, title = COALESCE(title, ?), updated_at = ?, last_activity_at = ?
-         WHERE id = ? AND status = 'open' AND engagement_id = ? AND task_id IS NULL`,
+         SET task_id = COALESCE(task_id, ?),
+             active_task_id = ?,
+             title = COALESCE(title, ?),
+             updated_at = ?, last_activity_at = ?
+         WHERE id = ? AND status = 'open'`,
       )
-      .run(taskId, title, updatedAt, updatedAt, id, engagementId);
-    return result.changes === 0 ? undefined : this.get(id);
+      .run(taskId, taskId, title, updatedAt, updatedAt, id);
+    return this.get(id);
+  }
+
+  listEngagementIds(sessionId: string): string[] {
+    const rows = this.db
+      .prepare(
+        'SELECT engagement_id FROM chat_session_engagements WHERE session_id = ? ORDER BY rowid ASC',
+      )
+      .all(sessionId) as Array<{ engagement_id: string }>;
+    return rows.map((row) => row.engagement_id);
+  }
+
+  listTaskIds(sessionId: string): string[] {
+    const rows = this.db
+      .prepare('SELECT task_id FROM chat_session_tasks WHERE session_id = ? ORDER BY rowid ASC')
+      .all(sessionId) as Array<{ task_id: string }>;
+    return rows.map((row) => row.task_id);
+  }
+
+  setActiveTask(id: string, taskId: string, updatedAt: string): void {
+    this.db
+      .prepare(
+        `UPDATE chat_sessions
+         SET active_task_id = ?, updated_at = ?, last_activity_at = ?
+         WHERE id = ? AND status = 'open'`,
+      )
+      .run(taskId, updatedAt, updatedAt, id);
   }
 
   setPiSessionFile(id: string, path: string, updatedAt: string): ChatSessionRecord | undefined {
@@ -262,6 +310,7 @@ export class ChatSessionRepository {
       status: row.status,
       engagementId: row.engagement_id,
       taskId: row.task_id,
+      activeTaskId: row.active_task_id,
       piSessionFile: row.pi_session_file,
       model: row.model,
       approvalMode: row.approval_mode,
@@ -393,5 +442,43 @@ export class ChatToolCallRepository {
       startedAt: row.started_at,
       finishedAt: row.finished_at,
     }));
+  }
+}
+
+interface ChatTaskBudgetRow {
+  task_id: string;
+  allocated_turns: number;
+  allocated_tool_calls: number;
+  topups: number;
+}
+
+export class ChatTaskBudgetRepository {
+  constructor(private readonly db: DatabaseSync) {}
+
+  get(taskId: string): ChatBudgetState | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM chat_task_budgets WHERE task_id = ?')
+      .get(taskId) as ChatTaskBudgetRow | undefined;
+    return row === undefined
+      ? undefined
+      : {
+          allocatedTurns: row.allocated_turns,
+          allocatedToolCalls: row.allocated_tool_calls,
+          topups: row.topups,
+        };
+  }
+
+  put(taskId: string, state: ChatBudgetState): void {
+    this.db
+      .prepare(
+        `INSERT INTO chat_task_budgets
+          (task_id, allocated_turns, allocated_tool_calls, topups)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(task_id) DO UPDATE SET
+           allocated_turns = excluded.allocated_turns,
+           allocated_tool_calls = excluded.allocated_tool_calls,
+           topups = excluded.topups`,
+      )
+      .run(taskId, state.allocatedTurns, state.allocatedToolCalls, state.topups);
   }
 }

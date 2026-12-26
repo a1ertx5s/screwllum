@@ -908,6 +908,10 @@ export class EngineService extends Service {
     };
 
     let result: AgentRunResult;
+    const artifactService = this.host.get('screwArtifacts') as
+      | import('./artifacts.js').ArtifactService
+      | undefined;
+    const inputFiles = artifactService?.getTaskInputFiles(task.id) ?? [];
     try {
       const handle = this.host.screwPi.run(
         {
@@ -917,6 +921,7 @@ export class EngineService extends Service {
           systemPrompt: WORKER_SYSTEM_PROMPT,
           tools,
           builtinTools: true,
+          ...(inputFiles.length === 0 ? {} : { inputFiles }),
         },
         handler,
         { signal: workerAbort.signal, builtinToolGate },

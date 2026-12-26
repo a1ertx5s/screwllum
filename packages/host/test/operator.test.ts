@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
@@ -23,6 +23,7 @@ import {
 } from '@screwllum/testkit';
 import {
   ApprovalPlugin,
+  ArtifactPlugin,
   BudgetPlugin,
   ChatSessionsPlugin,
   EngagementPlugin,
@@ -63,6 +64,7 @@ async function setupOperator(
   await ctx.plugin(FakePiPlugin, { scripts: fakePiScripts });
   await ctx.plugin(EnginePlugin);
   await ctx.plugin(ChatSessionsPlugin);
+  await ctx.plugin(ArtifactPlugin, { dir: join(dir, 'artifacts') });
   await ctx.plugin(FakeChatRuntimePlugin, { scripts });
   await ctx.plugin(OperatorPlugin, {
     sessionDir: join(dir, 'chat'),
@@ -254,7 +256,7 @@ test('chat operator drives the complete natural-language workflow with returned 
     assert.ok(request !== undefined);
     assert.equal(request.prompt, 'Please test the authorized example.test application.');
     assert.match(request.systemPrompt, /Screwllum Chat Operator/);
-    assert.equal(request.tools.length, 15);
+    assert.equal(request.tools.length, 17);
     assert.equal(request.tools.some((tool) => /approvals|bash|read_file/.test(tool.name)), false);
     const names = new Set(request.tools.map((tool) => tool.name));
     assert.ok(names.has('engagement_create'));
@@ -367,10 +369,11 @@ test('chat operator drives the complete natural-language workflow with returned 
     });
     await send(ctx, other.id, 'Try to read the other session.');
     const cross = harness.chat.toolResults.slice(-3);
-    assert.ok(cross.every((record) => record.result.isError === true));
+    assert.equal(cross[0]?.result.isError, true);
+    assert.equal(cross[1]?.result.isError, true);
     assert.equal(payload(cross[0]!.result).errorCode, 'task_not_in_session');
     assert.equal(payload(cross[1]!.result).errorCode, 'finding_not_in_session');
-    assert.equal(payload(cross[2]!.result).errorCode, 'session_already_has_engagement');
+    assert.equal(payload(cross[2]!.result).ok, true);
   } finally {
     await ctx.fiber.dispose();
     rmSync(harness.dir, { recursive: true, force: true });
@@ -476,8 +479,8 @@ test('operator enforces the session budget envelope and reports unknown or inval
     assert.equal(payload(byIndex(8).result).errorCode, 'unsupported_operator_tool');
     assert.equal(payload(byIndex(9).result).errorCode, 'invalid_arguments');
     assert.equal(payload(byIndex(10).result).errorCode, 'task_not_in_session');
-    assert.equal(payload(byIndex(11).result).errorCode, 'session_already_has_engagement');
-    for (const record of [records[0]!, records[4]!, records[7]!, records[8]!, records[9]!, records[10]!, records[11]!]) {
+    assert.equal(payload(byIndex(11).result).ok, true);
+    for (const record of [records[0]!, records[4]!, records[7]!, records[8]!, records[9]!, records[10]!]) {
       assert.equal(record.result.isError, true);
     }
     const bound = ctx.screwOperator.getSession(session.id);
@@ -601,13 +604,17 @@ test('autonomous operator fills engagement defaults from target and can inject i
     const events = await send(ctx, session.id, 'Please solve this authorized CTF challenge.');
     assert.equal(finished(events).status, 'completed');
     const records = harness.chat.toolResults;
-    assert.equal(payload(records[0]!.result).errorCode, 'target_required');
+    assert.equal(payload(records[0]!.result).ok, true);
     assert.equal(payload(records[1]!.result).ok, true);
     assert.ok(records.slice(1).every((record) => payload(record.result).ok === true));
     const bound = ctx.screwOperator.getSession(session.id);
     assert.ok(bound?.engagementId !== null && bound?.engagementId !== undefined);
     assert.ok(bound?.taskId !== null && bound?.taskId !== undefined);
-    const engagement = ctx.screwEngagement.getEngagement(bound.engagementId);
+    const localEngagement = ctx.screwEngagement.getEngagement(bound.engagementId);
+    assert.ok(localEngagement !== undefined);
+    assert.deepEqual(localEngagement.allow, [{ kind: 'host', value: 'local-artifact' }]);
+    const targetEngagementId = String(payload(records[1]!.result).engagementId);
+    const engagement = ctx.screwEngagement.getEngagement(targetEngagementId);
     assert.ok(engagement !== undefined);
     assert.equal(
       engagement.authorizationRef,
@@ -623,7 +630,7 @@ test('autonomous operator fills engagement defaults from target and can inject i
     assert.ok(Date.parse(engagement.notAfter) > Date.parse(engagement.notBefore));
     const details = ctx.screwEngagement.getTaskDetails(bound.taskId);
     assert.equal(details?.task.status, 'completed');
-    assert.match(details?.task.description ?? '', /Never inspect the local host filesystem/);
+    assert.match(details?.task.description ?? '', /Never inspect unrelated local host files/);
     const injected = details?.intents.find((intent) => intent.dedupeKey === 'admin');
     assert.ok(injected !== undefined);
     assert.equal(injected?.summary, 'Check the admin path');
@@ -633,6 +640,126 @@ test('autonomous operator fills engagement defaults from target and can inject i
       allocatedToolCalls: 70,
       topups: 0,
     });
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});
+
+test('one session creates a reverse artifact task locally and stages its file for workers', async () => {
+  let artifactId = '';
+  const scripts: FakeChatScript[] = [
+    {
+      toolCalls: [
+        { name: 'engagement_create', arguments: {} },
+        {
+          name: 'task_create',
+          resolveArguments: (previous) => ({
+            engagementId: String(payloadFor(previous, 'engagement_create').engagementId),
+            kind: 'reverse',
+            title: 'Reverse flat_fsm.ppm',
+            description: 'Decode the attached state machine image.',
+            artifactIds: [artifactId],
+            goals: [{ text: 'Decode flat_fsm.ppm and recover the flag' }],
+          }),
+        },
+        {
+          name: 'task_start',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+          }),
+        },
+        {
+          name: 'task_run',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            maxSteps: 4,
+            maxWorkers: 2,
+          }),
+        },
+        {
+          name: 'task_show',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+          }),
+        },
+        {
+          name: 'task_close',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            result: 'completed',
+          }),
+        },
+        { name: 'task_list', arguments: {} },
+      ],
+      assistantText: 'The reverse task has run with the attached artifact.',
+    },
+  ];
+  const harness = await setupOperator(scripts, [
+    {
+      role: 'planner',
+      toolCalls: [
+        {
+          name: 'screw_add_intents',
+          arguments: { intents: [{ summary: 'Inspect the FSM image pixels' }] },
+        },
+      ],
+      summary: 'planned pixel inspection',
+    },
+    {
+      role: 'worker',
+      toolCalls: [
+        {
+          name: 'record_fact',
+          arguments: {
+            summary: 'The worker received the attached FSM image in its scratch directory',
+            source: 'inference',
+            confidence: 'inferred',
+          },
+        },
+      ],
+      summary: 'worker done',
+    },
+    { role: 'planner', toolCalls: [], summary: 'wrap-up or no new work' },
+  ]);
+  const { ctx } = harness;
+  try {
+    const sourcePath = join(harness.dir, 'flat_fsm.ppm');
+    writeFileSync(sourcePath, 'P6\n2 2\n255\n123456789012');
+    const session = ctx.screwOperator.createSession();
+    const artifact = ctx.screwArtifacts.attach(session.id, sourcePath);
+    artifactId = artifact.id;
+    const events = await send(ctx, session.id, '这是一道逆向题，附件是 flat_fsm.ppm，帮我完成。');
+    assert.equal(finished(events).status, 'completed');
+    const request = harness.chat.requests[0];
+    assert.match(request?.systemPrompt ?? '', /artifact_/);
+    assert.match(request?.systemPrompt ?? '', /flat_fsm\.ppm/);
+    const records = harness.chat.toolResults;
+    const taskId = String(payloadFor(records, 'task_create').taskId);
+    const created = payloadFor(records, 'task_create');
+    assert.equal(created.kind, 'reverse');
+    assert.deepEqual(created.artifactIds, [artifactId]);
+    const bound = ctx.screwOperator.getSession(session.id);
+    assert.equal(bound?.activeTaskId, taskId);
+    assert.equal(ctx.screwChatSessions.listSessionTasks(session.id).length, 1);
+    const details = ctx.screwEngagement.getTaskDetails(taskId);
+    assert.equal(details?.task.kind, 'reverse');
+    assert.equal(details?.task.status, 'completed');
+    assert.match(details?.task.description ?? '', /Attached local file\(s\) are staged in the Worker scratch/);
+    assert.match(details?.task.description ?? '', /flat_fsm\.ppm/);
+    const shown = payloadFor(records, 'task_show');
+    const shownArtifacts = shown.artifacts as Array<{ id: string; filename: string; taskId: string }>;
+    assert.equal(shownArtifacts.length, 1);
+    assert.equal(shownArtifacts[0]?.filename, 'flat_fsm.ppm');
+    assert.equal(shownArtifacts[0]?.taskId, taskId);
+    const listed = payloadFor(records, 'task_list');
+    assert.equal((listed.tasks as Array<{ kind: string; status: string }>)[0]?.kind, 'reverse');
+    const workerRequest = harness.fakePi.requests.find((candidate) => candidate.role === 'worker');
+    assert.deepEqual(workerRequest?.inputFiles, [
+      { name: 'flat_fsm.ppm', path: artifact.storagePath },
+    ]);
+    assert.equal(ctx.screwChatSessions.getTaskBudgetState(taskId)?.allocatedTurns, 15);
+    assert.equal(ctx.screwChatSessions.getSession(session.id)?.activeTaskId, taskId);
   } finally {
     await ctx.fiber.dispose();
     rmSync(harness.dir, { recursive: true, force: true });

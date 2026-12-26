@@ -318,6 +318,63 @@ const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE chat_sessions ADD COLUMN max_loop_iterations INTEGER NOT NULL DEFAULT 8;
     `,
   },
+  {
+    version: 9,
+    name: 'multi_task_artifacts',
+    sql: `
+      ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'general';
+      ALTER TABLE chat_sessions ADD COLUMN active_task_id TEXT;
+
+      CREATE TABLE chat_session_engagements (
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        engagement_id TEXT NOT NULL REFERENCES engagements(id),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (session_id, engagement_id)
+      );
+
+      CREATE TABLE chat_session_tasks (
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL REFERENCES tasks(id),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (session_id, task_id),
+        UNIQUE (task_id)
+      );
+
+      CREATE TABLE chat_task_budgets (
+        task_id TEXT PRIMARY KEY REFERENCES tasks(id),
+        allocated_turns INTEGER NOT NULL DEFAULT 0,
+        allocated_tool_calls INTEGER NOT NULL DEFAULT 0,
+        topups INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE artifacts (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        task_id TEXT REFERENCES tasks(id),
+        filename TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        storage_path TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX artifacts_session_idx ON artifacts (session_id, created_at);
+      CREATE INDEX artifacts_task_idx ON artifacts (task_id);
+
+      INSERT INTO chat_session_engagements (session_id, engagement_id, created_at)
+      SELECT id, engagement_id, updated_at
+      FROM chat_sessions
+      WHERE engagement_id IS NOT NULL;
+
+      INSERT INTO chat_session_tasks (session_id, task_id, created_at)
+      SELECT id, task_id, updated_at
+      FROM chat_sessions
+      WHERE task_id IS NOT NULL;
+
+      UPDATE chat_sessions
+      SET active_task_id = task_id
+      WHERE task_id IS NOT NULL AND active_task_id IS NULL;
+    `,
+  },
 ];
 
 /**

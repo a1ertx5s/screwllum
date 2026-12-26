@@ -16,6 +16,7 @@ import {
 } from '@screwllum/testkit';
 import {
   ApprovalPlugin,
+  ArtifactPlugin,
   BudgetPlugin,
   ChatSessionsPlugin,
   EngagementPlugin,
@@ -55,6 +56,7 @@ async function setupLoop(
   await ctx.plugin(FakePiPlugin, { scripts: fakePiScripts });
   await ctx.plugin(EnginePlugin);
   await ctx.plugin(ChatSessionsPlugin);
+  await ctx.plugin(ArtifactPlugin, { dir: join(dir, 'artifacts') });
   await ctx.plugin(FakeChatRuntimePlugin, { scripts });
   await ctx.plugin(OperatorPlugin, {
     sessionDir: join(dir, 'chat'),
@@ -340,6 +342,109 @@ test('runObjective stops as blocked when task budget is gone and no top-up is al
     const balances = ctx.screwBudget.getBalances({ kind: 'task', id: task.id });
     assert.equal(balances.find((balance) => balance.unit === 'turns')?.available, 0);
     assert.equal(balances.find((balance) => balance.unit === 'toolCalls')?.available, 0);
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});
+
+test('runObjective moves to the next unfinished session task after the active task closes', async () => {
+  let runtimeRef: FakeChatRuntimeService | undefined;
+  const scripts: FakeChatScript[] = [
+    {
+      toolCalls: [
+        {
+          name: 'engagement_create',
+          arguments: { target: 'https://multi.example.test/' },
+        },
+        {
+          name: 'task_create',
+          resolveArguments: (previous) => ({
+            engagementId: String(payloadFor(previous, 'engagement_create').engagementId),
+            kind: 'web',
+            title: 'First task',
+            goals: [{ text: 'Finish the web task' }],
+          }),
+        },
+        {
+          name: 'task_start',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+          }),
+        },
+        {
+          name: 'task_create',
+          resolveArguments: (previous) => ({
+            engagementId: String(payloadFor(previous, 'engagement_create').engagementId),
+            kind: 'reverse',
+            title: 'Second task',
+            goals: [{ text: 'Finish the reverse task' }],
+          }),
+        },
+        {
+          name: 'task_close',
+          resolveArguments: (previous) => {
+            const first = previous
+              .filter((record) => record.name === 'task_create')
+              .map((record) => payload(record))
+              .find((result) => result.title === 'First task');
+            return { taskId: String(first?.taskId), result: 'completed' };
+          },
+        },
+      ],
+      assistantText: 'First task complete; the second is still queued.',
+    },
+    {
+      toolCalls: [
+        { name: 'task_list', arguments: {} },
+        {
+          name: 'task_start',
+          resolveArguments: () => {
+            const second = (runtimeRef?.toolResults ?? [])
+              .filter((record) => record.name === 'task_create')
+              .map((record) => payload(record))
+              .find((result) => result.title === 'Second task');
+            return { taskId: String(second?.taskId) };
+          },
+        },
+        {
+          name: 'task_close',
+          resolveArguments: () => {
+            const second = (runtimeRef?.toolResults ?? [])
+              .filter((record) => record.name === 'task_create')
+              .map((record) => payload(record))
+              .find((result) => result.title === 'Second task');
+            return { taskId: String(second?.taskId), result: 'completed' };
+          },
+        },
+      ],
+      assistantText: 'Both session tasks are now complete.',
+    },
+  ];
+  const harness = await setupLoop(scripts);
+  const { ctx } = harness;
+  runtimeRef = harness.chat;
+  try {
+    const session = ctx.screwOperator.createSession();
+    const events = await collectObjective(ctx, session.id, '把这堆题都做完。');
+    assert.deepEqual(loopEnd(events), {
+      type: 'loop.finished',
+      status: 'completed',
+      iterations: 2,
+    });
+    assert.equal(harness.chat.requests.length, 2);
+    assert.match(harness.chat.requests[1]?.prompt ?? '', /Continue autonomously/);
+    const tasks = ctx.screwChatSessions.listSessionTasks(session.id);
+    assert.deepEqual(
+      tasks.map((task) => [task.title, task.kind, task.status]),
+      [
+        ['First task', 'web', 'completed'],
+        ['Second task', 'reverse', 'completed'],
+      ],
+    );
+    const listed = payloadFor(harness.chat.toolResults, 'task_list');
+    assert.equal((listed.tasks as unknown[]).length, 2);
+    assert.equal(ctx.screwOperator.getSession(session.id)?.activeTurnId, null);
   } finally {
     await ctx.fiber.dispose();
     rmSync(harness.dir, { recursive: true, force: true });

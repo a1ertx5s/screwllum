@@ -16,6 +16,7 @@ export interface ChatCliOptions {
   resume?: string;
   json: boolean;
   budgetEnvelope?: Partial<ChatBudgetEnvelope>;
+  files: string[];
   policy?: {
     approvalMode?: ChatApprovalMode;
     loopMode?: ChatLoopMode;
@@ -30,6 +31,7 @@ Usage:
                  [--max-total-turns N] [--max-total-tool-calls N] [--max-topups N]
                  [--supervised | --autonomous | --single-turn]
                  [--self-approve | --human-approval] [--max-loop-iterations N]
+                 [--file <path> ...]
 
 Without arguments, a new chat session is created automatically. The Operator
 Agent talks with you naturally and uses Screwllum control tools to create and
@@ -48,8 +50,10 @@ Options:
   --autonomous           Let the host keep driving Operator turns until completion
   --single-turn          Only process one Operator turn per user message
   --max-loop-iterations N  Maximum autonomous Operator turns (default 8)
+  --file <path>          Attach a local file to this chat session (repeatable)
 
-Local input commands: /help, /exit, /quit. Ctrl+C cancels the active turn.
+Local input commands: /help, /attach <path>, /tasks, /exit, /quit.
+Ctrl+C cancels the active turn.
 `;
 
 function parseNonNegativeInt(value: string | undefined, flag: string): number {
@@ -62,7 +66,7 @@ function parseNonNegativeInt(value: string | undefined, flag: string): number {
 }
 
 export function parseChatArgs(argv: string[]): ChatCliOptions {
-  const options: ChatCliOptions = { continue: false, json: false };
+  const options: ChatCliOptions = { continue: false, json: false, files: [] };
   let approvalMode: ChatApprovalMode | undefined;
   let loopMode: ChatLoopMode | undefined;
   let maxLoopIterations: number | undefined;
@@ -101,6 +105,13 @@ export function parseChatArgs(argv: string[]): ChatCliOptions {
         throw new Error('--max-loop-iterations must be an integer between 1 and 100');
       }
       maxLoopIterations = value;
+      index += 1;
+    } else if (flag === '--file') {
+      const value = argv[index + 1];
+      if (value === undefined || value.trim() === '' || value.startsWith('--')) {
+        throw new Error('--file requires a path');
+      }
+      options.files.push(value);
       index += 1;
     } else if (flag === '--resume') {
       const value = argv[index + 1];
@@ -287,8 +298,8 @@ function approvalNotice(
   seen: Set<string>,
 ): void {
   const session = ctx.screwOperator.getSession(sessionId);
-  if (session?.taskId === null || session?.taskId === undefined) return;
-  const pending = ctx.screwApprovals.list(session.taskId, 'pending');
+  const tasks = ctx.screwChatSessions.listSessionTasks(sessionId);
+  const pending = tasks.flatMap((task) => ctx.screwApprovals.list(task.id, 'pending'));
   for (const approval of pending) {
     if (seen.has(approval.id)) continue;
     seen.add(approval.id);
@@ -334,6 +345,9 @@ async function runChatRepl(
     );
   } else {
     process.stdout.write(`${session.id} · Operator Pi ready${resumed ? ' (continued)' : ''}\n`);
+    for (const artifact of ctx.screwArtifacts?.listSessionArtifacts(session.id) ?? []) {
+      process.stdout.write(`  attached ${artifact.id} ${artifact.filename} (${artifact.size} bytes)\n`);
+    }
   }
 
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -363,6 +377,55 @@ async function runChatRepl(
           process.stdout.write(`${JSON.stringify({ type: 'chat.help', text: CHAT_HELP })}\n`);
         } else {
           process.stdout.write(CHAT_HELP);
+        }
+        if (interactive) rl.prompt();
+        continue;
+      }
+      if (text === '/tasks') {
+        const tasks = ctx.screwChatSessions.listSessionTasks(session.id).map((task) => ({
+          taskId: task.id,
+          kind: task.kind,
+          title: task.title,
+          status: task.status,
+        }));
+        if (options.json) {
+          process.stdout.write(`${JSON.stringify({ type: 'task.list', tasks })}\n`);
+        } else if (tasks.length === 0) {
+          process.stdout.write('(no tasks yet)\n');
+        } else {
+          for (const task of tasks) {
+            process.stdout.write(`${task.taskId}  ${task.kind.padEnd(10)} ${task.status.padEnd(9)} ${task.title}\n`);
+          }
+        }
+        if (interactive) rl.prompt();
+        continue;
+      }
+      if (text === '/attach' || text.startsWith('/attach ')) {
+        const path = text.slice('/attach'.length).trim();
+        try {
+          if (path === '') throw new Error('/attach requires a local file path');
+          const artifact = ctx.screwArtifacts?.attach(session.id, path);
+          if (artifact === undefined) throw new Error('Artifact service is not mounted');
+          if (options.json) {
+            process.stdout.write(
+              `${JSON.stringify({
+                type: 'artifact.attached',
+                artifactId: artifact.id,
+                filename: artifact.filename,
+                size: artifact.size,
+                sha256: artifact.sha256,
+              })}\n`,
+            );
+          } else {
+            process.stdout.write(`attached ${artifact.id} ${artifact.filename} (${artifact.size} bytes)\n`);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (options.json) {
+            process.stdout.write(`${JSON.stringify({ type: 'chat.error', error: message })}\n`);
+          } else {
+            process.stderr.write(`screwllum: ${message}\n`);
+          }
         }
         if (interactive) rl.prompt();
         continue;
@@ -417,6 +480,10 @@ export async function runChatCommand(argv: string[]): Promise<number> {
       options.policy === undefined
         ? session
         : ctx.screwOperator.configureSession(session.id, options.policy);
+    for (const file of options.files) {
+      const artifact = ctx.screwArtifacts?.attach(activeSession.id, file);
+      if (artifact === undefined) throw new Error('Artifact service is not mounted');
+    }
     await runChatRepl(ctx, activeSession, resumed, options);
     return 0;
   } finally {

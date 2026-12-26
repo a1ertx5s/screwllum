@@ -11,8 +11,10 @@ import {
   type ChatSessionRecord,
   type ChatToolCallRecord,
   type JsonValue,
+  type TaskRecord,
 } from '@screwllum/core';
 import {
+  ChatTaskBudgetRepository,
   ChatMessageRepository,
   ChatSessionRepository,
   ChatToolCallRepository,
@@ -46,6 +48,7 @@ export class ChatSessionService extends Service {
   private readonly toolCalls: ChatToolCallRepository;
   private readonly engagements: EngagementRepository;
   private readonly tasks: TaskRepository;
+  private readonly taskBudgets: ChatTaskBudgetRepository;
 
   constructor(private readonly host: Context) {
     super(host, 'screwChatSessions');
@@ -55,6 +58,7 @@ export class ChatSessionService extends Service {
     this.toolCalls = new ChatToolCallRepository(db);
     this.engagements = new EngagementRepository(db);
     this.tasks = new TaskRepository(db);
+    this.taskBudgets = new ChatTaskBudgetRepository(db);
   }
 
   createSession(input: {
@@ -72,6 +76,7 @@ export class ChatSessionService extends Service {
       status: 'open',
       engagementId: null,
       taskId: null,
+      activeTaskId: null,
       piSessionFile: null,
       model: input.model ?? null,
       approvalMode: input.approvalMode ?? 'human',
@@ -202,8 +207,8 @@ export class ChatSessionService extends Service {
       throw new DomainValidationError(`Engagement not found: ${engagementId}`);
     }
     if (session.status !== 'open') throw new DomainValidationError(`Chat session is ${session.status}`);
-    if (session.engagementId !== null || session.taskId !== null) {
-      throw new DomainValidationError('Chat session already has an engagement');
+    if (this.sessions.listEngagementIds(sessionId).includes(engagementId)) {
+      throw new DomainValidationError('Engagement is already linked to this chat session');
     }
     const updated = this.sessions.bindEngagement(sessionId, engagementId, new Date().toISOString());
     if (updated === undefined) throw new DomainValidationError('Chat session binding failed');
@@ -219,10 +224,16 @@ export class ChatSessionService extends Service {
     const session = this.sessions.get(sessionId);
     if (session === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
     if (session.status !== 'open') throw new DomainValidationError(`Chat session is ${session.status}`);
-    if (session.engagementId !== engagementId) {
+    if (!this.sessions.listEngagementIds(sessionId).includes(engagementId)) {
       throw new DomainValidationError('Engagement does not belong to this chat session');
     }
-    if (session.taskId !== null) throw new DomainValidationError('Chat session already has a task');
+    if (this.sessions.listTaskIds(sessionId).includes(taskId)) {
+      throw new DomainValidationError('Task is already linked to this chat session');
+    }
+    const owner = this.sessions.getByTaskId(taskId);
+    if (owner !== undefined) {
+      throw new DomainValidationError('Task is already linked to another chat session');
+    }
     const task = this.tasks.getTask(taskId);
     if (task === undefined) throw new DomainValidationError(`Task not found: ${taskId}`);
     if (task.engagementId !== engagementId) {
@@ -250,6 +261,103 @@ export class ChatSessionService extends Service {
     const updated = this.sessions.setPiSessionFile(sessionId, path, new Date().toISOString());
     if (updated === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
     return updated;
+  }
+
+  listSessionEngagementIds(sessionId: string): string[] {
+    if (this.sessions.get(sessionId) === undefined) {
+      throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    }
+    return this.sessions.listEngagementIds(sessionId);
+  }
+
+  listSessionTasks(sessionId: string): TaskRecord[] {
+    if (this.sessions.get(sessionId) === undefined) {
+      throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    }
+    return this.sessions
+      .listTaskIds(sessionId)
+      .map((taskId) => this.tasks.getTask(taskId))
+      .filter((task): task is TaskRecord => task !== undefined);
+  }
+
+  sessionHasTask(sessionId: string, taskId: string): boolean {
+    return this.sessions.get(sessionId) !== undefined &&
+      this.sessions.listTaskIds(sessionId).includes(taskId);
+  }
+
+  sessionHasEngagement(sessionId: string, engagementId: string): boolean {
+    return this.sessions.get(sessionId) !== undefined &&
+      this.sessions.listEngagementIds(sessionId).includes(engagementId);
+  }
+
+  setActiveTask(sessionId: string, taskId: string): ChatSessionRecord {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    if (session.status !== 'open') throw new DomainValidationError(`Chat session is ${session.status}`);
+    if (!this.sessions.listTaskIds(sessionId).includes(taskId)) {
+      throw new DomainValidationError('Task does not belong to this chat session');
+    }
+    this.sessions.setActiveTask(sessionId, taskId, new Date().toISOString());
+    return this.sessions.get(sessionId) as ChatSessionRecord;
+  }
+
+  getTaskBudgetState(taskId: string): ChatBudgetState | undefined {
+    return this.taskBudgets.get(taskId);
+  }
+
+  initTaskBudget(
+    sessionId: string,
+    taskId: string,
+    turns: number,
+    toolCalls: number,
+  ): ChatBudgetState {
+    if (!this.sessions.get(sessionId)) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    const state: ChatBudgetState = {
+      allocatedTurns: turns,
+      allocatedToolCalls: toolCalls,
+      topups: 0,
+    };
+    this.taskBudgets.put(taskId, state);
+    this.mirrorTaskBudget(sessionId, state);
+    return state;
+  }
+
+  recordTaskBudgetAllocation(
+    sessionId: string,
+    taskId: string,
+    delta: { turns?: number; toolCalls?: number; topup?: boolean },
+  ): ChatBudgetState {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    const turns = delta.turns ?? 0;
+    const toolCalls = delta.toolCalls ?? 0;
+    if (!Number.isInteger(turns) || turns < 0 || !Number.isInteger(toolCalls) || toolCalls < 0) {
+      throw new DomainValidationError('Budget allocation increments must be non-negative integers');
+    }
+    const current = this.taskBudgets.get(taskId) ?? {
+      allocatedTurns: 0,
+      allocatedToolCalls: 0,
+      topups: 0,
+    };
+    const state: ChatBudgetState = {
+      allocatedTurns: current.allocatedTurns + turns,
+      allocatedToolCalls: current.allocatedToolCalls + toolCalls,
+      topups: current.topups + (delta.topup === true ? 1 : 0),
+    };
+    this.taskBudgets.put(taskId, state);
+    this.mirrorTaskBudget(sessionId, state);
+    return state;
+  }
+
+  private mirrorTaskBudget(sessionId: string, state: ChatBudgetState): void {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return;
+    this.sessions.updateBudget(
+      sessionId,
+      session.budgetEnvelope,
+      state,
+      new Date().toISOString(),
+    );
   }
 
   setModel(sessionId: string, model: string): ChatSessionRecord {

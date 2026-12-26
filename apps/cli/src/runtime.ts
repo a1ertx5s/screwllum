@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ApprovalPlugin,
+  ArtifactPlugin,
   BudgetPlugin,
   ChatSessionsPlugin,
   EngagementPlugin,
@@ -27,6 +28,7 @@ export interface CliHostOptions {
   model?: string;
   chatDir?: string;
   reportDir?: string;
+  artifactDir?: string;
 }
 
 /**
@@ -47,6 +49,9 @@ export async function createCliHost(options: CliHostOptions): Promise<Context> {
   try {
     await ctx.plugin(StorePlugin, { path: options.storePath });
     await ctx.plugin(ChatSessionsPlugin);
+    await ctx.plugin(ArtifactPlugin, {
+      dir: options.artifactDir ?? join(dataDir, 'artifacts'),
+    });
     await ctx.plugin(BudgetPlugin);
     await ctx.plugin(EngagementPlugin);
     await ctx.plugin(FindingPlugin);

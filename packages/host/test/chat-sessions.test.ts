@@ -58,18 +58,41 @@ test('chat sessions persist, bind once, archive, and retain messages and tool ca
     const bound = ctx.screwChatSessions.bindEngagement(session.id, engagementId);
     assert.equal(bound.engagementId, engagementId);
     assert.throws(
-      () => ctx.screwChatSessions.bindEngagement(session.id, newEngagement(ctx, 'Second')),
-      /already has an engagement/,
+      () => ctx.screwChatSessions.bindEngagement(session.id, engagementId),
+      /already linked/,
     );
+    const secondEngagementId = newEngagement(ctx, 'Second');
+    ctx.screwChatSessions.bindEngagement(session.id, secondEngagementId);
+    assert.deepEqual(
+      ctx.screwChatSessions.listSessionEngagementIds(session.id),
+      [engagementId, secondEngagementId],
+    );
+    assert.equal(ctx.screwChatSessions.getSession(session.id)?.engagementId, engagementId);
 
     const taskId = newTask(ctx, engagementId, 'PHP challenge');
     const taskBound = ctx.screwChatSessions.bindTask(session.id, engagementId, taskId, 'PHP challenge');
     assert.equal(taskBound.taskId, taskId);
+    assert.equal(taskBound.activeTaskId, taskId);
     assert.equal(taskBound.title, 'PHP challenge');
     assert.throws(
-      () => ctx.screwChatSessions.bindTask(session.id, engagementId, newTask(ctx, engagementId)),
-      /already has a task/,
+      () => ctx.screwChatSessions.bindTask(session.id, engagementId, taskId),
+      /already linked/,
     );
+    const secondTaskId = newTask(ctx, secondEngagementId, 'Reverse challenge');
+    const secondTaskBound = ctx.screwChatSessions.bindTask(
+      session.id,
+      secondEngagementId,
+      secondTaskId,
+      'Reverse challenge',
+    );
+    assert.equal(secondTaskBound.taskId, taskId);
+    assert.equal(secondTaskBound.activeTaskId, secondTaskId);
+    assert.equal(secondTaskBound.title, 'PHP challenge');
+    assert.deepEqual(
+      ctx.screwChatSessions.listSessionTasks(session.id).map((task) => task.id),
+      [taskId, secondTaskId],
+    );
+    assert.equal(ctx.screwChatSessions.sessionHasTask(session.id, secondTaskId), true);
 
     const other = ctx.screwChatSessions.createSession({ budgetEnvelope: envelope });
     const otherEngagement = newEngagement(ctx, 'Other chat');
@@ -84,7 +107,7 @@ test('chat sessions persist, bind once, archive, and retain messages and tool ca
     ctx.screwChatSessions.bindEngagement(duplicate.id, otherEngagement);
     assert.throws(
       () => ctx.screwChatSessions.bindTask(duplicate.id, otherEngagement, otherTask),
-      /already bound/,
+      /already linked/,
     );
 
     const turnId = 'turn_persist';
@@ -120,6 +143,8 @@ test('chat sessions persist, bind once, archive, and retain messages and tool ca
     const reopened = await setupChatHost(storePath);
     const loaded = reopened.screwChatSessions.getSession(session.id);
     assert.equal(loaded?.taskId, taskId);
+    assert.equal(loaded?.activeTaskId, secondTaskId);
+    assert.equal(reopened.screwChatSessions.listSessionTasks(session.id).length, 2);
     assert.equal(loaded?.piSessionFile, join(dir, 'pi.jsonl'));
     assert.equal(loaded?.model, 'mock/model');
     assert.deepEqual(loaded?.budgetState, {

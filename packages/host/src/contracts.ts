@@ -4,6 +4,7 @@ import type {
   ToolExecutor,
 } from '@screwllum/core';
 import type { ApprovalService } from './approvals.js';
+import type { ArtifactService } from './artifacts.js';
 import type { BudgetService } from './budget.js';
 import type { ChatSessionService } from './chat-sessions.js';
 import type { EngagementService } from './engagement.js';
@@ -35,6 +36,7 @@ declare module '@deepseek-ai/cordis' {
     screwChatSessions: ChatSessionService;
     screwPiChat: ChatAgentRuntime;
     screwOperator: OperatorService;
+    screwArtifacts: ArtifactService;
     /** Optional execution plugin; absent in M2a unless a runtime/executor plugin is mounted. */
     screwExecutor?: ToolExecutor;
   }

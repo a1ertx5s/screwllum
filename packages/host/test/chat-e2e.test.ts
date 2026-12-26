@@ -11,6 +11,7 @@ import PiPlugin, { defaultPiPluginConfig } from '@screwllum/plugin-pi';
 import { FakeExecutorPlugin } from '@screwllum/testkit';
 import {
   ApprovalPlugin,
+  ArtifactPlugin,
   BudgetPlugin,
   ChatSessionsPlugin,
   EngagementPlugin,
@@ -211,6 +212,7 @@ test('real PiChatRuntime invokes host control tools, binds the task, and uses re
     await ctx.plugin(PiPlugin, piConfig);
     await ctx.plugin(EnginePlugin);
     await ctx.plugin(ChatSessionsPlugin);
+    await ctx.plugin(ArtifactPlugin, { dir: join(dir, 'artifacts') });
     await ctx.plugin(OperatorPlugin, {
       sessionDir: join(dir, 'chat'),
       reportDir: join(dir, 'reports'),
@@ -247,7 +249,7 @@ test('real PiChatRuntime invokes host control tools, binds the task, and uses re
       assert.equal(names.includes('engagement_create'), true);
       assert.equal(names.includes('task_create'), true);
       assert.equal(names.some((name) => ['bash', 'read', 'write'].includes(name)), false);
-      assert.equal(names.length, 15);
+      assert.equal(names.length, 17);
     }
     const secondRequest = JSON.stringify(mock.requests[1]?.messages ?? []);
     assert.match(secondRequest, /eng_[0-9a-f]{16}/);

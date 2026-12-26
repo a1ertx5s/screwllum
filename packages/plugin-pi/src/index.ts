@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createInterface, type Interface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
@@ -494,6 +494,20 @@ export class PiRuntimeService extends Service implements AgentRuntime {
 
     try {
       scratchDir = mkdtempSync(join(tmpdir(), 'screwllum-pi-'));
+      const stagedNames = new Set<string>();
+      for (const inputFile of request.inputFiles ?? []) {
+        const base = basename(inputFile.name)
+          .replace(/[^A-Za-z0-9._ -]/g, '_')
+          .replace(/^\.+/, '') || 'input';
+        let name = base;
+        let suffix = 1;
+        while (stagedNames.has(name)) {
+          suffix += 1;
+          name = `${base}-${suffix}`;
+        }
+        stagedNames.add(name);
+        copyFileSync(inputFile.path, join(scratchDir, name));
+      }
       child = spawn(process.execPath, [this.config.workerEntryPath], {
         cwd: scratchDir,
         env: {

@@ -29,6 +29,7 @@ import {
   type RiskLevel,
   type ScopeRule,
   type TaskRecord,
+  type TaskKind,
   type TaskCheckpoint,
   type CheckpointOrigin,
   type TaskStatus,
@@ -154,6 +155,7 @@ export class EngagementRepository {
 interface TaskRow {
   id: string;
   engagement_id: string;
+  kind: TaskKind;
   title: string;
   description: string;
   status: TaskStatus;
@@ -200,12 +202,13 @@ export class TaskRepository {
     this.db
       .prepare(
         `INSERT INTO tasks
-          (id, engagement_id, title, description, status, revision, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, engagement_id, kind, title, description, status, revision, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         task.id,
         task.engagementId,
+        task.kind,
         task.title,
         task.description,
         task.status,
@@ -458,6 +461,7 @@ export class TaskRepository {
     return {
       id: row.id,
       engagementId: row.engagement_id,
+      kind: row.kind,
       title: row.title,
       description: row.description,
       status: row.status,

@@ -69,8 +69,18 @@ export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
       type: 'object',
       properties: {
         engagementId: { type: 'string' },
+        kind: {
+          type: 'string',
+          enum: ['general', 'web', 'reverse', 'crypto', 'pwn', 'code_audit', 'forensics', 'misc'],
+          description: 'Task category; default general.',
+        },
         title: { type: 'string' },
         description: { type: 'string' },
+        artifactIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Session artifact IDs from artifact_list. Their files are copied into Worker scratch.',
+        },
         goals: {
           type: 'array',
           minItems: 1,
@@ -86,6 +96,37 @@ export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
         },
       },
       required: ['engagementId', 'title', 'goals'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_list',
+    label: 'List session tasks',
+    description:
+      'List all Tasks owned by this chat session, including their kind and status. Use this to pick the next unfinished competition task.',
+    parameters: {
+      type: 'object',
+      properties: {
+        status: {
+          type: 'string',
+          enum: ['draft', 'active', 'paused', 'closing', 'completed', 'failed', 'cancelled'],
+        },
+        kind: {
+          type: 'string',
+          enum: ['general', 'web', 'reverse', 'crypto', 'pwn', 'code_audit', 'forensics', 'misc'],
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'artifact_list',
+    label: 'List session artifacts',
+    description:
+      'List local files already attached to this chat session (id, filename, size, sha256, attached taskId). Use their artifactId in task_create.',
+    parameters: {
+      type: 'object',
+      properties: {},
       additionalProperties: false,
     },
   },

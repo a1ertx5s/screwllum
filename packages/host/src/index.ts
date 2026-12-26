@@ -1,4 +1,5 @@
 export * from './approvals.js';
+export * from './artifacts.js';
 export * from './budget.js';
 export * from './chat-sessions.js';
 export * from './contracts.js';
