@@ -254,7 +254,7 @@ test('chat operator drives the complete natural-language workflow with returned 
     assert.ok(request !== undefined);
     assert.equal(request.prompt, 'Please test the authorized example.test application.');
     assert.match(request.systemPrompt, /Screwllum Chat Operator/);
-    assert.equal(request.tools.length, 13);
+    assert.equal(request.tools.length, 15);
     assert.equal(request.tools.some((tool) => /approvals|bash|read_file/.test(tool.name)), false);
     const names = new Set(request.tools.map((tool) => tool.name));
     assert.ok(names.has('engagement_create'));
@@ -542,6 +542,96 @@ test('operator session lease rejects concurrent turns, releases on abort, and ar
       /Chat session is archived/,
     );
     assert.equal(ctx.screwChatSessions.listMessages(session.id).length, 5);
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});
+
+test('autonomous operator fills engagement defaults from target and can inject intents and close task', async () => {
+  const scripts: FakeChatScript[] = [
+    {
+      toolCalls: [
+        { name: 'engagement_create', arguments: {} },
+        {
+          name: 'engagement_create',
+          arguments: { target: 'https://auto.example.test:8443/challenge' },
+        },
+        {
+          name: 'task_create',
+          resolveArguments: (previous) => ({
+            engagementId: String(payloadFor(previous, 'engagement_create').engagementId),
+            title: 'Autonomous task',
+            goals: [{ text: 'Solve the challenge' }],
+          }),
+        },
+        {
+          name: 'task_start',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+          }),
+        },
+        {
+          name: 'task_add_intents',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            intents: [
+              { summary: 'Check the admin path', priority: 5, dedupeKey: 'admin' },
+            ],
+          }),
+        },
+        {
+          name: 'task_close',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            result: 'completed',
+          }),
+        },
+      ],
+      assistantText: 'The autonomous task was steered and closed.',
+    },
+  ];
+  const harness = await setupOperator(scripts);
+  const { ctx } = harness;
+  try {
+    const session = ctx.screwOperator.createSession();
+    assert.equal(session.approvalMode, 'self-approve');
+    assert.equal(session.loopMode, 'autonomous');
+    assert.equal(session.maxLoopIterations, 8);
+    const events = await send(ctx, session.id, 'Please solve this authorized CTF challenge.');
+    assert.equal(finished(events).status, 'completed');
+    const records = harness.chat.toolResults;
+    assert.equal(payload(records[0]!.result).errorCode, 'target_required');
+    assert.equal(payload(records[1]!.result).ok, true);
+    assert.ok(records.slice(1).every((record) => payload(record.result).ok === true));
+    const bound = ctx.screwOperator.getSession(session.id);
+    assert.ok(bound?.engagementId !== null && bound?.engagementId !== undefined);
+    assert.ok(bound?.taskId !== null && bound?.taskId !== undefined);
+    const engagement = ctx.screwEngagement.getEngagement(bound.engagementId);
+    assert.ok(engagement !== undefined);
+    assert.equal(
+      engagement.authorizationRef,
+      `self-declared://operator-agent/${session.id}`,
+    );
+    assert.deepEqual(engagement.allow, [{ kind: 'host', value: 'auto.example.test' }]);
+    assert.deepEqual(engagement.ports, [8443]);
+    assert.deepEqual(engagement.allowedRisks, ['passive', 'active']);
+    assert.deepEqual(engagement.allowedCapabilities, ['http_probe']);
+    assert.equal(engagement.budget.turns, 15);
+    assert.equal(engagement.budget.toolCalls, 70);
+    assert.ok(engagement.notBefore !== null && engagement.notAfter !== null);
+    assert.ok(Date.parse(engagement.notAfter) > Date.parse(engagement.notBefore));
+    const details = ctx.screwEngagement.getTaskDetails(bound.taskId);
+    assert.equal(details?.task.status, 'completed');
+    const injected = details?.intents.find((intent) => intent.dedupeKey === 'admin');
+    assert.ok(injected !== undefined);
+    assert.equal(injected?.summary, 'Check the admin path');
+    assert.equal(injected?.priority, 5);
+    assert.deepEqual(bound.budgetState, {
+      allocatedTurns: 15,
+      allocatedToolCalls: 70,
+      topups: 0,
+    });
   } finally {
     await ctx.fiber.dispose();
     rmSync(harness.dir, { recursive: true, force: true });

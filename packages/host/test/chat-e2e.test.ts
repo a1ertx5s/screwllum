@@ -247,7 +247,7 @@ test('real PiChatRuntime invokes host control tools, binds the task, and uses re
       assert.equal(names.includes('engagement_create'), true);
       assert.equal(names.includes('task_create'), true);
       assert.equal(names.some((name) => ['bash', 'read', 'write'].includes(name)), false);
-      assert.equal(names.length, 13);
+      assert.equal(names.length, 15);
     }
     const secondRequest = JSON.stringify(mock.requests[1]?.messages ?? []);
     assert.match(secondRequest, /eng_[0-9a-f]{16}/);

@@ -29,10 +29,11 @@ export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
     name: 'engagement_create',
     label: 'Create engagement',
     description:
-      'Create the authorized Engagement for this chat session from explicit user-provided authorization and scope. Binds the session on success and returns engagementId.',
+      'Create the Engagement for this chat session. Minimal input is target (URL/host). The host fills authorization, time window, default risks, capabilities, ports and budget when omitted. Binds the session on success and returns engagementId.',
     parameters: {
       type: 'object',
       properties: {
+        target: { type: 'string', description: 'Authorized target URL or host, e.g. https://app.example.test/' },
         name: { type: 'string' },
         authorizationRef: { type: 'string' },
         allow: { type: 'array', items: scopeRule, minItems: 1 },
@@ -45,7 +46,6 @@ export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
         notAfter: { type: 'string' },
         budget: budgetSchema,
       },
-      required: ['name', 'authorizationRef', 'allow', 'allowedRisks'],
       additionalProperties: false,
     },
   },
@@ -152,6 +152,48 @@ export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
       type: 'object',
       properties: { taskId: taskIdProperty },
       required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_add_intents',
+    label: 'Add task intents',
+    description:
+      'Inject concrete exploration directions into the bound active Task. Use after inspecting facts when the inner planner has no new ideas; resume a paused Task first. Returns intentIds.',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskId: taskIdProperty,
+        intents: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              summary: { type: 'string' },
+              priority: { type: 'integer' },
+              dedupeKey: { type: 'string' },
+            },
+            required: ['summary'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['taskId', 'intents'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_close',
+    label: 'Close task',
+    description: 'Close the bound Task with result completed, failed, or cancelled. Use after generating the report or when the objective is definitively blocked/complete.',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskId: taskIdProperty,
+        result: { type: 'string', enum: ['completed', 'failed', 'cancelled'] },
+      },
+      required: ['taskId', 'result'],
       additionalProperties: false,
     },
   },

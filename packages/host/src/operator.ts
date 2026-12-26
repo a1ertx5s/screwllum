@@ -160,6 +160,34 @@ function parseScopeRules(value: unknown, key: string): ScopeRule[] {
   });
 }
 
+function scopeFromTarget(target: string): { allow: ScopeRule[]; ports?: number[] } {
+  const trimmed = target.trim();
+  if (trimmed === '') throw new OperatorToolError('invalid_arguments', 'target must not be empty');
+  const hasScheme = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(trimmed);
+  let url: URL;
+  try {
+    url = new URL(hasScheme ? trimmed : `http://${trimmed}`);
+  } catch {
+    throw new OperatorToolError('invalid_arguments', 'target must be a valid host or URL');
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (host === '') throw new OperatorToolError('invalid_arguments', 'target must contain a host');
+  const ipLike = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':');
+  const ports = url.port
+    ? [Number(url.port)]
+    : hasScheme
+      ? url.protocol === 'https:'
+        ? [443]
+        : url.protocol === 'http:'
+          ? [80]
+          : undefined
+      : [80, 443];
+  return {
+    allow: [{ kind: ipLike ? 'ip' : 'host', value: host }],
+    ...(ports === undefined ? {} : { ports }),
+  };
+}
+
 function parseBudget(value: unknown, key = 'budget'): BudgetAmounts | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) {
@@ -530,6 +558,10 @@ export class OperatorService extends Service {
         return this.budgetTopUp(session, args);
       case 'task_resume':
         return this.taskResume(session, args);
+      case 'task_add_intents':
+        return this.taskAddIntents(session, args);
+      case 'task_close':
+        return this.taskClose(session, args);
       case 'finding_list':
         return this.findingList(session, args);
       case 'finding_show':
@@ -550,28 +582,50 @@ export class OperatorService extends Service {
     if (session.engagementId !== null || session.taskId !== null) {
       throw new OperatorToolError('session_already_has_engagement', 'Session already has an engagement');
     }
-    const allow = parseScopeRules(args.allow, 'allow');
+    const explicitAllow = args.allow === undefined ? undefined : parseScopeRules(args.allow, 'allow');
+    const target = optionalString(args, 'target');
+    const fromTarget = target === undefined ? undefined : scopeFromTarget(target);
+    const allow = explicitAllow ?? fromTarget?.allow;
+    if (allow === undefined) {
+      throw new OperatorToolError(
+        'target_required',
+        'Provide target (URL or host) or explicit allow scope for the engagement',
+      );
+    }
     const deny = args.deny === undefined ? undefined : parseScopeRules(args.deny, 'deny');
-    const risks = stringArray(args.allowedRisks, 'allowedRisks');
+    const risks =
+      args.allowedRisks === undefined
+        ? ['passive', 'active']
+        : stringArray(args.allowedRisks, 'allowedRisks');
     const autoApprove = optionalStringArray(args, 'autoApproveRisks');
-    const allowedCapabilities = optionalStringArray(args, 'allowedCapabilities');
-    const ports = optionalIntegerArray(args, 'ports');
+    const allowedCapabilities =
+      args.allowedCapabilities === undefined
+        ? ['http_probe']
+        : optionalStringArray(args, 'allowedCapabilities');
+    const ports = optionalIntegerArray(args, 'ports') ?? fromTarget?.ports;
     const budgetArg = parseBudget(args.budget);
     const turns = budgetArg?.turns ?? this.config.defaultEngagementBudget.turns;
     const toolCalls = budgetArg?.toolCalls ?? this.config.defaultEngagementBudget.toolCalls;
     assertEnvelope(session, { turns, toolCalls });
+    const now = Date.now();
+    const notBefore = optionalString(args, 'notBefore') ?? new Date(now).toISOString();
+    const notAfter =
+      optionalString(args, 'notAfter') ?? new Date(now + 24 * 60 * 60 * 1000).toISOString();
+    const name = optionalString(args, 'name') ?? `Autonomous engagement ${new Date(now).toISOString()}`;
+    const authorizationRef =
+      optionalString(args, 'authorizationRef') ?? `self-declared://operator-agent/${session.id}`;
 
     const input: EngagementInput = {
-      name: requiredString(args, 'name'),
-      authorizationRef: requiredString(args, 'authorizationRef'),
+      name,
+      authorizationRef,
       allow,
       ...(deny === undefined ? {} : { deny }),
       ...(ports === undefined ? {} : { ports }),
       allowedRisks: risks as EngagementInput['allowedRisks'],
       ...(autoApprove === undefined ? {} : { autoApproveRisks: autoApprove as EngagementInput['autoApproveRisks'] }),
       ...(allowedCapabilities === undefined ? {} : { allowedCapabilities }),
-      ...(optionalString(args, 'notBefore') === undefined ? {} : { notBefore: optionalString(args, 'notBefore') }),
-      ...(optionalString(args, 'notAfter') === undefined ? {} : { notAfter: optionalString(args, 'notAfter') }),
+      notBefore,
+      notAfter,
       budget: { ...budgetArg, turns, toolCalls },
     };
     const engagement = this.host.screwEngagement.createEngagement(input);
@@ -723,6 +777,45 @@ export class OperatorService extends Service {
   private taskResume(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
     const taskId = requireBoundTask(session, args);
     const task = this.host.screwEngagement.transitionTask(taskId, 'resume', 'operator-agent');
+    return ok({ taskId, task });
+  }
+
+  private taskAddIntents(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
+    const taskId = requireBoundTask(session, args);
+    if (!Array.isArray(args.intents) || args.intents.length === 0) {
+      throw new OperatorToolError('invalid_arguments', 'intents must be a non-empty array');
+    }
+    const inputs = args.intents.map((item, index) => {
+      if (!isRecord(item) || typeof item.summary !== 'string' || item.summary.trim() === '') {
+        throw new OperatorToolError('invalid_arguments', `intents[${index}].summary is required`);
+      }
+      const priority = item.priority;
+      if (priority !== undefined && (typeof priority !== 'number' || !Number.isInteger(priority))) {
+        throw new OperatorToolError('invalid_arguments', `intents[${index}].priority must be an integer`);
+      }
+      const dedupeKey = item.dedupeKey;
+      if (dedupeKey !== undefined && (typeof dedupeKey !== 'string' || dedupeKey.trim() === '')) {
+        throw new OperatorToolError('invalid_arguments', `intents[${index}].dedupeKey must be a non-empty string`);
+      }
+      return {
+        summary: item.summary,
+        ...(priority === undefined ? {} : { priority }),
+        ...(dedupeKey === undefined ? {} : { dedupeKey }),
+      };
+    });
+    const intents = inputs.map((input) =>
+      this.host.screwEngagement.createIntent({ taskId, ...input }),
+    );
+    return ok({ taskId, intentIds: intents.map((intent) => intent.id), intents });
+  }
+
+  private taskClose(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
+    const taskId = requireBoundTask(session, args);
+    const result = requiredString(args, 'result');
+    if (result !== 'completed' && result !== 'failed' && result !== 'cancelled') {
+      throw new OperatorToolError('invalid_arguments', 'result must be completed, failed, or cancelled');
+    }
+    const task = this.host.screwEngagement.closeTask(taskId, result);
     return ok({ taskId, task });
   }
 
