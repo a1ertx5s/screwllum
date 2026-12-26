@@ -8,6 +8,7 @@
 - [Batch B — 会话、附件、授权与任务创建](./batch-b-create.md)
 - [Batch C — 对话与 Turn](./batch-c-chat.md)
 - [Batch D — 任务执行、节点与审批](./batch-d-execution-approval.md)
+- [前端适配交接文档（Batch C/D）](./frontend-adaptation-guide.md) ← 交给前端同学的总入口
 
 ## 交付约定
 
