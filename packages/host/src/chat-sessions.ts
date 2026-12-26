@@ -1,0 +1,280 @@
+import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
+import {
+  DomainValidationError,
+  type AgentToolCall,
+  type AgentToolResult,
+  type ChatBudgetEnvelope,
+  type ChatBudgetState,
+  type ChatMessageRecord,
+  type ChatSessionRecord,
+  type ChatToolCallRecord,
+  type JsonValue,
+} from '@screwllum/core';
+import {
+  ChatMessageRepository,
+  ChatSessionRepository,
+  ChatToolCallRepository,
+} from './chat-repository.js';
+import { newId } from './ids.js';
+import { EngagementRepository, TaskRepository } from './repositories.js';
+import type {} from './contracts.js';
+
+function normalizeEnvelope(envelope: ChatBudgetEnvelope): ChatBudgetEnvelope {
+  const isPositive = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value > 0;
+  if (!isPositive(envelope.maxTotalTurns)) {
+    throw new DomainValidationError('maxTotalTurns must be a positive integer');
+  }
+  if (!isPositive(envelope.maxTotalToolCalls)) {
+    throw new DomainValidationError('maxTotalToolCalls must be a positive integer');
+  }
+  if (!Number.isInteger(envelope.maxTopups) || envelope.maxTopups < 0) {
+    throw new DomainValidationError('maxTopups must be a non-negative integer');
+  }
+  return {
+    maxTotalTurns: envelope.maxTotalTurns,
+    maxTotalToolCalls: envelope.maxTotalToolCalls,
+    maxTopups: envelope.maxTopups,
+  };
+}
+
+export class ChatSessionService extends Service {
+  private readonly sessions: ChatSessionRepository;
+  private readonly messages: ChatMessageRepository;
+  private readonly toolCalls: ChatToolCallRepository;
+  private readonly engagements: EngagementRepository;
+  private readonly tasks: TaskRepository;
+
+  constructor(private readonly host: Context) {
+    super(host, 'screwChatSessions');
+    const db = host.screwStore.database;
+    this.sessions = new ChatSessionRepository(db);
+    this.messages = new ChatMessageRepository(db);
+    this.toolCalls = new ChatToolCallRepository(db);
+    this.engagements = new EngagementRepository(db);
+    this.tasks = new TaskRepository(db);
+  }
+
+  createSession(input: {
+    budgetEnvelope: ChatBudgetEnvelope;
+    model?: string | null;
+    title?: string | null;
+  }): ChatSessionRecord {
+    const now = new Date().toISOString();
+    const record: ChatSessionRecord = {
+      id: newId('session'),
+      title: input.title?.trim() || null,
+      status: 'open',
+      engagementId: null,
+      taskId: null,
+      piSessionFile: null,
+      model: input.model ?? null,
+      budgetEnvelope: normalizeEnvelope(input.budgetEnvelope),
+      budgetState: { allocatedTurns: 0, allocatedToolCalls: 0, topups: 0 },
+      activeTurnId: null,
+      turnLeaseExpiresAt: null,
+      createdAt: now,
+      updatedAt: now,
+      lastActivityAt: now,
+      archivedAt: null,
+    };
+    this.sessions.insert(record);
+    return this.sessions.get(record.id) ?? record;
+  }
+
+  getSession(id: string): ChatSessionRecord | undefined {
+    return this.sessions.get(id);
+  }
+
+  listSessions(): ChatSessionRecord[] {
+    return this.sessions.list();
+  }
+
+  latestOpenSession(): ChatSessionRecord | undefined {
+    return this.sessions.latestOpen();
+  }
+
+  archiveSession(id: string): ChatSessionRecord | undefined {
+    const session = this.sessions.get(id);
+    if (session === undefined) return undefined;
+    if (session.status === 'archived') return session;
+    return this.sessions.archive(id, new Date().toISOString());
+  }
+
+  appendMessage(
+    sessionId: string,
+    turnId: string,
+    role: ChatMessageRecord['role'],
+    content: JsonValue,
+  ): ChatMessageRecord {
+    if (this.sessions.get(sessionId) === undefined) {
+      throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    }
+    const now = new Date().toISOString();
+    const message = this.messages.append(sessionId, turnId, role, content, now);
+    this.sessions.touch(sessionId, now);
+    return message;
+  }
+
+  listMessages(sessionId: string): ChatMessageRecord[] {
+    return this.messages.list(sessionId);
+  }
+
+  beginToolCall(sessionId: string, turnId: string, call: AgentToolCall): string {
+    if (this.sessions.get(sessionId) === undefined) {
+      throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    }
+    const id = newId('chatcall');
+    const now = new Date().toISOString();
+    this.toolCalls.insert({
+      id,
+      sessionId,
+      turnId,
+      callId: call.callId,
+      toolName: call.name,
+      arguments: call.arguments,
+      result: null,
+      isError: null,
+      status: 'running',
+      startedAt: now,
+      finishedAt: null,
+    });
+    this.sessions.touch(sessionId, now);
+    return id;
+  }
+
+  finishToolCall(
+    sessionId: string,
+    turnId: string,
+    callId: string,
+    result: AgentToolResult,
+    status: 'completed' | 'error' | 'aborted' = result.isError === true ? 'error' : 'completed',
+  ): void {
+    const now = new Date().toISOString();
+    this.toolCalls.finish(
+      sessionId,
+      turnId,
+      callId,
+      result as unknown as JsonValue,
+      result.isError === true,
+      status,
+      now,
+    );
+    this.sessions.touch(sessionId, now);
+  }
+
+  listToolCalls(sessionId: string, turnId?: string): ChatToolCallRecord[] {
+    return this.toolCalls.list(sessionId, turnId);
+  }
+
+  bindEngagement(sessionId: string, engagementId: string): ChatSessionRecord {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    if (this.engagements.get(engagementId) === undefined) {
+      throw new DomainValidationError(`Engagement not found: ${engagementId}`);
+    }
+    if (session.status !== 'open') throw new DomainValidationError(`Chat session is ${session.status}`);
+    if (session.engagementId !== null || session.taskId !== null) {
+      throw new DomainValidationError('Chat session already has an engagement');
+    }
+    const updated = this.sessions.bindEngagement(sessionId, engagementId, new Date().toISOString());
+    if (updated === undefined) throw new DomainValidationError('Chat session binding failed');
+    return updated;
+  }
+
+  bindTask(
+    sessionId: string,
+    engagementId: string,
+    taskId: string,
+    title?: string | null,
+  ): ChatSessionRecord {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    if (session.status !== 'open') throw new DomainValidationError(`Chat session is ${session.status}`);
+    if (session.engagementId !== engagementId) {
+      throw new DomainValidationError('Engagement does not belong to this chat session');
+    }
+    if (session.taskId !== null) throw new DomainValidationError('Chat session already has a task');
+    const task = this.tasks.getTask(taskId);
+    if (task === undefined) throw new DomainValidationError(`Task not found: ${taskId}`);
+    if (task.engagementId !== engagementId) {
+      throw new DomainValidationError('Task does not belong to the bound engagement');
+    }
+    try {
+      const updated = this.sessions.bindTask(
+        sessionId,
+        engagementId,
+        taskId,
+        title ?? task.title,
+        new Date().toISOString(),
+      );
+      if (updated === undefined) throw new DomainValidationError('Chat session binding failed');
+      return updated;
+    } catch (error) {
+      if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+        throw new DomainValidationError('Task is already bound to another chat session');
+      }
+      throw error;
+    }
+  }
+
+  setPiSessionFile(sessionId: string, path: string): ChatSessionRecord {
+    const updated = this.sessions.setPiSessionFile(sessionId, path, new Date().toISOString());
+    if (updated === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    return updated;
+  }
+
+  setModel(sessionId: string, model: string): ChatSessionRecord {
+    const updated = this.sessions.setModel(sessionId, model, new Date().toISOString());
+    if (updated === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    return updated;
+  }
+
+  recordBudgetAllocation(
+    sessionId: string,
+    delta: { turns?: number; toolCalls?: number; topup?: boolean },
+  ): ChatSessionRecord {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    const turns = delta.turns ?? 0;
+    const toolCalls = delta.toolCalls ?? 0;
+    if (!Number.isInteger(turns) || turns < 0 || !Number.isInteger(toolCalls) || toolCalls < 0) {
+      throw new DomainValidationError('Budget allocation increments must be non-negative integers');
+    }
+    const state: ChatBudgetState = {
+      allocatedTurns: session.budgetState.allocatedTurns + turns,
+      allocatedToolCalls: session.budgetState.allocatedToolCalls + toolCalls,
+      topups: session.budgetState.topups + (delta.topup === true ? 1 : 0),
+    };
+    const updated = this.sessions.updateBudget(
+      sessionId,
+      session.budgetEnvelope,
+      state,
+      new Date().toISOString(),
+    );
+    if (updated === undefined) throw new DomainValidationError('Budget state update failed');
+    return updated;
+  }
+
+  acquireTurn(sessionId: string, turnId: string, leaseMs: number): boolean {
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + leaseMs).toISOString();
+    return this.sessions.acquireTurn(sessionId, turnId, now, expiresAt);
+  }
+
+  releaseTurn(sessionId: string, turnId: string): void {
+    this.sessions.releaseTurn(sessionId, turnId, new Date().toISOString());
+  }
+
+  touch(sessionId: string): void {
+    this.sessions.touch(sessionId, new Date().toISOString());
+  }
+}
+
+export const ChatSessionsPlugin: Plugin.Object<undefined> = {
+  name: '@screwllum/chat-sessions',
+  inject: ['screwStore'],
+  apply(ctx: Context): void {
+    new ChatSessionService(ctx);
+  },
+};

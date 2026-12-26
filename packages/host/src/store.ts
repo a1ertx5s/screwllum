@@ -256,6 +256,59 @@ const MIGRATIONS: readonly Migration[] = [
         ON finding_verifications (finding_id, created_at);
     `,
   },
+  {
+    version: 7,
+    name: 'chat_sessions',
+    sql: `
+      CREATE TABLE chat_sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        engagement_id TEXT REFERENCES engagements(id),
+        task_id TEXT UNIQUE REFERENCES tasks(id),
+        pi_session_file TEXT,
+        model TEXT,
+        budget_envelope_json TEXT NOT NULL,
+        budget_state_json TEXT NOT NULL,
+        active_turn_id TEXT,
+        turn_lease_expires_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        archived_at TEXT
+      );
+
+      CREATE TABLE chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        turn_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        role TEXT NOT NULL,
+        content_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(session_id, turn_id, seq)
+      );
+      CREATE INDEX chat_messages_session_turn_idx
+        ON chat_messages (session_id, turn_id, seq);
+
+      CREATE TABLE chat_tool_calls (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        turn_id TEXT NOT NULL,
+        call_id TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        arguments_json TEXT NOT NULL,
+        result_json TEXT,
+        is_error INTEGER,
+        status TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        UNIQUE(session_id, turn_id, call_id)
+      );
+      CREATE INDEX chat_tool_calls_session_turn_idx
+        ON chat_tool_calls (session_id, turn_id);
+    `,
+  },
 ];
 
 /**

@@ -1,5 +1,6 @@
 export * from './approvals.js';
 export * from './budget.js';
+export * from './chat-sessions.js';
 export * from './contracts.js';
 export * from './engagement.js';
 export * from './engine.js';
