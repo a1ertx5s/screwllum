@@ -159,6 +159,53 @@ export class EventsService extends Service {
     });
   }
 
+  /**
+   * Append an event whose payload embeds the eventId (for example a node
+   * record). The id is assigned from the same durable sequence as the row.
+   */
+  appendWithFactory(
+    input: Omit<AppendEventInput, 'payload'> & { payload: (eventId: string) => JsonValue },
+  ): EventEnvelope {
+    const occurredAt = input.occurredAt ?? new Date().toISOString();
+    return this.host.screwStore.transaction((db) => {
+      const placeholder = `pending-${randomUUID()}`;
+      const inserted = db
+        .prepare(
+          `INSERT INTO events
+            (event_id, type, occurred_at, session_id, task_id, turn_id, node_id, payload_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'null')`,
+        )
+        .run(
+          placeholder,
+          input.type,
+          occurredAt,
+          input.sessionId ?? null,
+          input.taskId ?? null,
+          input.turnId ?? null,
+          input.nodeId ?? null,
+        );
+      const seq = Number(inserted.lastInsertRowid);
+      const eventId = this.eventIdForSeq(seq);
+      const payload = input.payload(eventId);
+      db.prepare('UPDATE events SET event_id = ?, payload_json = ? WHERE seq = ?').run(
+        eventId,
+        JSON.stringify(payload),
+        seq,
+      );
+      this.host.screwStore.afterCommit(() => this.wake());
+      return {
+        eventId,
+        type: input.type,
+        occurredAt,
+        sessionId: input.sessionId ?? null,
+        taskId: input.taskId ?? null,
+        turnId: input.turnId ?? null,
+        nodeId: input.nodeId ?? null,
+        payload,
+      };
+    });
+  }
+
   resolveCursor(cursor: string, db: DatabaseSync = this.host.screwStore.database): CursorResolution {
     const prefix = `evt-${this.epoch}-`;
     if (!cursor.startsWith(prefix)) return { valid: false, reason: 'unknown' };

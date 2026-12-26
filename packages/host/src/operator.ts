@@ -61,6 +61,8 @@ export interface OperatorServiceConfig {
   defaultApprovalMode?: ChatApprovalMode;
   defaultLoopMode?: ChatLoopMode;
   defaultMaxLoopIterations?: number;
+  /** Web profile: no local path import, no conversational engagement_create / task_run. */
+  webProfile?: boolean;
 }
 
 interface ResolvedOperatorConfig {
@@ -75,6 +77,7 @@ interface ResolvedOperatorConfig {
   defaultApprovalMode: ChatApprovalMode;
   defaultLoopMode: ChatLoopMode;
   defaultMaxLoopIterations: number;
+  webProfile: boolean;
 }
 
 class OperatorToolError extends Error {
@@ -300,6 +303,7 @@ export class OperatorService extends Service {
       defaultApprovalMode: config.defaultApprovalMode ?? 'self-approve',
       defaultLoopMode: config.defaultLoopMode ?? 'autonomous',
       defaultMaxLoopIterations: config.defaultMaxLoopIterations ?? 8,
+      webProfile: config.webProfile === true,
     };
     mkdirSync(this.config.sessionDir, { recursive: true });
     mkdirSync(this.config.reportDir, { recursive: true });
@@ -371,7 +375,12 @@ export class OperatorService extends Service {
   async *send(
     sessionId: string,
     text: string,
-    options: { signal?: AbortSignal } = {},
+    options: {
+      signal?: AbortSignal;
+      turnId?: string;
+      /** Web turns persist their own rich message rows; CLI keeps the default. */
+      persistMessages?: boolean;
+    } = {},
   ): AsyncGenerator<ChatTurnEvent> {
     const initial = this.getSession(sessionId);
     if (initial === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
@@ -379,7 +388,7 @@ export class OperatorService extends Service {
     const prompt = text.trim();
     if (prompt === '') throw new DomainValidationError('Message must not be empty');
 
-    const turnId = newId('turn');
+    const turnId = options.turnId ?? newId('turn');
     if (!this.host.screwChatSessions.acquireTurn(sessionId, turnId, this.config.leaseMs)) {
       throw new OperatorToolError('session_busy', 'Another operator turn is active for this session');
     }
@@ -411,7 +420,9 @@ export class OperatorService extends Service {
     let handle: ChatTurnHandle | undefined;
     let renewal: NodeJS.Timeout | undefined;
     try {
-      this.host.screwChatSessions.appendMessage(sessionId, turnId, 'user', text);
+      if (options.persistMessages !== false) {
+        this.host.screwChatSessions.appendMessage(sessionId, turnId, 'user', text);
+      }
       push({ type: 'turn.started', sessionId, turnId });
       push({ type: 'user.message', content: text });
 
@@ -442,7 +453,11 @@ export class OperatorService extends Service {
         turnId,
         prompt,
         systemPrompt: buildOperatorSystemPrompt() + artifactPrompt,
-        tools: OPERATOR_TOOL_SPECS,
+        tools: this.config.webProfile
+          ? OPERATOR_TOOL_SPECS.filter(
+              (tool) => tool.name !== 'engagement_create' && tool.name !== 'task_run',
+            )
+          : OPERATOR_TOOL_SPECS,
         cwd: this.config.sessionDir,
         sessionDir: this.config.sessionDir,
         ...(initial.model === null ? {} : { model: initial.model }),
@@ -457,9 +472,11 @@ export class OperatorService extends Service {
               return;
             }
             assistantFinalSeen = true;
-            this.host.screwChatSessions.appendMessage(sessionId, turnId, 'assistant', {
-              text: event.text,
-            });
+            if (options.persistMessages !== false) {
+              this.host.screwChatSessions.appendMessage(sessionId, turnId, 'assistant', {
+                text: event.text,
+              });
+            }
             push({ type: 'assistant.message', text: event.text });
           },
         });
@@ -477,9 +494,11 @@ export class OperatorService extends Service {
                   ? 'aborted'
                   : 'failed';
             if (!assistantFinalSeen && typeof result.summary === 'string' && result.summary.trim() !== '') {
-              this.host.screwChatSessions.appendMessage(sessionId, turnId, 'assistant', {
-                text: result.summary,
-              });
+              if (options.persistMessages !== false) {
+                this.host.screwChatSessions.appendMessage(sessionId, turnId, 'assistant', {
+                  text: result.summary,
+                });
+              }
               push({ type: 'assistant.message', text: result.summary });
               assistantFinalSeen = true;
             }
@@ -781,6 +800,20 @@ export class OperatorService extends Service {
     signal: AbortSignal | undefined,
     push: (event: ChatTurnEvent) => void,
   ): Promise<AgentToolResult> {
+    if (this.config.webProfile) {
+      if (call.name === 'engagement_create') {
+        throw new OperatorToolError(
+          'policy_unsupported',
+          'Web sessions must register business authorization through POST /api/engagements',
+        );
+      }
+      if (call.name === 'task_run') {
+        throw new OperatorToolError(
+          'policy_unsupported',
+          'Web tasks are started and driven by the Task supervisor, not by a chat turn',
+        );
+      }
+    }
     const args = call.arguments;
     switch (call.name) {
       case 'engagement_create':
@@ -920,6 +953,12 @@ export class OperatorService extends Service {
     const requestedDescription = optionalString(args, 'description');
     const artifactService = this.host.screwArtifacts;
     const localPaths = [...new Set(optionalStringArray(args, 'localPaths') ?? [])];
+    if (this.config.webProfile && localPaths.length > 0) {
+      throw new OperatorToolError(
+        'policy_unsupported',
+        'localPaths are disabled in the Web profile; upload an attachment and use attachmentIds',
+      );
+    }
     const importedArtifacts = localPaths.map((sourcePath) => {
       try {
         if (artifactService === undefined) throw new Error('Artifact service is not mounted');
@@ -1252,6 +1291,7 @@ const OperatorPluginConfigSchema = Schema.object({
   defaultApprovalMode: Schema.string(),
   defaultLoopMode: Schema.string(),
   defaultMaxLoopIterations: Schema.number(),
+  webProfile: Schema.boolean(),
 });
 
 export const OperatorPlugin: Plugin.Object<OperatorServiceConfig> = {

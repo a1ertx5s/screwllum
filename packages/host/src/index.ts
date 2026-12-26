@@ -23,5 +23,8 @@ export * from './tools.js';
 export * from './web-authorization.js';
 export * from './web-batch-b.js';
 export * from './web-errors.js';
+export * from './web-approval-view.js';
+export * from './web-m3.js';
+export * from './web-m4.js';
 export * from './web-presenters.js';
 export * from './workspace.js';

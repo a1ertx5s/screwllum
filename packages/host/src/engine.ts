@@ -394,12 +394,22 @@ export class EngineService extends Service {
                 runId: `worker:${claimed.intent.id}:${claimed.intent.revision}`,
               },
             });
+            (this.host.get('screwWebM4') as
+              | { onWorkerStarted(taskId: string, workerId: string, summary: string): void }
+              | undefined)?.onWorkerStarted(taskId, workerId, claimed.intent.summary);
           }
         }
 
         if (active.size > 0) {
           const settled = await Promise.race(active.values());
           active.delete(settled.slot);
+          (this.host.get('screwWebM4') as
+            | { onWorkerFinished(taskId: string, workerId: string, ok: boolean): void }
+            | undefined)?.onWorkerFinished(
+              taskId,
+              settled.workerId,
+              settled.ok && (settled.ok ? settled.outcome.budgetBlocked !== true : false),
+            );
           if (!settled.ok) {
             if (!hasWorkerError) {
               workerError = settled.error;
@@ -484,6 +494,9 @@ export class EngineService extends Service {
 
         steps += 1;
         const outcome = await this.runPlannerRound(current, options.signal);
+        (this.host.get('screwWebM4') as
+          | { onPlannerFinished(taskId: string, added: number, error?: string): void }
+          | undefined)?.onPlannerFinished(taskId, outcome.added, outcome.error);
         if (outcome.added > 0) continue;
         if (outcome.error !== undefined) {
           return {
@@ -499,6 +512,13 @@ export class EngineService extends Service {
       }
     } finally {
       this.runningTasks.delete(taskId);
+      try {
+        (this.host.get('screwWebM4') as
+          | { onRunFinished(taskId: string, status: TaskStatus, reason: string): void }
+          | undefined)?.onRunFinished(taskId, this.currentTaskStatus(taskId), 'loop-ended');
+      } catch {
+        // Projection hooks must never mask an engine result.
+      }
     }
   }
 
@@ -1098,6 +1118,9 @@ export class EngineService extends Service {
     task: TaskRecord,
     signal?: AbortSignal,
   ): Promise<PlannerOutcome> {
+    (this.host.get('screwWebM4') as
+      | { onPlannerStarted(taskId: string): void }
+      | undefined)?.onPlannerStarted(task.id);
     const turnBudget = this.host.screwBudget.reserve(
       { kind: 'task', id: task.id },
       { turns: 1 },

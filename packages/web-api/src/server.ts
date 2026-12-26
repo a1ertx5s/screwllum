@@ -16,7 +16,9 @@ import {
   type BusinessEngagementInput,
   type NewSessionBody,
   type NewTaskBody,
+  type SendMessageInput,
   type TaskListQuery,
+  isValidCalendarDate,
 } from '@screwllum/host';
 import type { JsonRecord } from './contract.js';
 import { loadContract, type ContractValidator } from './contract.js';
@@ -503,8 +505,72 @@ export class WebApiService extends Service {
     this.app.get('/api/sessions/:sessionId', async (request, reply) => {
       assertAllowedQuery(request.query, []);
       const sessionId = this.pathParam(request, 'sessionId');
-      const snapshot = this.snapshot(() => this.host.screwWebBatchB.getSessionDetail(sessionId));
+      const snapshot = this.snapshot(() => this.host.screwWebM3.getSessionDetailExtended(sessionId));
       this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/sessions/:sessionId/messages', async (request, reply) => {
+      const sessionId = this.pathParam(request, 'sessionId');
+      const raw = assertAllowedQuery(request.query, ['scope', 'taskId', 'limit', 'cursor']);
+      const scope = parseOptionalEnum(raw.scope, 'scope', ['all', 'session', 'task'] as const) ?? 'all';
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      if (scope === 'task' && taskId === undefined) {
+        throw badRequest('scope=task 时必须提供 taskId', 'taskId');
+      }
+      if (scope !== 'task' && taskId !== undefined) {
+        throw badRequest('仅 scope=task 时允许传 taskId', 'taskId');
+      }
+      const limit = parseLimit(raw.limit);
+      const cursorScope = `messages|${sessionId}|scope=${scope}|task=${taskId ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, cursorScope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebM3.listMessages(sessionId, {
+          scope,
+          ...(taskId === undefined ? {} : { taskId }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(cursorScope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.post('/api/sessions/:sessionId/messages', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const input = this.validateBody<SendMessageInput>('SendMessage', request.body);
+      const key = this.idempotencyKey(request);
+      const turn = this.host.screwWebM3.sendMessage(sessionId, input, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), turn, 202);
+    });
+
+    this.app.get('/api/sessions/:sessionId/turns/:turnId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const turnId = this.pathParam(request, 'turnId');
+      const snapshot = this.snapshot(() => this.host.screwWebM3.getTurn(sessionId, turnId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/sessions/:sessionId/turns/:turnId/stop', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const turnId = this.pathParam(request, 'turnId');
+      const key = this.idempotencyKey(request);
+      const turn = this.host.screwWebM3.stopTurn(sessionId, turnId, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), turn, 200);
+    });
+
+    this.app.post('/api/sessions/:sessionId/turns/:turnId/retry', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const turnId = this.pathParam(request, 'turnId');
+      const key = this.idempotencyKey(request);
+      const turn = this.host.screwWebM3.retryTurn(sessionId, turnId, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), turn, 202);
     });
 
     this.app.get('/api/sessions/:sessionId/attachments', async (request, reply) => {
@@ -613,6 +679,154 @@ export class WebApiService extends Service {
       const taskId = this.pathParam(request, 'taskId');
       const snapshot = this.snapshot(() => this.host.screwWebBatchB.getTaskDetail(taskId));
       this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/tasks/:taskId/start', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const key = this.idempotencyKey(request);
+      const task = this.host.screwWebM4.startTask(taskId, request.headers['if-match'], key);
+      this.sendJson(reply, this.currentSnapshotMeta(), task, 200);
+    });
+
+    this.app.post('/api/tasks/:taskId/pause', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const key = this.idempotencyKey(request);
+      const task = this.host.screwWebM4.pauseTask(taskId, request.headers['if-match'], key);
+      this.sendJson(reply, this.currentSnapshotMeta(), task, 200);
+    });
+
+    this.app.post('/api/tasks/:taskId/resume', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const key = this.idempotencyKey(request);
+      const task = this.host.screwWebM4.resumeTask(taskId, request.headers['if-match'], key);
+      this.sendJson(reply, this.currentSnapshotMeta(), task, 200);
+    });
+
+    this.app.post('/api/tasks/:taskId/end', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const body = request.body === undefined || request.body === null ? {} : request.body;
+      const input = this.validateBody<{ reason?: string }>('EndTask', body);
+      const key = this.idempotencyKey(request);
+      const task = this.host.screwWebM4.endTask(
+        taskId,
+        request.headers['if-match'],
+        key,
+        input.reason,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), task, 202);
+    });
+
+    this.app.get('/api/tasks/:taskId/execution', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const snapshot = this.snapshot(() => this.host.screwWebM4.getExecution(taskId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/tasks/:taskId/nodes/:nodeId/events', async (request, reply) => {
+      const taskId = this.pathParam(request, 'taskId');
+      const nodeId = this.pathParam(request, 'nodeId');
+      const raw = assertAllowedQuery(request.query, ['round', 'query', 'limit', 'cursor']);
+      let round: number | undefined;
+      if (raw.round !== undefined) {
+        if (!/^[1-9]\d*$/.test(raw.round) || !Number.isSafeInteger(Number(raw.round))) {
+          throw badRequest('round 必须是正整数', 'round');
+        }
+        round = Number(raw.round);
+      }
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const limit = parseLimit(raw.limit);
+      const cursorScope = `node-records|${taskId}|${nodeId}|round=${String(round)}|query=${text ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, cursorScope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebM4.listNodeRecords(taskId, nodeId, {
+          ...(round === undefined ? {} : { round }),
+          ...(text === undefined ? {} : { query: text }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(cursorScope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.get('/api/approvals', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'taskId', 'sessionId', 'nodeId', 'engagementId', 'status', 'from', 'to', 'limit', 'cursor',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const sessionId = parseOptionalString(raw.sessionId, 'sessionId', 128);
+      const nodeId = parseOptionalString(raw.nodeId, 'nodeId', 128);
+      const engagementId = parseOptionalString(raw.engagementId, 'engagementId', 128);
+      const status = parseOptionalEnum(raw.status, 'status', [
+        'pending', 'approved', 'denied', 'expired', 'cancelled',
+      ] as const);
+      for (const name of ['from', 'to'] as const) {
+        if (raw[name] !== undefined && !isValidCalendarDate(raw[name] as string)) {
+          throw badRequest(`${name} 必须是 YYYY-MM-DD`, name);
+        }
+      }
+      if (raw.from !== undefined && raw.to !== undefined && (raw.to as string) < (raw.from as string)) {
+        throw badRequest('to 不得早于 from', 'to');
+      }
+      const limit = parseLimit(raw.limit);
+      const cursorScope =
+        `approvals|query=${text ?? ''}|task=${taskId ?? ''}|session=${sessionId ?? ''}` +
+        `|node=${nodeId ?? ''}|engagement=${engagementId ?? ''}|status=${status ?? ''}` +
+        `|from=${raw.from ?? ''}|to=${raw.to ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, cursorScope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebM4.listApprovals({
+          ...(text === undefined ? {} : { query: text }),
+          ...(taskId === undefined ? {} : { taskId }),
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(nodeId === undefined ? {} : { nodeId }),
+          ...(engagementId === undefined ? {} : { engagementId }),
+          ...(status === undefined ? {} : { status }),
+          ...(raw.from === undefined ? {} : { from: raw.from }),
+          ...(raw.to === undefined ? {} : { to: raw.to }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(cursorScope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.get('/api/approvals/:approvalId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const approvalId = this.pathParam(request, 'approvalId');
+      const snapshot = this.snapshot(() => this.host.screwWebM4.approvalView(approvalId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/approvals/:approvalId/decision', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const approvalId = this.pathParam(request, 'approvalId');
+      const input = this.validateBody<{ decision: 'approved' | 'denied'; note?: string }>(
+        'Decision',
+        request.body,
+      );
+      const key = this.idempotencyKey(request);
+      const approval = this.host.screwWebM4.decideApproval(
+        approvalId,
+        input.decision,
+        input.note,
+        request.headers['if-match'],
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), approval, 200);
     });
 
     this.app.get('/api/events', async (request, reply) => {
@@ -763,6 +977,8 @@ export const WebApiPlugin: Plugin.Object<WebApiConfig> = {
     'screwSettings',
     'screwNotifications',
     'screwWebBatchB',
+    'screwWebM3',
+    'screwWebM4',
   ],
   async apply(ctx: Context, config: WebApiConfig = {}): Promise<void> {
     const service = new WebApiService(ctx, config);

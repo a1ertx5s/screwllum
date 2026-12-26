@@ -20,6 +20,8 @@ import {
   StorePlugin,
   ToolsPlugin,
   WebBatchBPlugin,
+  WebM3Plugin,
+  WebM4Plugin,
   WorkspacePlugin,
 } from '@screwllum/host';
 import { PiPlugin, defaultPiPluginConfig } from '@screwllum/plugin-pi';
@@ -82,7 +84,7 @@ export async function createScrewllumRuntime(
       sessionDir: options.chatDir ?? join(dataDir, 'chat'),
       reportDir: options.reportDir ?? join(dataDir, 'reports'),
       ...(profile === 'web'
-        ? { defaultApprovalMode: 'human' as const, defaultLoopMode: 'single' as const }
+        ? { defaultApprovalMode: 'human' as const, defaultLoopMode: 'single' as const, webProfile: true }
         : {}),
     });
     await ctx.plugin(EventsPlugin, {
@@ -100,6 +102,10 @@ export async function createScrewllumRuntime(
     await ctx.plugin(WorkspacePlugin);
     await ctx.plugin(NotificationsPlugin);
     await ctx.plugin(WebBatchBPlugin);
+    if (profile === 'web') {
+      await ctx.plugin(WebM3Plugin);
+      await ctx.plugin(WebM4Plugin);
+    }
     return ctx;
   } catch (error) {
     await ctx.fiber.dispose();

@@ -497,7 +497,89 @@ const MIGRATIONS: readonly Migration[] = [
 
       CREATE UNIQUE INDEX chat_messages_message_uid_idx
         ON chat_messages (message_uid)
-        WHERE message_uid IS NOT NULL;
+      WHERE message_uid IS NOT NULL;
+    `,
+  },
+  {
+    version: 12,
+    name: 'web_turns',
+    sql: `
+      CREATE TABLE chat_turns (
+        turn_id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        task_id TEXT,
+        user_message_id TEXT NOT NULL,
+        assistant_message_id TEXT NOT NULL,
+        attempt INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL,
+        reason TEXT,
+        retryable INTEGER NOT NULL DEFAULT 0,
+        version INTEGER NOT NULL DEFAULT 1,
+        retry_of TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX chat_turns_session_idx ON chat_turns (session_id, created_at);
+      CREATE INDEX chat_turns_session_message_idx ON chat_turns (session_id, user_message_id);
+      CREATE INDEX chat_turns_session_status_idx ON chat_turns (session_id, status);
+    `,
+  },
+  {
+    version: 13,
+    name: 'web_task_execution_and_approvals',
+    sql: `
+      CREATE TABLE task_runs (
+        task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        reason TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE task_nodes (
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        node_id TEXT NOT NULL,
+        round INTEGER NOT NULL DEFAULT 1,
+        role TEXT NOT NULL,
+        label TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        assignment TEXT NOT NULL,
+        status TEXT NOT NULL,
+        wait_reason TEXT,
+        approval_id TEXT,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (task_id, node_id)
+      );
+
+      CREATE TABLE task_node_records (
+        event_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        node_id TEXT NOT NULL,
+        round INTEGER NOT NULL DEFAULT 1,
+        sequence INTEGER NOT NULL,
+        occurred_at TEXT NOT NULL,
+        sender TEXT NOT NULL,
+        receiver TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        links_json TEXT NOT NULL DEFAULT '[]'
+      );
+      CREATE UNIQUE INDEX task_node_records_task_seq_idx
+        ON task_node_records (task_id, sequence);
+      CREATE INDEX task_node_records_node_idx
+        ON task_node_records (task_id, node_id, sequence);
+
+      ALTER TABLE approvals ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE approvals ADD COLUMN node_id TEXT;
+      ALTER TABLE approvals ADD COLUMN engagement_id TEXT;
+      ALTER TABLE approvals ADD COLUMN engagement_version INTEGER;
+      ALTER TABLE approvals ADD COLUMN title TEXT;
+      ALTER TABLE approvals ADD COLUMN initiator TEXT;
+      ALTER TABLE approvals ADD COLUMN scope TEXT;
+      ALTER TABLE approvals ADD COLUMN preview TEXT;
+      ALTER TABLE approvals ADD COLUMN decision_source TEXT;
     `,
   },
 ];

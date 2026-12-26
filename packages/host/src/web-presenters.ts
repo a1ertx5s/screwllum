@@ -159,7 +159,9 @@ export function presentTask(db: DatabaseSync, row: TaskRowForView): TaskView {
     waitReason,
     pendingApprovals: pendingApprovalIds.length,
     actions,
-    version: Math.max(1, row.revision),
+    // API version starts at 1 for a new task, while the legacy revision
+    // column starts at 0 and increments on every transition.
+    version: Math.max(1, row.revision + 1),
     updatedAt: row.updated_at,
   };
 }

@@ -9,6 +9,8 @@ import {
 import { newId } from './ids.js';
 import { ChatSessionRepository } from './chat-repository.js';
 import { ApprovalRepository } from './repositories.js';
+import { enrichApprovalForWeb, presentApproval } from './web-approval-view.js';
+import type { WebApprovalView } from './web-approval-view.js';
 import type {} from './contracts.js';
 
 export interface ApprovalPluginConfig {
@@ -75,6 +77,8 @@ export class ApprovalService extends Service {
       message: `Approval ${record.id} requested for ${input.capability}.`,
       data: { approvalId: record.id, actionDigest: input.actionDigest },
     });
+    enrichApprovalForWeb(this.host.screwStore.database, record.id);
+    this.emitApproval(record.id, 'approval.requested');
     if (this.chatSessions.getByTaskId(input.taskId)?.approvalMode === 'self-approve') {
       return this.decide(
         record.id,
@@ -84,6 +88,25 @@ export class ApprovalService extends Service {
       );
     }
     return record;
+  }
+
+  private emitApproval(
+    id: string,
+    type: 'approval.requested' | 'approval.decided',
+  ): void {
+    const events = this.host.get('screwEvents') as
+      | { append(event: { type: string; sessionId?: string | null; taskId?: string | null; nodeId?: string | null; payload: import('@screwllum/core').JsonValue }): unknown }
+      | undefined;
+    if (events === undefined) return;
+    const view = presentApproval(this.host.screwStore.database, id) as WebApprovalView | undefined;
+    if (view === undefined) return;
+    events.append({
+      type,
+      sessionId: view.sessionId,
+      taskId: view.taskId,
+      nodeId: view.nodeId,
+      payload: view as never,
+    });
   }
 
   get(id: string): ApprovalRecord | undefined {
@@ -128,6 +151,7 @@ export class ApprovalService extends Service {
         message: `Approval ${id} ${status}.`,
         data: { approvalId: id, status },
       });
+      this.emitApproval(id, 'approval.decided');
       return updated;
     });
   }
@@ -161,12 +185,40 @@ export class ApprovalService extends Service {
             message: `Approval ${id} expired.`,
             data: { approvalId: id, status: 'expired' },
           });
+          this.emitApproval(id, 'approval.decided');
           return expired;
         }
         continue;
       }
       await sleep(this.config.pollIntervalMs);
     }
+  }
+
+  expireDue(now: Date = new Date()): number {
+    const rows = this.repo
+      .list()
+      .filter((item) => item.status === 'pending' && Date.parse(item.expiresAt) <= now.getTime());
+    let changed = 0;
+    for (const item of rows) {
+      const expired = this.repo.decide(
+        item.id,
+        'expired',
+        now.toISOString(),
+        'system',
+        'approval expired',
+      );
+      if (expired === undefined) continue;
+      changed += 1;
+      this.host.screwStore.appendActivity({
+        kind: 'approval.decided',
+        actor: 'system',
+        taskId: item.taskId,
+        message: `Approval ${item.id} expired.`,
+        data: { approvalId: item.id, status: 'expired' },
+      });
+      this.emitApproval(item.id, 'approval.decided');
+    }
+    return changed;
   }
 }
 
@@ -175,6 +227,17 @@ export const ApprovalPlugin: Plugin.Object<ApprovalPluginConfig> = {
   Config: ApprovalPluginConfigSchema as unknown as Plugin.Object<ApprovalPluginConfig>['Config'],
   inject: ['screwStore'],
   apply(ctx: Context, config: ApprovalPluginConfig): void {
-    new ApprovalService(ctx, config);
+    const service = new ApprovalService(ctx, config);
+    ctx.effect(() => {
+      const timer = setInterval(() => {
+        try {
+          service.expireDue();
+        } catch {
+          // Next tick retries.
+        }
+      }, Math.max(1_000, Math.min(10_000, config.ttlMs)));
+      timer.unref?.();
+      return () => clearInterval(timer);
+    });
   },
 };

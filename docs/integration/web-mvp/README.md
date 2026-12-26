@@ -6,6 +6,8 @@
 
 - [Batch A — 启动基线与工作区只读接口](./batch-a-startup.md)
 - [Batch B — 会话、附件、授权与任务创建](./batch-b-create.md)
+- [Batch C — 对话与 Turn](./batch-c-chat.md)
+- [Batch D — 任务执行、节点与审批](./batch-d-execution-approval.md)
 
 ## 交付约定
 
@@ -24,6 +26,8 @@
 ```bash
 pnpm run build
 pnpm run web:smoke:batch-a
+pnpm run web:smoke:batch-b
+pnpm run web:smoke:batch-cd   # 用脚本化模型替代真实 LLM，可在无密钥时跑完 C/D 流程
 ```
 
 该命令会自己启动一个临时数据目录上的真实后端进程，不依赖当前 `~/.screwllum` 数据，也不会留下常驻进程。

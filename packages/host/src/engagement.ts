@@ -33,6 +33,7 @@ import {
   TASK_KINDS,
 } from '@screwllum/core';
 import { newId } from './ids.js';
+import { presentTask } from './web-presenters.js';
 import {
   BudgetRepository,
   CheckpointRepository,
@@ -320,6 +321,32 @@ export class EngagementService extends Service {
         message: `Task ${id}: ${current.status} -> ${nextStatus} (${action}).`,
         data: { from: current.status, to: nextStatus, action },
       });
+      const events = this.host.get('screwEvents') as
+        | {
+            append(event: {
+              type: string;
+              sessionId?: string | null;
+              taskId?: string | null;
+              payload: import('@screwllum/core').JsonValue;
+            }): unknown;
+          }
+        | undefined;
+      if (events !== undefined) {
+        const sessionRow = this.host.screwStore.database
+          .prepare('SELECT session_id FROM chat_session_tasks WHERE task_id = ?')
+          .get(id) as { session_id: string } | undefined;
+        if (sessionRow !== undefined) {
+          const taskRow = this.host.screwStore.database
+            .prepare('SELECT * FROM tasks WHERE id = ?')
+            .get(id) as unknown as import('./web-presenters.js').TaskRowForView;
+          events.append({
+            type: 'task.updated',
+            sessionId: sessionRow.session_id,
+            taskId: id,
+            payload: presentTask(this.host.screwStore.database, taskRow) as never,
+          });
+        }
+      }
       return updated;
     });
   }

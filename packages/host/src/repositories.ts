@@ -1046,10 +1046,12 @@ export class ApprovalRepository {
     const result = this.db
       .prepare(
         `UPDATE approvals
-         SET status = ?, decided_at = ?, decided_by = ?, decision_reason = ?
+         SET status = ?, decided_at = ?, decided_by = ?, decision_reason = ?,
+             version = COALESCE(version, 1) + 1,
+             decision_source = CASE WHEN ? = 'system' THEN 'timeout' ELSE 'operator' END
          WHERE id = ? AND status = 'pending'`,
       )
-      .run(status, decidedAt, decidedBy, decisionReason, id);
+      .run(status, decidedAt, decidedBy, decisionReason, decidedBy, id);
     return result.changes === 0 ? undefined : this.get(id);
   }
 

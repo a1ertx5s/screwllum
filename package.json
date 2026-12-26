@@ -15,7 +15,8 @@
     "cli": "node apps/cli/dist/src/index.js",
     "web:server": "node apps/server/dist/src/index.js",
     "web:smoke:batch-a": "node scripts/web-smoke/batch-a.mjs",
-    "web:smoke:batch-b": "node scripts/web-smoke/batch-b.mjs"
+    "web:smoke:batch-b": "node scripts/web-smoke/batch-b.mjs",
+    "web:smoke:batch-cd": "node scripts/web-smoke/batch-cd.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
