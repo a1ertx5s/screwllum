@@ -344,7 +344,7 @@ runObjective(sessionId, objective):
 |---|---|
 | `engagement_create` | 可多次创建：给 `target` 建网络 Engagement；不给 target/allow 建 `local-artifact` 本地 workspace；创建/关联 Session |
 | `engagement_show` | 查属于当前 Session 的任一 Engagement |
-| `task_create` | 创建 Task，支持 `kind` 和 `artifactIds`；追加 artifact/target-boundary 描述；关联 Session 并设为 active |
+| `task_create` | 创建 Task，支持 `kind`、`artifactIds`、`localPaths`；Host 导入 localPaths 文件；追加 artifact/target-boundary 描述；关联 Session 并设为 active |
 | `task_list` | 列出当前 Session 的全部 Task（id、kind、title、status），可选 status/kind 过滤 |
 | `task_start` | draft → active |
 | `task_show` | Task/Goals/Intents/Facts/budget/wrapup/checkpoint/findings/artifacts 摘要 |
@@ -382,7 +382,9 @@ budget           = defaultEngagementBudget (turns 15, toolCalls 70)
 
 Task/Artifact 关联：
 
-- `task_create` 的 `artifactIds` 必须属于当前 Session 且未挂到其他 Task；
+- `task_create` 的 `artifactIds` 必须属于当前 Session 且未挂到其他 Task；`localPaths` 是用户在
+  对话中明确给出的本地路径字符串，Host 调用 `ArtifactService.attach` 复制/哈希为 Artifact，
+  Operator 本身不读取文件内容；
 - 成功创建/绑定 Task 后，Artifact 的 `task_id` 指向该 Task，Task description 自动写明文件名；
 - `chat_task_budgets` 初始化为该 Engagement 的 `turns/toolCalls`；
 - `active_task_id` 设为该 Task；`task_show/start/run/resume/budget/top_up/close` 也会把对应 Task
@@ -593,7 +595,7 @@ pnpm test
 - `pnpm build` = 根目录 `tsc -b`；
 - `pnpm test` 会先 build，再运行 `apps/cli/dist/test/*.test.js` 和
   `packages/*/dist/test/*.test.js`；
-- 当前基线：**77 个测试，全部通过**；不依赖 Docker；
+- 当前基线：**78 个测试，全部通过**；不依赖 Docker；
 - 真实 Pi 测试使用 `packages/plugin-pi/test/support/mock-openai.ts` / 宿主
   `packages/host/test/support/scripted-openai.ts` 的本地 mock SSE，不访问外网；
 - 测试中的 fake：`FakePiPlugin`（`screwPi`）、`FakeChatRuntimePlugin`（`screwPiChat`）、

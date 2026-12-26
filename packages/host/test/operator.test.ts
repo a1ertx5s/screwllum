@@ -765,3 +765,78 @@ test('one session creates a reverse artifact task locally and stages its file fo
     rmSync(harness.dir, { recursive: true, force: true });
   }
 });
+
+test('operator passes a local path from conversation to task_create without pre-attaching', async () => {
+  let sourcePath = '';
+  const scripts: FakeChatScript[] = [
+    {
+      toolCalls: [
+        { name: 'engagement_create', arguments: {} },
+        {
+          name: 'task_create',
+          resolveArguments: (previous) => ({
+            engagementId: String(payloadFor(previous, 'engagement_create').engagementId),
+            kind: 'reverse',
+            title: 'Reverse local path input',
+            description: 'Analyze the file named by the user.',
+            localPaths: [sourcePath],
+            goals: [{ text: 'Recover the flag from the local challenge file' }],
+          }),
+        },
+        {
+          name: 'task_start',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+          }),
+        },
+        {
+          name: 'task_show',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+          }),
+        },
+        {
+          name: 'task_close',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            result: 'completed',
+          }),
+        },
+      ],
+      assistantText: 'The local path was imported by the host and attached to the task.',
+    },
+  ];
+  const harness = await setupOperator(scripts);
+  const { ctx } = harness;
+  try {
+    sourcePath = join(harness.dir, 'flat_fsm.ppm');
+    const content = 'P6\n1 1\n255\nXYZ';
+    writeFileSync(sourcePath, content);
+    const session = ctx.screwOperator.createSession();
+    assert.equal(ctx.screwArtifacts.listSessionArtifacts(session.id).length, 0);
+    const events = await send(ctx, session.id, `这是逆向题，文件在 ${sourcePath}，帮我做。`);
+    assert.equal(finished(events).status, 'completed');
+    const records = harness.chat.toolResults;
+    const created = payloadFor(records, 'task_create');
+    const taskId = String(created.taskId);
+    assert.equal(created.kind, 'reverse');
+    const artifactIds = created.artifactIds as string[];
+    assert.equal(artifactIds.length, 1);
+    const artifact = ctx.screwArtifacts.getArtifact(artifactIds[0]!);
+    assert.ok(artifact !== undefined);
+    assert.equal(artifact.filename, 'flat_fsm.ppm');
+    assert.equal(artifact.sessionId, session.id);
+    assert.equal(artifact.taskId, taskId);
+    assert.equal(readFileSync(artifact.storagePath, 'utf8'), content);
+    const shown = payloadFor(records, 'task_show');
+    const shownArtifacts = shown.artifacts as Array<{ id: string; filename: string }>;
+    assert.equal(shownArtifacts[0]?.id, artifact.id);
+    assert.match(
+      ctx.screwEngagement.getTaskDetails(taskId)?.task.description ?? '',
+      /flat_fsm\.ppm/,
+    );
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});

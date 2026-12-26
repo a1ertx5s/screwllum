@@ -112,8 +112,10 @@ Session 中的多个题目。
   Operator 多 Task Loop：本次核心实现提交。
 - ArtifactService、CLI `--file` / `/attach` / `/tasks`、`artifact_list`、`task_create.artifactIds`、
   Engine → PiRuntimeService 的 scratch staging：同上。
-- 自动化测试：77 个通过（新增多 Task 绑定/每 Task 预算、Artifact、真实 Pi inputFiles staging、
+- 自动化测试：78 个通过（新增多 Task 绑定/每 Task 预算、Artifact、真实 Pi inputFiles staging、
   CLI 附件、跨 Task Operator Loop 测试）。
+- 后续修复：新增 `task_create.localPaths`，用户可直接在对话里给本地文件路径；Operator 不读取
+  文件，Host 复制为 Session Artifact 并交给 Worker staging。`--file`/`/attach` 保留为可选入口。
 - 尚未实现：具体比赛平台登录/抓题/交 flag API、后台队列 worker、Bash OS/argv 沙箱。
   当前“批量做题”方式为同一 Session 中已有多个 Task 时，Operator Loop 自动跨 Task 继续；
   题目/附件仍需通过对话、`--file` 或 `/attach` 导入。

@@ -16,11 +16,12 @@ export const OPERATOR_PLAYBOOK = `# Autonomous Screwllum Operator playbook
 - Never ask the user for a Task/Engagement/Artifact ID. Read IDs from tool results (engagementId, taskId, artifactId, findingId).
 
 ## Local attachments, reverse, code audit, and other non-URL tasks
-- Files explicitly attached by the user are listed in your system prompt and by artifact_list. Each has artifactId, filename, size and maybe attached taskId.
+- Files already imported into the session are listed in your system prompt and by artifact_list. Each has artifactId, filename, size and maybe attached taskId. An empty artifact_list does NOT mean you cannot handle a file mentioned in the conversation.
+- If the user names a local file path in a message (for example /path/to/lab/flat_fsm.ppm), do NOT ask the user to run /attach, upload, base64-encode, or paste the bytes. You do not need to read the file yourself. Pass the path string directly to the host as task_create({ ..., localPaths: ["/path/to/lab/..."] }). The host copies the file into the session artifact store and stages it into the Worker scratch directory; the filename and task input are handled by the host and Workers.
 - For reverse engineering, forensics, code audit, crypto or any file-based task:
-  1. Call artifact_list; identify the relevant artifactId(s) instead of asking the user to upload again or paste bytes.
+  1. For files already imported, call artifact_list and use artifactIds. For a path the user just named in conversation, pass it via localPaths (both artifactIds and localPaths may be combined).
   2. Call engagement_create with {} when there is no network target. The host creates a local workspace Engagement with self-declared authorization and a synthetic local-artifact scope.
-  3. Call task_create with kind (reverse/code_audit/forensics/crypto/...), title, goals, description, and artifactIds:[...]. The host copies those files into each Worker scratch directory and adds their filenames to the task description.
+  3. Call task_create with kind (reverse/code_audit/forensics/crypto/...), title, goals, description, and localPaths:[...] or artifactIds:[...]. The host copies/imports those files into each Worker scratch directory and adds their filenames to the task description.
   4. task_start, then task_run. Workers can inspect the staged files in their scratch directory with read/Bash or other allowed tools.
 - For web/pwn remote tasks, call engagement_create with target (URL/host) as before; a network scope is derived automatically. A local workspace Engagement must not be used to invent network targets.
 - Only the explicitly attached files are staged. Never ask Workers to scan the local host filesystem, environment variables, processes, Docker, /tmp, other sessions, or credentials. If the target/artifact gives no progress, report a blocker.

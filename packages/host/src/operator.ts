@@ -918,8 +918,25 @@ export class OperatorService extends Service {
     });
     const title = requiredString(args, 'title');
     const requestedDescription = optionalString(args, 'description');
-    const artifactIds = [...new Set(optionalStringArray(args, 'artifactIds') ?? [])];
     const artifactService = this.host.screwArtifacts;
+    const localPaths = [...new Set(optionalStringArray(args, 'localPaths') ?? [])];
+    const importedArtifacts = localPaths.map((sourcePath) => {
+      try {
+        if (artifactService === undefined) throw new Error('Artifact service is not mounted');
+        return artifactService.attach(session.id, sourcePath);
+      } catch (error) {
+        throw new OperatorToolError(
+          'artifact_import_failed',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    });
+    const artifactIds = [
+      ...new Set([
+        ...(optionalStringArray(args, 'artifactIds') ?? []),
+        ...importedArtifacts.map((artifact) => artifact.id),
+      ]),
+    ];
     const artifacts = artifactIds.map((artifactId) => {
       const artifact = artifactService?.getArtifact(artifactId);
       if (artifact === undefined) {

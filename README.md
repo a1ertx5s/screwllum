@@ -23,7 +23,7 @@ pnpm build
 pnpm test
 ```
 
-当前 `pnpm test` 共 **77 个测试**，不需要 Docker。测试覆盖：
+当前 `pnpm test` 共 **78 个测试**，不需要 Docker。测试覆盖：
 
 - 领域状态机、策略、预算、SQLite 迁移与重开；
 - M1 CLI 管理流程；
@@ -238,6 +238,9 @@ screwllum chat --file /path/to/challenge.bin   # 可重复；也可在 REPL 里 
   `$SCREWLLUM_HOME/artifacts/<sha256>` 并记录在 `artifacts` 表；`/tasks` 查看 Session 内任务。
   Operator 通过 `artifact_list` 获取 artifactId，`task_create` 的 `artifactIds` 把文件挂到 Task，
   Worker 启动时这些文件被复制进其临时 scratch 目录供 `read`/Bash 分析；
+  也可以**直接在对话里告诉 Operator 本地路径**，无需先运行 `/attach`：Operator 会把路径字符串作为
+  `task_create.localPaths` 传给 Host，由 Host 复制/哈希/入附件库并挂到 Task；Operator 自己不读取文件，
+  Worker 在 scratch 中获取文件；
 - 新 Session 默认 `approvalMode=self-approve`、`loopMode=autonomous`、
   `maxLoopIterations=8`。Host 自动批准已通过 scope/风险/能力/时间窗/预算检查的审批请求，
   审计记录 `decidedBy=self-approve-mode`；Operator 没有 approvals 工具；

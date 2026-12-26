@@ -81,6 +81,12 @@ export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
           items: { type: 'string' },
           description: 'Session artifact IDs from artifact_list. Their files are copied into Worker scratch.',
         },
+        localPaths: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Local file paths explicitly named by the user in chat (e.g. /Volumes/.../flat_fsm.ppm). The host copies each file into the session artifact store and Worker scratch; the Operator does not read the file itself.',
+        },
         goals: {
           type: 'array',
           minItems: 1,

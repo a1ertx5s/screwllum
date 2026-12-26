@@ -79,7 +79,9 @@ export class ArtifactService extends Service {
     const db = this.host.screwStore.database;
     const existing = db
       .prepare(
-        'SELECT * FROM artifacts WHERE session_id = ? AND sha256 = ? AND filename = ? ORDER BY rowid ASC LIMIT 1',
+        `SELECT * FROM artifacts
+         WHERE session_id = ? AND sha256 = ? AND filename = ? AND task_id IS NULL
+         ORDER BY rowid ASC LIMIT 1`,
       )
       .get(sessionId, sha256, filename) as ArtifactRow | undefined;
     if (existing !== undefined) return mapRow(existing);

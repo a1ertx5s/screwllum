@@ -83,6 +83,11 @@ test('artifacts are hashed, deduplicated per session, and attach to tasks for Wo
     ]);
     assert.equal(ctx.screwArtifacts.listTaskArtifacts(task.id).length, 1);
     assert.equal(ctx.screwArtifacts.getArtifact(artifact.id)?.taskId, task.id);
+    const reimported = ctx.screwArtifacts.attach(session.id, sourcePath);
+    assert.notEqual(reimported.id, artifact.id);
+    assert.equal(reimported.taskId, null);
+    assert.equal(reimported.storagePath, artifact.storagePath);
+    assert.equal(ctx.screwArtifacts.listSessionArtifacts(session.id).length, 2);
   } finally {
     await ctx.fiber.dispose();
     rmSync(dir, { recursive: true, force: true });
