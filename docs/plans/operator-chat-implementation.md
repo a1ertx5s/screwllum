@@ -1,9 +1,34 @@
 # Chat Operator 可执行开发计划
 
-状态：Ready for implementation
+状态：Implemented（2026-12-26）
 设计依据：[operator-chat.md](operator-chat.md)
 基线：commit `f942501`，现有 49 个测试全部通过
 本轮交付终点：`screwllum chat` 在真实 Pi SDK 下完成“自然语言 → Operator Agent → 受控工具 → Screwllum Task → Finding/Report”的 CLI 闭环。Web 服务/WebUI 不在本轮范围，但接口必须可复用。
+
+## 实施记录
+
+- WP-1 Core 契约：`0039a44`
+- WP-2 SQLite v7 + ChatSessionService：`e685c25`
+- WP-3 Operator 工具/服务 + FakeChatRuntime：`c7156a7`
+- WP-4 PiChatRuntime 持久化多轮对话：`f094dab`
+- WP-5 `screwllum chat` CLI：`8b28ed4`
+- 当前自动化测试共 63 个，全部通过；包含真实 Pi Operator 工具循环 E2E 与真实 Pi
+  多轮持久化/并发/取消测试。
+- 真实授权 CTF lab smoke（2026-12-26，隔离 `SCREWLLUM_HOME=/tmp/screwllum-chat-lab-20261226`，
+  session `session_5695327cbd4b4273`，task `task_1dc75c6ad41440dc`）：
+  - 自然语言输入经 Operator Pi 创建 Engagement 与 Task，默认跑完 4 个 turns / 36 个
+    toolCalls，记录 11 条 Facts；
+  - Operator 尝试的较大 top-up 被 Session 包络拒绝（`budget_envelope_exceeded`），随后
+    在包络内成功 top-up 并 resume/run；记录 1 次成功 top-up、Session 预算状态
+    `allocatedTurns=8, allocatedToolCalls=54, topups=1`；
+  - Finding 经 `operator-agent` 核验为 verified，并生成 Markdown 报告
+    `/tmp/screwllum-chat-lab-20261226/reports/session_5695327cbd4b4273/report_e742a8c2f57749fc.md`；
+  - `chat --continue --json` 恢复同一 session（resumed=true）；Task 最终 paused，
+    两次 `task_run` 均返回 `reason=wrapup-complete`，wrapup phase 为 `wrapup_done`，
+    两个 goal 仍未完成。
+  - 该靶场本次所有路径返回一致的 openresty 404，未取得 Flag；Operator 如实报告阻塞而非
+    编造成功。这验证了工具闭环和包络，不是一次题目求解。
+  - 运行数据、报告、Flag/密钥和真实 lab 输出不提交进 Git。
 
 ## 0. 已拍板决策
 

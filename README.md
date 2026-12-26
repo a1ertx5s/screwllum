@@ -1,11 +1,13 @@
 # Screwllum
 
-Screwllum 是一个本地优先、TUI + CLI 形态的授权安全测试 Agent。设计文档见
+Screwllum 是一个本地优先的授权安全测试 Agent，提供对话式 CLI、确定性 CLI 和最小 TUI。
+设计文档见
 [docs/design.md](docs/design.md)。
 
 当前版本 `0.0.0-m3`：已经有 Planner/Worker 循环、ToolGateway、审批、Evidence/Facts、
 内置只读 `http_probe` 执行器、通过 ToolGateway hook 接入的 Pi 原生工具、Finding 验证流、
-Markdown/JSON 报告、默认 3 路并行 Worker，以及真实 Pi SDK 驱动的 Engine 端到端测试。
+Markdown/JSON 报告、默认 3 路并行 Worker、真实 Pi SDK 驱动的 Engine 端到端测试，以及
+`screwllum chat` 会话级 Operator Agent。
 
 **核心设计不依赖 Docker/容器。** 应用原生运行在 Node 上；以后可以在交付阶段额外提供
 Dockerfile + Docker Compose 作为部署方式，但那不是设计或运行时的必要部分。
@@ -21,7 +23,7 @@ pnpm build
 pnpm test
 ```
 
-当前 `pnpm test` 共 **49 个测试**，不需要 Docker。测试覆盖：
+当前 `pnpm test` 共 **63 个测试**，不需要 Docker。测试覆盖：
 
 - 领域状态机、策略、预算、SQLite 迁移与重开；
 - M1 CLI 管理流程；
@@ -37,14 +39,18 @@ pnpm test
   Worker `report_finding` 候选工具和 CLI 全流程。
 - 并行 Worker：默认 3 路并发、槽位上限与补位、turn 预留、toolCalls 耗尽 drain/单次
   wrap-up、取消清理、Pi runtime 双 session 并发 smoke。
+- Chat Operator：自动 Session、SQLite v7 持久化、Task 单次绑定、13 个受控工具、
+  会话预算包络、turn lease/取消、真实 Pi 持久化多轮对话与并发会话、`screwllum chat`
+  CLI 参数/自动建会话/`--continue`，以及真实 Pi Operator → 宿主工具 → Task 的 E2E。
 
 已完成开发计划：[Wrap-up 与预算续跑](docs/plans/wrap-up-and-budget-continuation.md)。
 已完成开发计划：[Pi 原生工具接入 ToolGateway](docs/plans/pi-native-tools-gateway.md)。
 已完成开发计划：[并行 Worker 调度](docs/plans/parallel-workers.md)。
 
 Agent 可复用的 CLI 实验流程见 [screwllum-lab-run skill](.agents/skills/screwllum-lab-run/SKILL.md)。
-Chat Operator 的架构设计草案见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md)。
-Chat Operator 的可执行开发计划见 [docs/plans/operator-chat-implementation.md](docs/plans/operator-chat-implementation.md)。
+Chat Operator 的架构设计见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md)。
+Chat Operator 的可执行开发计划与实施记录见
+[docs/plans/operator-chat-implementation.md](docs/plans/operator-chat-implementation.md)。
 
 ## 快速使用
 
@@ -192,6 +198,35 @@ note、引用的 Evidence 和时间；verified 且绑定 goal 的 Finding 会把
 报告会列出 achieved/open goals、verified/candidate/rejected sections、Evidence SHA-256 和
 verification 记录。
 
+### 3. 对话式 Operator Agent（`screwllum chat`）
+
+模型配置仍放在 `$SCREWLLUM_HOME/pi/models.json`（例如上面 `### 2` 的配置）。设置
+`SCREWLLUM_HOME` 和 `SCREWLLUM_MODEL` 后：
+
+```bash
+screwllum chat
+screwllum chat --continue
+screwllum chat --json
+```
+
+- 无参数调用会自动创建 Session；用户只用自然语言提供目标、授权和范围，不需要输入
+  Engagement/Task/Finding ID；
+- 外层 Operator Pi 是独立的 Pi chat session，只能调用 13 个受控 Screwllum 工具
+  （创建授权 Engagement/Task、运行、续预算、Finding 验证、报告等），没有 Bash/文件/HTTP
+  或审批决策工具；真正的目标探测仍由内层 Planner/Worker 经 Engine/ToolGateway 执行；
+- 一个 Session 最多绑定一个 Engagement/Task；`--continue` 恢复最近 open Session，
+  `--resume <session-id>` 仅用于调试；
+- 默认 Session 包络为 `maxTotalTurns=45`、`maxTotalToolCalls=240`、`maxTopups=2`；
+  可用 `--max-total-turns`、`--max-total-tool-calls`、`--max-topups` 覆盖；
+- 第一版只有 `turns`/`toolCalls` 计入强制包络；`tokens`/`wallClockMs` 尚未真实计量；
+- Operator 验证 Finding 时记录 `verifiedBy: "operator-agent"`，不是独立 AI verifier；
+- 输入 `/exit` 退出，Ctrl+C 取消当前 turn，`--json` 输出 NDJSON 事件；
+- 审批仍由用户通过 `screwllum approvals approve|deny` 完成；审批挂起时 chat 会提示
+  pending approval ID；
+- 架构说明见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md)，实现文件主要是
+  `packages/host/src/operator.ts`、`packages/host/src/operator-tools.ts`、
+  `packages/plugin-pi/src/chat.ts`、`apps/cli/src/chat.ts`。
+
 ## 内置 `http_probe` 执行器
 
 `packages/host/src/http-probe.ts` 实现 `screwExecutor`，`createCliHost` 默认挂载它：
@@ -286,8 +321,9 @@ Cookie 或请求体，也不能做 POST。更强的隔离能力如果以后要�
 5. `http_probe` 仍仅 GET；更广 HTTP 操作通过 Pi 原生 Bash 完成。Bash 的 gateway 第一版只有
    风险/审批门，没有 ARTEX 级的 argv Judge、target gate 或出口沙箱；一次 Bash 只计 1 个
    `toolCalls`， `write`/`edit` 只限制在 scratch 目录；
-6. 完整交互式 TUI；当前 Finding 由操作员通过 CLI verify/reject，TUI 只显示服务状态与活动摘要
-   （不计划独立的自动 verifier 角色）；
+6. 完整交互式 TUI；`screwllum chat` 第一版是普通行式 REPL。Finding 可由操作员通过 CLI
+   verify/reject，或在 chat 中由 Operator Agent 通过受控工具核验（记录
+   `operator-agent`）；不计划独立的自动 verifier 角色；
 7. 最终可选的 Dockerfile/Docker Compose 部署打包（不是设计的一部分，最后再做）。
 
 因此当前适合在**明确授权的实验室靶场**使用，不是生产级或无人值守的渗透测试工具。
@@ -298,8 +334,8 @@ Cookie 或请求体，也不能做 POST。更强的隔离能力如果以后要�
 apps/cli/                    CLI、最小 TUI、composition root
 packages/core/               领域类型、状态机、策略、预算、AgentRuntime/ToolExecutor 契约
 packages/host/               Store/Budget/Engagement/Policy/Evidence/Approvals/Tools/Engine + HTTP probe executor
-packages/plugin-pi/          screwPi → 隔离子进程 Pi SDK session（唯一 Pi SDK 依赖）
-packages/testkit/            FakePiPlugin / FakeExecutorPlugin（仅测试）
+packages/plugin-pi/          screwPi / screwPiChat → 隔离子进程 Pi SDK 会话（唯一 Pi SDK 依赖）
+packages/testkit/            FakePiPlugin / FakeChatRuntimePlugin / FakeExecutorPlugin（仅测试）
 docs/design.md               设计文档
 examples/                    授权/任务/范围更新示例
 ```

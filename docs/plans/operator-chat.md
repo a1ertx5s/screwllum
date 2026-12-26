@@ -1,6 +1,6 @@
 # Screwllum Chat Operator 架构设计
 
-状态：设计已确认，执行计划见 [operator-chat-implementation.md](operator-chat-implementation.md)
+状态：已实现（2026-12-26），实施记录见 [operator-chat-implementation.md](operator-chat-implementation.md)
 范围：`screwllum chat`、会话级 Operator Agent、CLI 接入、为后续 WebUI 复用提供边界
 
 ## 1. 结论
