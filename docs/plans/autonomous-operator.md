@@ -1,6 +1,6 @@
 # Autonomous Operator 改造计划
 
-状态：In progress
+状态：Implemented（2026-12-26）
 目标：把 `screwllum chat` 的外层 Operator 从“逐步询问的操作助理”改成“用户只给一句
 CTF 目标、其余自己循环完成的自治执行代理”。
 
@@ -198,6 +198,15 @@ runObjective(
     不将真实运行数据/密钥提交。
 
 提交：`feat(cli): run autonomous chat loops by default`，测试/文档收尾提交，最后合并到 `main`。
+
+## 实施记录
+
+- WP-1 Session 策略 + Host 自批准：`273e34b`
+- WP-2 少参数建任务 + 调度工具 + 自治提示词：`ffc80c6`
+- WP-3 Host 管理的 Operator Loop：`3318aeb`
+- WP-4 CLI 模式/测试/文档：本收尾提交
+- 自动化测试：72 个通过（详见最终测试输出）；真实 lab smoke 记录在收尾结果中，不提交真实
+  Session 数据、密钥或 Flag。
 
 ## 5. 验收
 

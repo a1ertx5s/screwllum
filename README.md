@@ -23,7 +23,7 @@ pnpm build
 pnpm test
 ```
 
-当前 `pnpm test` 共 **63 个测试**，不需要 Docker。测试覆盖：
+当前 `pnpm test` 共 **72 个测试**，不需要 Docker。测试覆盖：
 
 - 领域状态机、策略、预算、SQLite 迁移与重开；
 - M1 CLI 管理流程；
@@ -39,13 +39,15 @@ pnpm test
   Worker `report_finding` 候选工具和 CLI 全流程。
 - 并行 Worker：默认 3 路并发、槽位上限与补位、turn 预留、toolCalls 耗尽 drain/单次
   wrap-up、取消清理、Pi runtime 双 session 并发 smoke。
-- Chat Operator：自动 Session、SQLite v7 持久化、Task 单次绑定、13 个受控工具、
+- Chat Operator：自动 Session、SQLite v7/v8 持久化、Task 单次绑定、15 个受控工具、
   会话预算包络、turn lease/取消、真实 Pi 持久化多轮对话与并发会话、`screwllum chat`
-  CLI 参数/自动建会话/`--continue`，以及真实 Pi Operator → 宿主工具 → Task 的 E2E。
+  CLI 参数/自动建会话/`--continue`、真实 Pi Operator → 宿主工具 → Task 的 E2E，
+  自治 Operator Loop、自批准模式与 policy 配置。
 
 已完成开发计划：[Wrap-up 与预算续跑](docs/plans/wrap-up-and-budget-continuation.md)。
 已完成开发计划：[Pi 原生工具接入 ToolGateway](docs/plans/pi-native-tools-gateway.md)。
 已完成开发计划：[并行 Worker 调度](docs/plans/parallel-workers.md)。
+已完成开发计划：[自治 Operator 循环与自批准](docs/plans/autonomous-operator.md)。
 
 Agent 可复用的 CLI 实验流程见 [screwllum-lab-run skill](.agents/skills/screwllum-lab-run/SKILL.md)。
 Chat Operator 的架构设计见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md)。
@@ -211,19 +213,33 @@ screwllum chat --json
 
 - 无参数调用会自动创建 Session；用户只用自然语言提供目标、授权和范围，不需要输入
   Engagement/Task/Finding ID；
-- 外层 Operator Pi 是独立的 Pi chat session，只能调用 13 个受控 Screwllum 工具
-  （创建授权 Engagement/Task、运行、续预算、Finding 验证、报告等），没有 Bash/文件/HTTP
-  或审批决策工具；真正的目标探测仍由内层 Planner/Worker 经 Engine/ToolGateway 执行；
+- 新 Session 默认进入 **autonomous Operator Loop + self-approve** 模式：用户只需给目标，
+  Operator 自己填写自声明授权、从 URL/host 推导 scope、选择默认风险/预算、建 Task、运行、
+  续预算、注入新 Intent、验证 Finding、生成报告并关闭 Task；Host 在每轮后自动决定继续下一轮，
+  不要求用户重复发消息；
+- 外层 Operator Pi 是独立的 Pi chat session，只能调用 15 个受控 Screwllum 工具
+  （创建 Engagement/Task、注入 Intent、运行、续预算、关闭 Task、Finding 验证、报告等），
+  没有 Bash/文件/HTTP 或审批决策工具；真正的目标探测仍由内层 Planner/Worker 经
+  Engine/ToolGateway 执行；
+- `engagement_create` 最小只需 `target`（URL/host）；`authorizationRef` 等缺省值由 Host
+  记录为 `self-declared://operator-agent/<sessionId>`，不是伪造人类授权；
 - 一个 Session 最多绑定一个 Engagement/Task；`--continue` 恢复最近 open Session，
   `--resume <session-id>` 仅用于调试；
 - 默认 Session 包络为 `maxTotalTurns=45`、`maxTotalToolCalls=240`、`maxTopups=2`；
   可用 `--max-total-turns`、`--max-total-tool-calls`、`--max-topups` 覆盖；
+- 新 Session 默认 `approvalMode=self-approve`、`loopMode=autonomous`、
+  `maxLoopIterations=8`。Host 自动批准已通过 scope/风险/能力/时间窗/预算检查的审批请求，
+  审计记录 `decidedBy=self-approve-mode`；Operator 没有 approvals 工具；
+  可用 `--self-approve`/`--human-approval`、`--autonomous`/`--single-turn`、
+  `--max-loop-iterations N` 覆盖；`--supervised` 是旧式 human + single 的简写；
+  已有 Session 用 `--continue` 且不带策略参数时保持原策略；
 - 第一版只有 `turns`/`toolCalls` 计入强制包络；`tokens`/`wallClockMs` 尚未真实计量；
 - Operator 验证 Finding 时记录 `verifiedBy: "operator-agent"`，不是独立 AI verifier；
 - 输入 `/exit` 退出，Ctrl+C 取消当前 turn，`--json` 输出 NDJSON 事件；
-- 审批仍由用户通过 `screwllum approvals approve|deny` 完成；审批挂起时 chat 会提示
-  pending approval ID；
-- 架构说明见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md)，实现文件主要是
+- `--supervised`/`--human-approval` 模式下审批仍由用户通过
+  `screwllum approvals approve|deny` 完成；审批挂起时 chat 会提示 pending approval ID；
+- 架构说明见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md) 和
+  [docs/plans/autonomous-operator.md](docs/plans/autonomous-operator.md)，实现文件主要是
   `packages/host/src/operator.ts`、`packages/host/src/operator-tools.ts`、
   `packages/plugin-pi/src/chat.ts`、`apps/cli/src/chat.ts`。
 

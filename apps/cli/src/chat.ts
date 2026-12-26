@@ -3,7 +3,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type {
+  ChatApprovalMode,
   ChatBudgetEnvelope,
+  ChatLoopMode,
   ChatSessionRecord,
   ChatTurnEvent,
 } from '@screwllum/core';
@@ -14,6 +16,11 @@ export interface ChatCliOptions {
   resume?: string;
   json: boolean;
   budgetEnvelope?: Partial<ChatBudgetEnvelope>;
+  policy?: {
+    approvalMode?: ChatApprovalMode;
+    loopMode?: ChatLoopMode;
+    maxLoopIterations?: number;
+  };
 }
 
 export const CHAT_HELP = `Screwllum chat — conversational Operator Agent
@@ -21,6 +28,8 @@ export const CHAT_HELP = `Screwllum chat — conversational Operator Agent
 Usage:
   screwllum chat [--continue] [--resume <session-id>] [--json]
                  [--max-total-turns N] [--max-total-tool-calls N] [--max-topups N]
+                 [--supervised | --autonomous | --single-turn]
+                 [--self-approve | --human-approval] [--max-loop-iterations N]
 
 Without arguments, a new chat session is created automatically. The Operator
 Agent talks with you naturally and uses Screwllum control tools to create and
@@ -33,6 +42,12 @@ Options:
   --max-total-turns N    Override session total turns envelope (default 45)
   --max-total-tool-calls N  Override total tool calls envelope (default 240)
   --max-topups N         Override maximum budget top-ups (default 2)
+  --supervised           Human approvals + single-turn mode (legacy behavior)
+  --self-approve         Host auto-approves policy-compliant requests in this session
+  --human-approval       Require human approval through the approvals channel
+  --autonomous           Let the host keep driving Operator turns until completion
+  --single-turn          Only process one Operator turn per user message
+  --max-loop-iterations N  Maximum autonomous Operator turns (default 8)
 
 Local input commands: /help, /exit, /quit. Ctrl+C cancels the active turn.
 `;
@@ -48,12 +63,45 @@ function parseNonNegativeInt(value: string | undefined, flag: string): number {
 
 export function parseChatArgs(argv: string[]): ChatCliOptions {
   const options: ChatCliOptions = { continue: false, json: false };
+  let approvalMode: ChatApprovalMode | undefined;
+  let loopMode: ChatLoopMode | undefined;
+  let maxLoopIterations: number | undefined;
+  const setApproval = (value: ChatApprovalMode, flag: string): void => {
+    if (approvalMode !== undefined && approvalMode !== value) {
+      throw new Error(`${flag} conflicts with the selected approval mode`);
+    }
+    approvalMode = value;
+  };
+  const setLoopMode = (value: ChatLoopMode, flag: string): void => {
+    if (loopMode !== undefined && loopMode !== value) {
+      throw new Error(`${flag} conflicts with the selected loop mode`);
+    }
+    loopMode = value;
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     if (flag === '--continue') {
       options.continue = true;
     } else if (flag === '--json') {
       options.json = true;
+    } else if (flag === '--supervised') {
+      setApproval('human', flag);
+      setLoopMode('single', flag);
+    } else if (flag === '--self-approve') {
+      setApproval('self-approve', flag);
+    } else if (flag === '--human-approval') {
+      setApproval('human', flag);
+    } else if (flag === '--autonomous') {
+      setLoopMode('autonomous', flag);
+    } else if (flag === '--single-turn') {
+      setLoopMode('single', flag);
+    } else if (flag === '--max-loop-iterations') {
+      const value = parseNonNegativeInt(argv[index + 1], flag);
+      if (value < 1 || value > 100) {
+        throw new Error('--max-loop-iterations must be an integer between 1 and 100');
+      }
+      maxLoopIterations = value;
+      index += 1;
     } else if (flag === '--resume') {
       const value = argv[index + 1];
       if (value === undefined || value.trim() === '' || value.startsWith('--')) {
@@ -86,6 +134,13 @@ export function parseChatArgs(argv: string[]): ChatCliOptions {
   }
   if (options.continue && options.resume !== undefined) {
     throw new Error('--continue and --resume cannot be combined');
+  }
+  if (approvalMode !== undefined || loopMode !== undefined || maxLoopIterations !== undefined) {
+    options.policy = {
+      ...(approvalMode === undefined ? {} : { approvalMode }),
+      ...(loopMode === undefined ? {} : { loopMode }),
+      ...(maxLoopIterations === undefined ? {} : { maxLoopIterations }),
+    };
   }
   return options;
 }
@@ -197,6 +252,23 @@ function renderHuman(event: ChatTurnEvent, state: RenderState): void {
       } else if (event.status === 'aborted') {
         process.stdout.write('[turn aborted]\n');
       }
+      return;
+    case 'loop.finished':
+      if (state.assistantOpen) {
+        process.stdout.write('\n');
+        state.assistantOpen = false;
+        state.streamedText = '';
+      }
+      if (event.status === 'completed') {
+        process.stdout.write(`[autonomous loop completed in ${event.iterations} iteration(s)]\n`);
+      } else {
+        process.stdout.write(
+          `[autonomous loop ${event.status} after ${event.iterations} iteration(s)${
+            event.reason === undefined ? '' : `: ${event.reason}`
+          }]\n`,
+        );
+      }
+      return;
   }
 }
 
@@ -254,6 +326,9 @@ async function runChatRepl(
         status: session.status,
         taskId: session.taskId,
         resumed,
+        approvalMode: session.approvalMode,
+        loopMode: session.loopMode,
+        maxLoopIterations: session.maxLoopIterations,
         budgetEnvelope: session.budgetEnvelope,
       })}\n`,
     );
@@ -299,7 +374,11 @@ async function runChatRepl(
       approvalTimer.unref?.();
       try {
         approvalNotice(ctx, session.id, options, seenApprovals);
-        for await (const event of ctx.screwOperator.send(session.id, text)) {
+        const stream =
+          session.loopMode === 'autonomous'
+            ? ctx.screwOperator.runObjective(session.id, text)
+            : ctx.screwOperator.send(session.id, text);
+        for await (const event of stream) {
           renderEvent(event, options, renderState);
         }
       } catch (error) {
@@ -334,7 +413,11 @@ export async function runChatCommand(argv: string[]): Promise<number> {
   });
   try {
     const { session, resumed } = resolveSession(ctx, options);
-    await runChatRepl(ctx, session, resumed, options);
+    const activeSession =
+      options.policy === undefined
+        ? session
+        : ctx.screwOperator.configureSession(session.id, options.policy);
+    await runChatRepl(ctx, activeSession, resumed, options);
     return 0;
   } finally {
     await ctx.fiber.dispose();

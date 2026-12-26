@@ -43,12 +43,24 @@ test('chat argument parser covers continue, resume, json and budget overrides', 
   });
   assert.equal(parseChatArgs(['--continue', '--max-topups', '0']).budgetEnvelope?.maxTopups, 0);
   assert.equal(parseChatArgs(['--resume', 'session_123', '--json']).resume, 'session_123');
+  assert.deepEqual(parseChatArgs(['--supervised']).policy, {
+    approvalMode: 'human',
+    loopMode: 'single',
+  });
+  assert.deepEqual(
+    parseChatArgs(['--self-approve', '--autonomous', '--max-loop-iterations', '4']).policy,
+    { approvalMode: 'self-approve', loopMode: 'autonomous', maxLoopIterations: 4 },
+  );
   assert.throws(() => parseChatArgs(['--continue', '--resume', 'session_123']), /cannot be combined/);
   assert.throws(() => parseChatArgs(['--resume']), /requires a session id/);
   assert.throws(() => parseChatArgs(['--resume', '--json']), /requires a session id/);
   assert.throws(() => parseChatArgs(['--max-topups', '-1']), /non-negative integer/);
   assert.throws(() => parseChatArgs(['--max-total-turns', '0']), /positive integer/);
   assert.throws(() => parseChatArgs(['--max-total-tool-calls', 'abc']), /non-negative integer/);
+  assert.throws(() => parseChatArgs(['--supervised', '--self-approve']), /conflicts/);
+  assert.throws(() => parseChatArgs(['--supervised', '--autonomous']), /conflicts/);
+  assert.throws(() => parseChatArgs(['--max-loop-iterations', '0']), /between 1 and 100/);
+  assert.throws(() => parseChatArgs(['--max-loop-iterations', '101']), /between 1 and 100/);
   assert.throws(() => parseChatArgs(['--unknown']), /unknown chat option/);
 });
 
@@ -62,6 +74,8 @@ test('help lists screwllum chat without exposing a public operator command', () 
   assert.match(chatHelp, /Screwllum chat/);
   assert.match(chatHelp, /You never need to type internal IDs/);
   assert.match(chatHelp, /--continue/);
+  assert.match(chatHelp, /--self-approve/);
+  assert.match(chatHelp, /--supervised/);
   assert.doesNotMatch(help, /screwllum operator\b/);
 });
 
@@ -76,12 +90,28 @@ test('screwllum chat auto-creates a session with no task and exits cleanly on /e
     const db = new DatabaseSync(join(home, 'screwllum.db'));
     try {
       const row = db
-        .prepare('SELECT id, status, task_id, engagement_id FROM chat_sessions')
-        .get() as { id: string; status: string; task_id: string | null; engagement_id: string | null } | undefined;
+        .prepare(
+          `SELECT id, status, task_id, engagement_id, approval_mode, loop_mode,
+                  max_loop_iterations FROM chat_sessions`,
+        )
+        .get() as
+        | {
+            id: string;
+            status: string;
+            task_id: string | null;
+            engagement_id: string | null;
+            approval_mode: string;
+            loop_mode: string;
+            max_loop_iterations: number;
+          }
+        | undefined;
       assert.equal(row?.id, match[1]);
       assert.equal(row?.status, 'open');
       assert.equal(row?.task_id, null);
       assert.equal(row?.engagement_id, null);
+      assert.equal(row?.approval_mode, 'self-approve');
+      assert.equal(row?.loop_mode, 'autonomous');
+      assert.equal(row?.max_loop_iterations, 8);
       const count = db.prepare('SELECT COUNT(*) AS count FROM chat_messages').get() as {
         count: number;
       };
@@ -107,12 +137,18 @@ test('chat --json emits NDJSON session.created and --continue reuses the latest 
       status: string;
       taskId: string | null;
       resumed: boolean;
+      approvalMode: string;
+      loopMode: string;
+      maxLoopIterations: number;
     };
     assert.equal(created.type, 'session.created');
     assert.match(created.sessionId, /^session_/);
     assert.equal(created.status, 'open');
     assert.equal(created.taskId, null);
     assert.equal(created.resumed, false);
+    assert.equal(created.approvalMode, 'self-approve');
+    assert.equal(created.loopMode, 'autonomous');
+    assert.equal(created.maxLoopIterations, 8);
 
     const continued = runCli(
       ['chat', '--continue', '--json'],
@@ -135,6 +171,78 @@ test('chat --json emits NDJSON session.created and --continue reuses the latest 
         count: number;
       };
       assert.equal(count.count, 1);
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('chat policy flags configure supervised sessions and can be overridden on resume', () => {
+  const home = mkdtempSync(join(tmpdir(), 'screwllum-cli-chat-policy-'));
+  try {
+    const supervised = runCli(
+      ['chat', '--supervised', '--json'],
+      { SCREWLLUM_HOME: home },
+      '/exit\n',
+    );
+    assert.equal(supervised.status, 0, supervised.stderr);
+    const created = JSON.parse(supervised.stdout.trim().split('\n')[0] ?? '{}') as {
+      type: string;
+      sessionId: string;
+      approvalMode: string;
+      loopMode: string;
+      maxLoopIterations: number;
+    };
+    assert.equal(created.type, 'session.created');
+    assert.equal(created.approvalMode, 'human');
+    assert.equal(created.loopMode, 'single');
+    assert.equal(created.maxLoopIterations, 8);
+
+    const overridden = runCli(
+      [
+        'chat',
+        '--continue',
+        '--self-approve',
+        '--autonomous',
+        '--max-loop-iterations',
+        '3',
+        '--json',
+      ],
+      { SCREWLLUM_HOME: home },
+      '/exit\n',
+    );
+    assert.equal(overridden.status, 0, overridden.stderr);
+    const resumed = JSON.parse(overridden.stdout.trim().split('\n')[0] ?? '{}') as {
+      type: string;
+      sessionId: string;
+      resumed: boolean;
+      approvalMode: string;
+      loopMode: string;
+      maxLoopIterations: number;
+    };
+    assert.equal(resumed.type, 'session.created');
+    assert.equal(resumed.sessionId, created.sessionId);
+    assert.equal(resumed.resumed, true);
+    assert.equal(resumed.approvalMode, 'self-approve');
+    assert.equal(resumed.loopMode, 'autonomous');
+    assert.equal(resumed.maxLoopIterations, 3);
+
+    const db = new DatabaseSync(join(home, 'screwllum.db'));
+    try {
+      const row = db
+        .prepare(
+          'SELECT approval_mode, loop_mode, max_loop_iterations FROM chat_sessions WHERE id = ?',
+        )
+        .get(created.sessionId) as {
+        approval_mode: string;
+        loop_mode: string;
+        max_loop_iterations: number;
+      };
+      assert.equal(row.approval_mode, 'self-approve');
+      assert.equal(row.loop_mode, 'autonomous');
+      assert.equal(row.max_loop_iterations, 3);
     } finally {
       db.close();
     }
