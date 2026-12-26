@@ -164,6 +164,19 @@ export class WebM4Service extends Service {
     this.expireApprovals();
   }
 
+  /**
+   * Called after any task state transition. The Web profile must schedule
+   * tasks that an Operator chat tool starts/resumes; otherwise status would be
+   * active without a driver. schedule() is idempotent for already-running runs.
+   */
+  onTaskTransition(taskId: string, action: string): void {
+    if (this.disposed) return;
+    if (action !== 'start' && action !== 'resume') return;
+    setImmediate(() => {
+      if (!this.disposed) this.schedule(taskId);
+    });
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const state of this.runs.values()) {

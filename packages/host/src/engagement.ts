@@ -347,6 +347,12 @@ export class EngagementService extends Service {
           });
         }
       }
+      // The Web task supervisor must also pick up a start/resume initiated by
+      // the Operator chat tools, not just the REST command path. CLI does not
+      // load screwWebM4 and keeps its existing synchronous task_run behavior.
+      (this.host.get('screwWebM4') as
+        | { onTaskTransition?: (taskId: string, action: string) => void }
+        | undefined)?.onTaskTransition?.(id, action);
       return updated;
     });
   }
