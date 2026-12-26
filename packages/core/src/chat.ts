@@ -70,4 +70,16 @@ export type ChatTurnEvent =
   | { type: 'tool.started'; callId: string; name: string; arguments: JsonObject }
   | { type: 'tool.finished'; callId: string; name: string; result: AgentToolResult }
   | { type: 'session.task_bound'; sessionId: string; taskId: string; engagementId: string }
-  | { type: 'turn.finished'; status: 'completed' | 'aborted' | 'failed'; error?: string };
+  | { type: 'turn.finished'; status: 'completed' | 'aborted' | 'failed'; error?: string }
+  | {
+      type: 'loop.finished';
+      status:
+        | 'completed'
+        | 'failed'
+        | 'cancelled'
+        | 'blocked'
+        | 'max-iterations'
+        | 'aborted';
+      iterations: number;
+      reason?: string;
+    };

@@ -36,6 +36,13 @@ export const DEFAULT_CHAT_BUDGET_ENVELOPE: ChatBudgetEnvelope = {
 
 export const DEFAULT_CHAT_ENGAGEMENT_BUDGET = { turns: 15, toolCalls: 70 } as const;
 
+const AUTONOMOUS_CONTINUATION_PROMPT =
+  'Continue autonomously toward the user objective without asking the user. ' +
+  'Use task_show to inspect the bound Task, then take the next tool actions: task_run again, ' +
+  'budget_top_up and task_resume when allowed, task_resume + task_add_intents when no new directions remain, ' +
+  'verify evidence-backed findings, generate the report, and call task_close when complete. ' +
+  'Do not stop for routine confirmations.';
+
 export interface OperatorServiceConfig {
   sessionDir: string;
   reportDir: string;
@@ -226,6 +233,10 @@ function requireBoundTask(session: ChatSessionRecord, args: JsonObject): string 
   if (session.taskId === null) throw new OperatorToolError('task_not_bound', 'No Task is bound to this session');
   if (session.taskId !== taskId) throw new OperatorToolError('task_not_in_session', 'Task does not belong to this session');
   return taskId;
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }
 
 function assertEnvelope(
@@ -497,6 +508,126 @@ export class OperatorService extends Service {
       if (!settled && handle !== undefined) await handle.abort('aborted').catch(() => {});
       this.host.screwChatSessions.releaseTurn(sessionId, turnId);
     }
+  }
+
+  async *runObjective(
+    sessionId: string,
+    objective: string,
+    options: { signal?: AbortSignal } = {},
+  ): AsyncGenerator<ChatTurnEvent> {
+    const initial = this.getSession(sessionId);
+    if (initial === undefined) {
+      throw new DomainValidationError(`Chat session not found: ${sessionId}`);
+    }
+    if (initial.status !== 'open') {
+      throw new DomainValidationError(`Chat session is ${initial.status}`);
+    }
+    if (initial.loopMode !== 'autonomous') {
+      throw new DomainValidationError(
+        'Session loop mode is not autonomous; use send() or configure the session first',
+      );
+    }
+    const maxIterations = initial.maxLoopIterations;
+    let prompt = objective;
+    let iterations = 0;
+    while (iterations < maxIterations) {
+      if (isAborted(options.signal)) {
+        yield { type: 'loop.finished', status: 'aborted', iterations };
+        return;
+      }
+      iterations += 1;
+      let turnStatus: 'completed' | 'failed' | 'aborted' = 'completed';
+      let turnError: string | undefined;
+      for await (const event of this.send(
+        sessionId,
+        prompt,
+        options.signal === undefined ? {} : { signal: options.signal },
+      )) {
+        if (event.type === 'turn.finished') {
+          turnStatus = event.status;
+          turnError = event.error;
+        }
+        yield event;
+      }
+      if (turnStatus === 'aborted' || isAborted(options.signal)) {
+        yield { type: 'loop.finished', status: 'aborted', iterations };
+        return;
+      }
+      if (turnStatus === 'failed') {
+        yield {
+          type: 'loop.finished',
+          status: 'failed',
+          iterations,
+          ...(turnError === undefined ? {} : { reason: turnError }),
+        };
+        return;
+      }
+      const session = this.getSession(sessionId);
+      if (session === undefined) {
+        yield {
+          type: 'loop.finished',
+          status: 'failed',
+          iterations,
+          reason: 'Chat session disappeared',
+        };
+        return;
+      }
+      if (session.taskId !== null) {
+        const task = this.host.screwEngagement.getTaskDetails(session.taskId)?.task;
+        if (task !== undefined) {
+          if (task.status === 'completed') {
+            yield { type: 'loop.finished', status: 'completed', iterations };
+            return;
+          }
+          if (task.status === 'failed' || task.status === 'cancelled') {
+            yield { type: 'loop.finished', status: task.status, iterations };
+            return;
+          }
+        }
+        if (this.isBudgetBlocked(session)) {
+          yield {
+            type: 'loop.finished',
+            status: 'blocked',
+            iterations,
+            reason: 'budget_envelope_exhausted',
+          };
+          return;
+        }
+      }
+      if (iterations >= maxIterations) {
+        yield {
+          type: 'loop.finished',
+          status: 'max-iterations',
+          iterations,
+          reason: `Reached maxLoopIterations=${maxIterations} before the Task reached a terminal state`,
+        };
+        return;
+      }
+      prompt = AUTONOMOUS_CONTINUATION_PROMPT;
+    }
+    yield {
+      type: 'loop.finished',
+      status: 'max-iterations',
+      iterations,
+      reason: 'Loop iteration limit reached',
+    };
+  }
+
+  private isBudgetBlocked(session: ChatSessionRecord): boolean {
+    if (session.taskId === null) return false;
+    const balances = this.host.screwBudget.getBalances({ kind: 'task', id: session.taskId });
+    const available = (unit: string): number =>
+      balances.find((balance) => balance.unit === unit)?.available ?? 0;
+    const needsTurns = available('turns') < 1;
+    const needsTools = available('toolCalls') < 1;
+    if (!needsTurns && !needsTools) return false;
+    if (session.budgetState.topups >= session.budgetEnvelope.maxTopups) return true;
+    const turnsRoom = session.budgetEnvelope.maxTotalTurns - session.budgetState.allocatedTurns;
+    const toolsRoom =
+      session.budgetEnvelope.maxTotalToolCalls - session.budgetState.allocatedToolCalls;
+    if (needsTurns && turnsRoom < 1) return true;
+    if (needsTools && toolsRoom < 1) return true;
+    return false;
   }
 
   private async handleTool(
