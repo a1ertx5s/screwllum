@@ -62,7 +62,7 @@ M1–M4 ── M5 真实联调
 | 0.1 冻结文件入库 | 由工作区所有者提交 `docs/plans/frontend/`、`screwllum-ui/` 与更新后的 `docs/prototypes/task.html`；记录 `openapi.yaml` 和前端 commit/hash。不要把这些文件混进后端实现 commit |
 | 0.2 服务端契约辅助 | 在 `packages/web-api` 或 `packages/contract` 建立冻结 OpenAPI 的读取/校验测试；引入 JSON Schema 2020-12 校验与问题结构测试 |
 | 0.3 内存/文件测试 fixture | 固定测试时钟、临时目录、HTTP 测试 server、SSE 读取器、OpenAPI 成功/问题响应断言器 |
-| 0.4 架构决策落地 | 新建架构文档中的新包占位；根 `tsconfig`/pnpm workspace 接好；不改变现有 CLI 构建脚本语义 |
+| 0.4 架构决策落地 | 新建架构文档中的新包占位；根 `tsconfig`/pnpm workspace 接好；固定 Cordis 插件约定（新服务均导出 `Plugin.Object`、`Service`、`inject`、Config Schema、fiber 生命周期释放）；不改变现有 CLI 构建脚本语义 |
 | 0.5 开发约束 | 记录单操作员、无认证、loopback、UTC、24h/7d、Web 无 `localPaths` 等公共约定 |
 
 **出口**：`pnpm build`、现有测试全绿；契约测试能加载冻结 OpenAPI 并检查至少一个样例。
@@ -77,14 +77,15 @@ M1–M4 ── M5 真实联调
 
 #### M1.1 共享装配与 Server
 
-- 新建 `packages/composition`：抽出共享 `createScrewllumRuntime(options)`；`profile: 'cli' | 'web'`；保留 `apps/cli/src/runtime.ts` 的 `createCliHost` 兼容包装；
-- 新建 `packages/web-api`：Fastify 5、OpenAPI JSON Schema 校验、Problem error handler、requestId、路由注册、静态资源、multipart、SSE writer；
+- 新建 `packages/composition`：抽出共享 `createScrewllumRuntime(options)`，它只保存共享插件清单、CLI/Web 插件集和装配顺序；`profile: 'cli' | 'web'` 只决定装载哪些插件/配置；保留 `apps/cli/src/runtime.ts` 的 `createCliHost` 兼容包装；
+- 新建 `packages/web-api`：导出 `WebApiPlugin`（`Plugin.Object<WebApiConfig>`，Fastify 5）；路由/校验/Problem/requestId/静态资源/multipart/SSE writer 都由插件提供，通过 `inject` 获取 Host 服务，关闭时由 `ctx.effect` 关闭 Fastify 与所有 SSE 连接；
 - 新建 `apps/server`：
-  - 配置/data home/paths/port/host；
+  - 只做配置解析（data home/paths/port/host）与根 `Context` 启动；通过 `createScrewllumRuntime(profile:'web')` 加载插件；不直接 `new Fastify()`、不直接访问 SQLite/服务内部状态；
   - 默认 `127.0.0.1`；
-  - 启动/优雅关闭；
+  - 启动/优雅关闭：收到信号后停止接收请求并 `await ctx.fiber.dispose()`；
   - 加载 `screwllum-ui/dist`（不存在时仍可启动 API，并给出明确静态目录错误）；
 - 根脚本：`build` 继续 `tsc -b`（把新包加入 references）；新增 server 测试脚本；不改现有 `pnpm test` 选取规则，除非明确加入新包测试目录。
+- 插件生命周期门禁：测试至少卸载每个新插件后确认无活跃 timer、SSE、监听端口或未释放的 Pi 子进程；缺少 WebApi 必需注入时启动应明确失败，不能等请求时才报 `cannot get property`。
 
 #### M1.2 事件、幂等、游标基础设施
 
@@ -98,12 +99,14 @@ chat_sessions: + version, pinned
 ```
 
 - `screwEvents`：
+  - 导出 `EventsPlugin`（Service 注册名 `screwEvents`，`inject: ['screwStore']`）；核心业务插件通过可选事件 sink 调用，Web profile 强制挂载；
   - `append(type, associations, payload)` 必须在调用方事务中执行；
   - 分配全局 seq、eventId（epoch+seq）、UTC occurredAt；
   - `headCursor()`、`readAfter(cursor)`、`subscribe()`、`prune(retention)`；
   - cursor 解析/校验：epoch、位次范围、pruned 边界、无效/过期返回 reset 原因；
   - post-commit wake 与 DB 轮询双保险；
 - `screwIdempotency`：
+  - 导出 `IdempotencyPlugin`（Service 注册名 `screwIdempotency`，`inject: ['screwStore']`）；
   - canonical request hash（JSON 标准化；multipart 排除 boundary）；
   - lookup/replay/冲突检测；
   - 24h cleanup；
@@ -137,6 +140,8 @@ chat_sessions: + version, pinned
 ### M2　批次 B：会话、附件、授权、任务创建（11 个接口）
 
 **目标**：从空库完整建立会话、附件、业务授权和两个任务草稿，所有数据与快照可核对。
+
+实现方式：M2 的所有新业务能力都做成 Cordis 插件（`Session/Artifacts` 扩展现有插件；新增 `TaskCommandsPlugin`、`SettingsPlugin`、`NotificationsPlugin`、`WorkspacePlugin`）；`WebApiPlugin` 的路由只转发到注入的服务。
 
 #### M2.1 迁移 v11 `web_sessions_artifacts_tasks`
 
@@ -211,6 +216,8 @@ engagements: + business fields, enabled, version, valid_from/date, valid_to/date
 
 **目标**：真实运行 single 对话，流式事件可靠、可停、可重试、可恢复；一次用户问题只出现一条用户消息。
 
+实现方式：新增 `TurnsPlugin` 注册 `screwTurns`，注入 Store/ChatSessions/Artifacts/Events/Idempotency/Pi chat runtime；执行器与重新入队由插件 fiber 管理，不能在 `WebApiPlugin` 常驻 handler Promise 中执行。
+
 #### M3.1 迁移 v12 `web_turns_messages`
 
 ```text
@@ -265,6 +272,8 @@ chat_turns(turn_id PK, session_id, task_id, user_message_id, assistant_message_i
 ### M4　批次 D：持久后台执行、节点过程与审批（9 个接口）
 
 **目标**：后端真正拥有任务运行；浏览器关闭不影响；前后端通过 Execution/Approval 看到同一份事实。
+
+实现方式：新增 `ExecutionPlugin`、`TaskRunsPlugin` 及审批扩展；`TaskRunsPlugin` 拥有 TaskDriver 调度循环/恢复/取消控制器，`WebApiPlugin` 不持有后台任务 Promise 或定时器。
 
 #### M4.1 迁移 v13 `web_task_runs_execution_approvals`
 

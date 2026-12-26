@@ -89,12 +89,15 @@ WebUI 启动
 
 ### D2　共享 Host 装配，按 profile 显式区分 CLI 与 Web
 
-新增 `packages/composition`（名称可实施时调整），提供唯一的 `createScrewllumRuntime()` 装配：
+新增 `packages/composition`（名称可实施时调整），提供唯一的 `createScrewllumRuntime()` 装配入口。它只负责列出/加载插件清单，不承载业务逻辑：
 
-- `profile: 'cli'`：保留现有插件顺序、默认策略和 Operator 工具行为；
-- `profile: 'web'`：在共同插件之上装配事件、幂等、持久化运行、读模型和 Web 策略。
+- `profile: 'cli'`：加载共享基础插件 + CLI 差异配置，保留现有插件顺序、默认策略和 Operator 工具行为；
+- `profile: 'web'`：加载共享基础插件 + Web 运行插件 + `WebApiPlugin`，使用 Web 策略配置。
 
 `apps/cli/src/runtime.ts` 改为调用共享装配并保留 `CliHostOptions` 兼容包装；`apps/server` 只使用 `profile: 'web'`。这样不会让 `packages/host` 反向依赖 `packages/plugin-pi`，也避免两台装配逻辑漂移。
+
+profile 是**装配清单与插件配置的差异**，不是写在各 Service 内部的
+`if (profile === 'web')` 分支：例如 CLI 给 Operator 传自己的默认策略配置，Web 只挂载 `WebApiPlugin` 和 Web 策略入口，核心插件保持可独立装载。
 
 ### D3　命令面与查询面分离
 
@@ -226,7 +229,7 @@ MVP 不需要为前端新建 npm 公共包；HTTP 契约由 `openapi.yaml` 驱�
 
 ### 4.2 Host 新增服务边界
 
-建议新增以下 Cordis Service/插件名（具体名称可实施时微调）：
+以下每一项都是独立的 Cordis **Plugin + Service**，不是 `web-api` 内部的普通类；具体名称可实施时微调：
 
 | 服务 | 职责 | 主要依赖 |
 | --- | --- | --- |
@@ -241,6 +244,42 @@ MVP 不需要为前端新建 npm 公共包；HTTP 契约由 `openapi.yaml` 驱�
 | `screwNotifications` | 只读通知投影；为后续持久通知留接口 | Approvals/其他业务记录 |
 
 不把这些都塞进一个 `web-api` 服务：其中大部分是**与传输无关的业务能力**，CLI、测试、未来桌面客户端都应复用。
+
+### 4.3 Cordis 插件化约束
+
+这套设计按现有项目的 Cordis 方式实现“万物皆是插件”：**业务能力是插件，
+传输入口是插件，后台执行器也是插件；app 只是装配根**。
+
+| 约束 | 具体做法 |
+| --- | --- |
+| 每个能力一个插件 | `EventsPlugin`、`IdempotencyPlugin`、`SettingsPlugin`、`WorkspacePlugin`、`NotificationsPlugin`、`TaskCommandsPlugin`、`ExecutionPlugin`、`TurnsPlugin`、`TaskRunsPlugin` 都由 `Plugin.Object<Config>` 导出并在 `apply` 中注册一个 `Service` |
+| 依赖走 `inject` | 新服务的跨插件依赖写在 `inject` 中，插件内用 `this.host.screwXxx`/构造注入；不在插件内部 `new` 其他 Service，不绕过 Cordis 直接拿 SQLite 或 Pi SDK |
+| 服务名进入契约 | 新 Service 在 `packages/host/src/contracts.ts` 声明 Cordis `Context` 类型；`screwWebApi` 的入口也同样只通过注入拿到服务 |
+| 配置走插件 Config Schema | 路径、保留期、默认策略、端口、静态目录、是否挂载某类能力都通过插件 Config 传入；`apps/server` 只把 CLI/环境变量解析成插件配置，不在各模块散读环境变量 |
+| 生命周期归 fiber | SSE 连接、Fastify server、定时清理器、后台调度循环、AbortController、条件唤醒器等都在 `ctx.effect`/Service fiber 卸载时释放；`ctx.fiber.dispose()` 必须能干净关闭 server、SSE、Pi 子进程和定时器 |
+| 后台能力是插件 | `TaskRunsPlugin` 拥有 TaskRun 调度循环、TaskDriver 唤醒和恢复；`TurnsPlugin` 拥有 TurnExecutor；它们不是 HTTP handler 里的裸 `setInterval`/Promise |
+| HTTP 是插件 | `packages/web-api` 导出 `WebApiPlugin`（Fastify 实例）；`apps/server` 不直接 `new Fastify()`、不直接写数据库，只创建根 `Context` 并加载 Web profile 插件，收到信号后 `await ctx.fiber.dispose()` |
+| app 是装配根 | `packages/composition` 保存共享插件清单、CLI/Web 插件集和启动顺序；它不提供业务服务，也不替代 `Context`；真正的插件能力在 `packages/host`、`packages/plugin-pi`、`packages/web-api` |
+| CLI 保持可独立装载 | 旧测试可以在只装载 Store/Chat/Engine 等最小插件集下运行；新的域事件/投影在核心插件中通过可选事件 sink（Web profile 强制存在）发布，不在没有事件插件的旧测试中制造硬依赖 |
+| 可替换、可测试 | 新服务只依赖注入的接口；测试可换入 FakePi `AgentRuntime`/假时钟/临时 SQLite；同一插件可被 CLI、Web、未来桌面装配使用 |
+
+#### 4.3.1 目标插件清单
+
+| 插件（建议导出名） | 注册服务 | 主要注入 | 生命周期责任 |
+| --- | --- | --- | --- |
+| `EventsPlugin` | `screwEvents` | `screwStore` | event wake、保留清理；不持业务状态 |
+| `IdempotencyPlugin` | `screwIdempotency` | `screwStore` | 幂等查询/回放、过期清理 |
+| `SettingsPlugin` | `screwSettings` | `screwStore`、只读模型配置插件 | 配置指纹/版本 |
+| `WorkspacePlugin` | `screwWorkspace` | Store、ChatSessions、Engagement、Findings、Approvals、Evidence、Settings、Events | 无自有后台循环，查询读模型 |
+| `NotificationsPlugin` | `screwNotifications` | Store、Approvals、ChatSessions | 只读投影；不注册通知写入口 |
+| `TaskCommandsPlugin` | `screwTaskCommands` | Store、Engagement、Budget、ChatSessions、Artifacts、Settings、Idempotency、Events | 创建/命令事务和快照 |
+| `ExecutionPlugin` | `screwExecution` | Store、TaskCommands、Engine/Budget、Findings、Events | 执行快照、节点记录投影 |
+| `TurnsPlugin` | `screwTurns` | Store、ChatSessions、Artifacts、Events、Idempotency、Pi chat runtime | Turn 队列、执行器、恢复、租约 |
+| `TaskRunsPlugin` | `screwTaskRuns` | Store、TaskCommands、Engine、Pi runtime、Approvals、Findings、Budget、Execution、Events | TaskRun 调度、TaskDriver、控制信号、恢复 |
+| `OperatorPlugin`（扩展） | `screwOperator` | 现有依赖 + 新 TaskCommands/Artifacts | chat 工具适配；Web profile 配置关闭 `localPaths`/同步 `task_run` |
+| `WebApiPlugin`（新增） | `screwWebApi`（或仅注册路由） | Events、Workspace、Notifications、Settings、Turns、TaskCommands、TaskRuns、Execution、Artifacts、Engagements、Approvals | Fastify 监听/关闭、SSE 连接、上传临时清理；不业务写库 |
+
+`TaskCommandsPlugin` 等共享插件可以同时被 CLI 与 Web 挂载；CLI 未挂载 `TaskRunsPlugin` 时保持原 `task_run` 行为。Web 启动时由 `WebApiPlugin` 的 `inject` 明确要求其依赖，缺少必需的 `screwEvents`、`screwWorkspace`、`screwTurns`、`screwTaskRuns` 等插件就应启动失败，而不是运行到一半才 `cannot get property`。
 
 ---
 
