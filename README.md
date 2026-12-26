@@ -44,6 +44,7 @@ pnpm test
 
 Agent 可复用的 CLI 实验流程见 [screwllum-lab-run skill](.agents/skills/screwllum-lab-run/SKILL.md)。
 Chat Operator 的架构设计草案见 [docs/plans/operator-chat.md](docs/plans/operator-chat.md)。
+Chat Operator 的可执行开发计划见 [docs/plans/operator-chat-implementation.md](docs/plans/operator-chat-implementation.md)。
 
 ## 快速使用
 

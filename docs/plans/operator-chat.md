@@ -1,6 +1,6 @@
 # Screwllum Chat Operator 架构设计
 
-状态：Draft / 待实现  
+状态：设计已确认，执行计划见 [operator-chat-implementation.md](operator-chat-implementation.md)
 范围：`screwllum chat`、会话级 Operator Agent、CLI 接入、为后续 WebUI 复用提供边界
 
 ## 1. 结论
@@ -132,6 +132,7 @@ CREATE TABLE chat_sessions (
   pi_session_file TEXT,
   model TEXT,
   budget_envelope_json TEXT NOT NULL,
+  budget_state_json TEXT NOT NULL,
   active_turn_id TEXT,
   turn_lease_expires_at TEXT,
   created_at TEXT NOT NULL,
@@ -195,6 +196,7 @@ export interface ChatSessionRecord {
   piSessionFile: string | null;
   model: string | null;
   budgetEnvelope: Record<string, number>;
+  budgetState: { allocatedTurns: number; allocatedToolCalls: number; topups: number };
   createdAt: string;
   updatedAt: string;
   lastActivityAt: string;
