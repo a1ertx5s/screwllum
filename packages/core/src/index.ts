@@ -2,6 +2,8 @@ export * from './activity.js';
 export * from './agent-runtime.js';
 export * from './async-stream.js';
 export * from './budget.js';
+export * from './chat-runtime.js';
+export * from './chat.js';
 export * from './domain.js';
 export * from './findings.js';
 export * from './errors.js';
