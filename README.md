@@ -1,7 +1,7 @@
 # Screwllum
 
 Screwllum 是一个本地优先的授权安全测试 Agent，提供对话式 CLI、确定性 CLI 和最小 TUI。
-设计文档见
+当前实现架构见 [docs/architecture.md](docs/architecture.md)，历史设计草案见
 [docs/design.md](docs/design.md)。
 
 当前版本 `0.0.0-m3`：已经有 Planner/Worker 循环、ToolGateway、审批、Evidence/Facts、
@@ -358,6 +358,7 @@ packages/host/               Store/Budget/Engagement/Policy/Evidence/Approvals/T
 packages/plugin-pi/          screwPi / screwPiChat → 隔离子进程 Pi SDK 会话（唯一 Pi SDK 依赖）
 packages/testkit/            FakePiPlugin / FakeChatRuntimePlugin / FakeExecutorPlugin（仅测试）
 docs/design.md               设计文档
+docs/architecture.md         当前实现架构主文档（As-built）
 examples/                    授权/任务/范围更新示例
 ```
 

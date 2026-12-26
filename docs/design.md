@@ -1,5 +1,8 @@
 # Screwllum 设计文档（v0.1 / Draft）
 
+> **历史设计草案，不代表当前实现。** 当前代码架构、运行时链路、数据模型与已知限制请以
+> [architecture.md](architecture.md) 为准；本文件保留作早期设计背景。
+
 | 项目 | 内容 |
 |---|---|
 | Agent 名称 | **Screwllum** |
