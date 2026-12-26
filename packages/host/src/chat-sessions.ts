@@ -262,6 +262,12 @@ export class ChatSessionService extends Service {
     return this.sessions.acquireTurn(sessionId, turnId, now, expiresAt);
   }
 
+  renewTurn(sessionId: string, turnId: string, leaseMs: number): boolean {
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + leaseMs).toISOString();
+    return this.sessions.renewTurn(sessionId, turnId, expiresAt, now);
+  }
+
   releaseTurn(sessionId: string, turnId: string): void {
     this.sessions.releaseTurn(sessionId, turnId, new Date().toISOString());
   }

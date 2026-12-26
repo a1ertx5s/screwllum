@@ -1,0 +1,549 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Context } from '@deepseek-ai/cordis';
+import type {
+  AgentToolResult,
+  ChatTurnEvent,
+  JsonObject,
+  JsonValue,
+} from '@screwllum/core';
+import {
+  FakeChatRuntimePlugin,
+  FakeChatRuntimeService,
+  FakeExecutorPlugin,
+  FakePiPlugin,
+  type FakeChatScript,
+  type FakeChatToolCall,
+  type FakeChatToolResultRecord,
+  type FakePiRunScript,
+  type FakePiService,
+} from '@screwllum/testkit';
+import {
+  ApprovalPlugin,
+  BudgetPlugin,
+  ChatSessionsPlugin,
+  EngagementPlugin,
+  EnginePlugin,
+  EvidencePlugin,
+  FindingPlugin,
+  OperatorPlugin,
+  PolicyPlugin,
+  StorePlugin,
+  ToolsPlugin,
+} from '../src/index.js';
+
+interface OperatorHarness {
+  ctx: Context;
+  dir: string;
+  chat: FakeChatRuntimeService;
+  fakePi: FakePiService;
+  scripts: FakeChatScript[];
+}
+
+async function setupOperator(
+  scripts: FakeChatScript[],
+  fakePiScripts: FakePiRunScript[] = [],
+): Promise<OperatorHarness> {
+  const dir = mkdtempSync(join(tmpdir(), 'screwllum-operator-'));
+  const ctx = new Context();
+  await ctx.plugin(StorePlugin, { path: join(dir, 'db.sqlite') });
+  await ctx.plugin(BudgetPlugin);
+  await ctx.plugin(EngagementPlugin);
+  await ctx.plugin(FindingPlugin);
+  await ctx.plugin(PolicyPlugin);
+  await ctx.plugin(EvidencePlugin, { dir: join(dir, 'evidence') });
+  await ctx.plugin(ApprovalPlugin, { ttlMs: 5_000, pollIntervalMs: 5 });
+  await ctx.plugin(ToolsPlugin);
+  await ctx.plugin(FakeExecutorPlugin, {
+    result: { ok: true, data: { status: 200, body: 'operator-lab-ok' } },
+  });
+  await ctx.plugin(FakePiPlugin, { scripts: fakePiScripts });
+  await ctx.plugin(EnginePlugin);
+  await ctx.plugin(ChatSessionsPlugin);
+  await ctx.plugin(FakeChatRuntimePlugin, { scripts });
+  await ctx.plugin(OperatorPlugin, {
+    sessionDir: join(dir, 'chat'),
+    reportDir: join(dir, 'reports'),
+  });
+  return {
+    ctx,
+    dir,
+    chat: ctx.get('screwPiChat') as unknown as FakeChatRuntimeService,
+    fakePi: ctx.get('screwPi') as unknown as FakePiService,
+    scripts,
+  };
+}
+
+async function send(
+  ctx: Context,
+  sessionId: string,
+  text: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<ChatTurnEvent[]> {
+  const events: ChatTurnEvent[] = [];
+  for await (const event of ctx.screwOperator.send(sessionId, text, options)) events.push(event);
+  return events;
+}
+
+function finished(events: ChatTurnEvent[]): Extract<ChatTurnEvent, { type: 'turn.finished' }> {
+  const event = events[events.length - 1];
+  assert.ok(event !== undefined && event.type === 'turn.finished', 'expected turn.finished event');
+  return event;
+}
+
+function payload(result: AgentToolResult): Record<string, unknown> {
+  const parsed = JSON.parse(result.content) as JsonObject;
+  return parsed as Record<string, unknown>;
+}
+
+function payloadFor(previous: FakeChatToolResultRecord[], name: string): Record<string, unknown> {
+  const matches = previous.filter((record) => record.name === name);
+  const record = matches[matches.length - 1];
+  if (record === undefined) throw new Error(`missing earlier tool result: ${name}`);
+  return payload(record.result);
+}
+
+function lastResult(
+  records: FakeChatToolResultRecord[],
+  name: string,
+): FakeChatToolResultRecord {
+  const matches = records.filter((record) => record.name === name);
+  const record = matches[matches.length - 1];
+  if (record === undefined) throw new Error(`missing tool result: ${name}`);
+  return record;
+}
+
+test('chat operator drives the complete natural-language workflow with returned IDs', async () => {
+  const toolCalls: FakeChatToolCall[] = [
+    {
+      name: 'engagement_create',
+      arguments: {
+        name: 'Chat integration engagement',
+        authorizationRef: 'AUTH-CHAT-INTEGRATION',
+        allow: [{ kind: 'domain', value: 'example.test' }],
+        ports: [443],
+        allowedRisks: ['passive'],
+        autoApproveRisks: ['passive'],
+        allowedCapabilities: ['http_probe'],
+        budget: { turns: 4, toolCalls: 20 },
+      },
+    },
+    {
+      name: 'task_create',
+      resolveArguments: (previous) => ({
+        engagementId: String(payloadFor(previous, 'engagement_create').engagementId),
+        title: 'Chat harness application',
+        description: 'Exercise the operator tool chain',
+        goals: [{ text: 'Find the flag in the application' }],
+      }),
+    },
+    {
+      name: 'task_start',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+      }),
+    },
+    {
+      name: 'task_run',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+        maxSteps: 8,
+        maxWorkers: 2,
+      }),
+    },
+    {
+      name: 'budget_top_up',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+        turns: 12,
+        toolCalls: 80,
+      }),
+    },
+    {
+      name: 'task_resume',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+      }),
+    },
+    {
+      name: 'task_run',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+        maxSteps: 8,
+        maxWorkers: 2,
+      }),
+    },
+    {
+      name: 'task_show',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+      }),
+    },
+    {
+      name: 'finding_list',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+      }),
+    },
+    {
+      name: 'report_generate',
+      resolveArguments: (previous) => ({
+        taskId: String(payloadFor(previous, 'task_create').taskId),
+        format: 'markdown',
+      }),
+    },
+  ];
+  const scripts: FakeChatScript[] = [
+    {
+      toolCalls,
+      assistantText: 'The task was run, inspected, and the report was generated.',
+    },
+  ];
+  const piScripts: FakePiRunScript[] = [
+    {
+      role: 'planner',
+      toolCalls: [
+        {
+          name: 'screw_add_intents',
+          arguments: {
+            intents: [{ summary: 'Inspect the fake application', priority: 3 }],
+          },
+        },
+      ],
+      summary: 'planned one intent',
+    },
+    {
+      role: 'worker',
+      toolCalls: [
+        {
+          name: 'record_fact',
+          arguments: {
+            summary: 'Synthetic application evidence was recorded',
+            source: 'inference',
+            confidence: 'inferred',
+          },
+        },
+      ],
+      summary: 'recorded one fact',
+    },
+    { role: 'planner', toolCalls: [], summary: 'wrap-up complete' },
+    { role: 'planner', toolCalls: [], summary: 'no new intents after resume' },
+  ];
+  const harness = await setupOperator(scripts, piScripts);
+  const { ctx } = harness;
+  try {
+    const session = ctx.screwOperator.createSession();
+    assert.match(session.id, /^session_/);
+    assert.equal(session.taskId, null);
+
+    const events = await send(ctx, session.id, 'Please test the authorized example.test application.');
+    const finalEvent = events[events.length - 1];
+    assert.equal(finalEvent?.type, 'turn.finished');
+    assert.equal(finalEvent?.status, 'completed');
+    assert.ok(events.some((event) => event.type === 'session.task_bound'));
+    assert.ok(events.some((event) => event.type === 'tool.finished' && event.name === 'report_generate'));
+    assert.equal(events.find((event) => event.type === 'user.message')?.content, 'Please test the authorized example.test application.');
+    assert.equal(events.filter((event) => event.type === 'tool.started').length, toolCalls.length);
+    assert.equal(harness.chat.maxConcurrentTurns, 1);
+    assert.equal(harness.chat.requests.length, 1);
+
+    const request = harness.chat.requests[0];
+    assert.ok(request !== undefined);
+    assert.equal(request.prompt, 'Please test the authorized example.test application.');
+    assert.match(request.systemPrompt, /Screwllum Chat Operator/);
+    assert.equal(request.tools.length, 13);
+    assert.equal(request.tools.some((tool) => /approvals|bash|read_file/.test(tool.name)), false);
+    const names = new Set(request.tools.map((tool) => tool.name));
+    assert.ok(names.has('engagement_create'));
+    assert.ok(names.has('report_generate'));
+
+    const allTools = harness.chat.toolResults;
+    assert.ok(allTools.every((record) => payload(record.result).ok === true));
+    const taskId = String(payloadFor(allTools, 'task_create').taskId);
+    const engagementId = String(payloadFor(allTools, 'engagement_create').engagementId);
+    assert.equal(lastResult(allTools, 'task_start').arguments.taskId, taskId);
+    assert.equal(lastResult(allTools, 'task_run').arguments.taskId, taskId);
+    assert.equal(payloadFor(allTools, 'task_show').taskId, taskId);
+
+    const bound = ctx.screwOperator.getSession(session.id);
+    assert.equal(bound?.engagementId, engagementId);
+    assert.equal(bound?.taskId, taskId);
+    assert.equal(bound?.title, 'Chat harness application');
+    assert.deepEqual(bound?.budgetState, {
+      allocatedTurns: 16,
+      allocatedToolCalls: 100,
+      topups: 1,
+    });
+    assert.equal(bound?.activeTurnId, null);
+    assert.match(bound?.piSessionFile ?? '', /\.pi\.jsonl$/);
+    const details = ctx.screwEngagement.getTaskDetails(taskId);
+    assert.equal(details?.facts.length, 1);
+    assert.deepEqual(details?.intents.map((intent) => intent.status), ['done']);
+    const runPayloads = harness.chat.toolResults
+      .filter((record) => record.name === 'task_run')
+      .map((record) => payload(record.result));
+    assert.equal(runPayloads[0]?.reason, 'wrapup-complete');
+    assert.equal(runPayloads[1]?.reason, 'planner-no-new-intents');
+    assert.equal(ctx.screwBudget.getBalances({ kind: 'task', id: taskId }).find((b) => b.unit === 'turns')?.limit, 16);
+
+    const reportPath = String(payloadFor(allTools, 'report_generate').path);
+    assert.ok(reportPath.startsWith(join(harness.dir, 'reports', session.id)));
+    assert.ok(existsSync(reportPath));
+    const markdown = readFileSync(reportPath, 'utf8');
+    assert.match(markdown, /Chat harness application/);
+    assert.match(markdown, /- Facts: 1/);
+
+    // Messages and tool audit rows survive in SQLite alongside the Pi session file.
+    const messages = ctx.screwChatSessions.listMessages(session.id);
+    assert.equal(messages[0]?.role, 'user');
+    assert.equal(messages[0]?.content, 'Please test the authorized example.test application.');
+    assert.equal(messages[messages.length - 1]?.role, 'assistant');
+    assert.equal(ctx.screwChatSessions.listToolCalls(session.id).length, toolCalls.length);
+
+    // The operator may verify or reject a candidate, with an explicit agent identity.
+    const evidence = ctx.screwEvidence.store({ taskId, content: 'observed evidence', mediaType: 'text/plain' });
+    const findingOne = ctx.screwFindings.createFinding({
+      taskId,
+      title: 'Candidate finding one',
+      summary: 'Candidate backed by evidence',
+      severity: 'high',
+      evidenceRefs: [evidence.id],
+      createdBy: 'worker',
+    });
+    const findingTwo = ctx.screwFindings.createFinding({
+      taskId,
+      title: 'Duplicate candidate finding',
+      summary: 'A duplicate of finding one',
+      severity: 'low',
+      evidenceRefs: [evidence.id],
+      createdBy: 'worker',
+    });
+    scripts.push({
+      toolCalls: [
+        { name: 'finding_verify', arguments: { findingId: findingOne.id, note: 'Evidence confirms the candidate' } },
+        { name: 'finding_reject', arguments: { findingId: findingTwo.id, note: 'Duplicate candidate' } },
+        { name: 'finding_list', resolveArguments: (previous) => ({
+          taskId: String(payloadFor(previous, 'task_create').taskId),
+        }) },
+      ],
+      assistantText: 'One finding verified and one duplicate rejected.',
+    });
+    const decisionEvents = await send(ctx, session.id, 'Please decide the candidates.');
+    assert.equal(decisionEvents[decisionEvents.length - 1]?.type, 'turn.finished');
+    const firstDetails = ctx.screwFindings.getFindingDetails(findingOne.id);
+    const secondDetails = ctx.screwFindings.getFindingDetails(findingTwo.id);
+    assert.equal(firstDetails?.finding.status, 'verified');
+    assert.equal(firstDetails?.verifications[0]?.verifiedBy, 'operator-agent');
+    assert.equal(secondDetails?.finding.status, 'rejected');
+    assert.equal(secondDetails?.verifications[0]?.verifiedBy, 'operator-agent');
+    assert.equal(payload(lastResult(harness.chat.toolResults, 'finding_list').result).findings instanceof Object, true);
+
+    // A different session cannot read this session's Task or Finding.
+    const other = ctx.screwOperator.createSession();
+    const otherEngagement = ctx.screwEngagement.createEngagement({
+      name: 'Other engagement',
+      authorizationRef: 'AUTH-OTHER',
+      allow: [{ kind: 'domain', value: 'other.test' }],
+      allowedRisks: ['passive'],
+      budget: { turns: 15, toolCalls: 70 },
+    });
+    const otherTask = ctx.screwEngagement.createTask({
+      engagementId: otherEngagement.id,
+      title: 'Other task',
+      goals: [{ text: 'Other goal' }],
+    }).task;
+    ctx.screwChatSessions.bindEngagement(other.id, otherEngagement.id);
+    ctx.screwChatSessions.bindTask(other.id, otherEngagement.id, otherTask.id, 'Other task');
+    scripts.push({
+      toolCalls: [
+        { name: 'task_show', arguments: { taskId } },
+        { name: 'finding_show', arguments: { findingId: findingOne.id } },
+        { name: 'engagement_create', arguments: { name: 'No', authorizationRef: 'x', allow: [{ kind: 'host', value: 'x.test' }], allowedRisks: ['passive'] } },
+      ],
+      assistantText: 'Those references belong to another session.',
+    });
+    await send(ctx, other.id, 'Try to read the other session.');
+    const cross = harness.chat.toolResults.slice(-3);
+    assert.ok(cross.every((record) => record.result.isError === true));
+    assert.equal(payload(cross[0]!.result).errorCode, 'task_not_in_session');
+    assert.equal(payload(cross[1]!.result).errorCode, 'finding_not_in_session');
+    assert.equal(payload(cross[2]!.result).errorCode, 'session_already_has_engagement');
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});
+
+test('operator enforces the session budget envelope and reports unknown or invalid tools as errors', async () => {
+  let scriptContext: Context | undefined;
+  const scripts: FakeChatScript[] = [
+    {
+      toolCalls: [
+        {
+          name: 'engagement_create',
+          arguments: {
+            name: 'Too large',
+            authorizationRef: 'AUTH-BUDGET',
+            allow: [{ kind: 'domain', value: 'example.test' }],
+            allowedRisks: ['passive'],
+            budget: { turns: 50 },
+          },
+        },
+        {
+          name: 'engagement_create',
+          arguments: {
+            name: 'Budgeted engagement',
+            authorizationRef: 'AUTH-BUDGET',
+            allow: [{ kind: 'domain', value: 'example.test' }],
+            allowedRisks: ['passive'],
+          },
+        },
+        {
+          name: 'task_create',
+          resolveArguments: (previous) => ({
+            engagementId: String(payloadFor(previous, 'engagement_create').engagementId),
+            title: 'Budget task',
+            goals: [{ text: 'Stay within the envelope' }],
+          }),
+        },
+        {
+          name: 'task_start',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+          }),
+        },
+        {
+          name: 'budget_top_up',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            turns: 31,
+          }),
+        },
+        {
+          name: 'budget_top_up',
+          resolveArguments: (previous) => {
+            const taskId = String(payloadFor(previous, 'task_create').taskId);
+            if (
+              scriptContext !== undefined &&
+              scriptContext.screwEngagement.getTaskDetails(taskId)?.task.status === 'active'
+            ) {
+              scriptContext.screwEngagement.transitionTask(taskId, 'pause', 'engine');
+            }
+            return { taskId, turns: 12, toolCalls: 80 };
+          },
+        },
+        {
+          name: 'budget_top_up',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            turns: 12,
+            toolCalls: 80,
+          }),
+        },
+        {
+          name: 'budget_top_up',
+          resolveArguments: (previous) => ({
+            taskId: String(payloadFor(previous, 'task_create').taskId),
+            turns: 1,
+          }),
+        },
+        { name: 'approvals_approve', arguments: { approvalId: 'approval_missing' } },
+        { name: 'task_run', arguments: {} },
+        { name: 'task_run', arguments: { taskId: 'task_not_the_bound_one' } },
+        { name: 'engagement_create', arguments: { name: 'Again', authorizationRef: 'x', allow: [{ kind: 'host', value: 'example.test' }], allowedRisks: ['passive'] } },
+      ],
+      assistantText: 'Stopped at the session budget boundary.',
+    },
+  ];
+  const harness = await setupOperator(scripts);
+  const { ctx } = harness;
+  scriptContext = ctx;
+  try {
+    const session = ctx.screwOperator.createSession();
+    const events = await send(ctx, session.id, 'Run within the budget.');
+    assert.equal(finished(events).status, 'completed');
+    const records = harness.chat.toolResults;
+    const byIndex = (index: number) => records[index]!;
+    assert.equal(payload(byIndex(0).result).errorCode, 'budget_envelope_exceeded');
+    assert.equal(payload(byIndex(1).result).ok, true);
+    assert.equal(payload(byIndex(4).result).errorCode, 'budget_envelope_exceeded');
+    assert.equal(payload(byIndex(5).result).ok, true);
+    assert.equal(payload(byIndex(6).result).ok, true);
+    assert.equal(payload(byIndex(7).result).errorCode, 'budget_envelope_exceeded');
+    assert.equal(payload(byIndex(8).result).errorCode, 'unsupported_operator_tool');
+    assert.equal(payload(byIndex(9).result).errorCode, 'invalid_arguments');
+    assert.equal(payload(byIndex(10).result).errorCode, 'task_not_in_session');
+    assert.equal(payload(byIndex(11).result).errorCode, 'session_already_has_engagement');
+    for (const record of [records[0]!, records[4]!, records[7]!, records[8]!, records[9]!, records[10]!, records[11]!]) {
+      assert.equal(record.result.isError, true);
+    }
+    const bound = ctx.screwOperator.getSession(session.id);
+    assert.deepEqual(bound?.budgetState, {
+      allocatedTurns: 39,
+      allocatedToolCalls: 230,
+      topups: 2,
+    });
+    assert.equal(ctx.screwOperator.getSession(session.id)?.taskId !== null, true);
+
+    assert.throws(() => ctx.screwOperator.createSession({ maxTotalTurns: 0 }), /maxTotalTurns/);
+    assert.throws(
+      () => ctx.screwChatSessions.createSession({ budgetEnvelope: { maxTotalTurns: 0, maxTotalToolCalls: 1, maxTopups: 0 } }),
+      /maxTotalTurns/,
+    );
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});
+
+test('operator session lease rejects concurrent turns, releases on abort, and archive blocks sends', async () => {
+  const scripts: FakeChatScript[] = [
+    { delayMs: 80, assistantText: 'first complete' },
+    { delayMs: 80, assistantText: 'second complete' },
+    { delayMs: 500, assistantText: 'should be aborted' },
+    { assistantText: 'never used after archive' },
+  ];
+  const harness = await setupOperator(scripts);
+  const { ctx } = harness;
+  try {
+    const session = ctx.screwOperator.createSession();
+    const first = send(ctx, session.id, 'first');
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.notEqual(ctx.screwOperator.getSession(session.id)?.activeTurnId, null);
+    await assert.rejects(send(ctx, session.id, 'overlapping'), /Another operator turn is active/);
+    const firstEvents = await first;
+    assert.equal(finished(firstEvents).status, 'completed');
+    assert.equal(ctx.screwOperator.getSession(session.id)?.activeTurnId, null);
+
+    const controller = new AbortController();
+    const aborted = send(ctx, session.id, 'cancel me', { signal: controller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    controller.abort();
+    const abortedEvents = await aborted;
+    assert.equal(finished(abortedEvents).status, 'aborted');
+    assert.equal(ctx.screwOperator.getSession(session.id)?.activeTurnId, null);
+    assert.equal(harness.chat.activeTurns, 0);
+
+    const nextEvents = await send(ctx, session.id, 'after abort');
+    assert.equal(finished(nextEvents).status, 'completed');
+    assert.equal(harness.chat.maxConcurrentTurns, 1);
+
+    ctx.screwOperator.archiveSession(session.id);
+    assert.equal(ctx.screwOperator.getSession(session.id)?.status, 'archived');
+    await assert.rejects(
+      async () => {
+        for await (const _event of ctx.screwOperator.send(session.id, 'after archive')) {
+          // no events expected
+        }
+      },
+      /Chat session is archived/,
+    );
+    assert.equal(ctx.screwChatSessions.listMessages(session.id).length, 5);
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});

@@ -201,6 +201,17 @@ export class ChatSessionRepository {
       .run(updatedAt, id, turnId);
   }
 
+  renewTurn(id: string, turnId: string, expiresAt: string, updatedAt: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE chat_sessions
+         SET turn_lease_expires_at = ?, updated_at = ?
+         WHERE id = ? AND active_turn_id = ? AND status = 'open'`,
+      )
+      .run(expiresAt, updatedAt, id, turnId);
+    return result.changes > 0;
+  }
+
   touch(id: string, updatedAt: string): void {
     this.db
       .prepare('UPDATE chat_sessions SET updated_at = ?, last_activity_at = ? WHERE id = ?')

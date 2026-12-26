@@ -1,0 +1,231 @@
+import type { AgentToolSpec } from '@screwllum/core';
+
+const scopeRule = {
+  type: 'object',
+  properties: {
+    kind: { type: 'string', enum: ['domain', 'host', 'ip', 'cidr'] },
+    value: { type: 'string' },
+  },
+  required: ['kind', 'value'],
+  additionalProperties: false,
+};
+
+const budgetSchema = {
+  type: 'object',
+  properties: {
+    turns: { type: 'integer', minimum: 1 },
+    toolCalls: { type: 'integer', minimum: 1 },
+    tokens: { type: 'integer', minimum: 1 },
+    wallClockMs: { type: 'integer', minimum: 1 },
+  },
+  additionalProperties: false,
+};
+
+const taskIdProperty = { type: 'string', description: 'Task id returned by task_create.' };
+const findingIdProperty = { type: 'string', description: 'Finding id returned by finding_list/finding_show.' };
+
+export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
+  {
+    name: 'engagement_create',
+    label: 'Create engagement',
+    description:
+      'Create the authorized Engagement for this chat session from explicit user-provided authorization and scope. Binds the session on success and returns engagementId.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        authorizationRef: { type: 'string' },
+        allow: { type: 'array', items: scopeRule, minItems: 1 },
+        deny: { type: 'array', items: scopeRule },
+        ports: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 65535 } },
+        allowedRisks: { type: 'array', items: { type: 'string', enum: ['passive', 'active', 'intrusive'] } },
+        autoApproveRisks: { type: 'array', items: { type: 'string', enum: ['passive', 'active', 'intrusive'] } },
+        allowedCapabilities: { type: 'array', items: { type: 'string' } },
+        notBefore: { type: 'string' },
+        notAfter: { type: 'string' },
+        budget: budgetSchema,
+      },
+      required: ['name', 'authorizationRef', 'allow', 'allowedRisks'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'engagement_show',
+    label: 'Show bound engagement',
+    description: 'Return the Engagement bound to this chat session.',
+    parameters: {
+      type: 'object',
+      properties: { engagementId: { type: 'string' } },
+      required: ['engagementId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_create',
+    label: 'Create and bind task',
+    description:
+      'Create a Task under the session-bound Engagement and bind it to this chat session. Returns taskId and goalIds used by subsequent tools.',
+    parameters: {
+      type: 'object',
+      properties: {
+        engagementId: { type: 'string' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        goals: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              vulnClass: { type: ['string', 'null'] },
+            },
+            required: ['text'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['engagementId', 'title', 'goals'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_start',
+    label: 'Start task',
+    description: 'Transition the bound Task from draft to active.',
+    parameters: {
+      type: 'object',
+      properties: { taskId: taskIdProperty },
+      required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_show',
+    label: 'Show task',
+    description:
+      'Return authoritative Task state: task, goals, intents, facts, budget balances, wrapup, lastCheckpoint, and finding summaries.',
+    parameters: {
+      type: 'object',
+      properties: { taskId: taskIdProperty },
+      required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_run',
+    label: 'Run task once',
+    description:
+      'Run the existing Screwllum Engine once for the bound Task, with parallel Workers. Returns result status/reason/steps; does not auto top-up.',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskId: taskIdProperty,
+        maxSteps: { type: 'integer', minimum: 1 },
+        maxWorkers: { type: 'integer', minimum: 1, maximum: 8 },
+      },
+      required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'budget_top_up',
+    label: 'Top up task budget',
+    description:
+      'Increase the bound Task budget within the chat session envelope. At least one of turns or toolCalls is required.',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskId: taskIdProperty,
+        turns: { type: 'integer', minimum: 1 },
+        toolCalls: { type: 'integer', minimum: 1 },
+      },
+      required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'task_resume',
+    label: 'Resume task',
+    description: 'Resume the bound Task from paused to active.',
+    parameters: {
+      type: 'object',
+      properties: { taskId: taskIdProperty },
+      required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'finding_list',
+    label: 'List findings',
+    description: 'List evidence-bound finding candidates and their verification status for the bound Task.',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskId: taskIdProperty,
+        status: { type: 'string', enum: ['candidate', 'verified', 'rejected'] },
+      },
+      required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'finding_show',
+    label: 'Show finding',
+    description: 'Show one finding of the bound Task with its verification records and evidence references.',
+    parameters: {
+      type: 'object',
+      properties: { findingId: findingIdProperty },
+      required: ['findingId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'finding_verify',
+    label: 'Verify finding',
+    description:
+      'Explicitly mark a candidate finding verified. Only use when existing Task evidence supports reproducibility. Records verifiedBy as operator-agent.',
+    parameters: {
+      type: 'object',
+      properties: {
+        findingId: findingIdProperty,
+        note: { type: 'string' },
+        evidenceRefs: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['findingId', 'note'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'finding_reject',
+    label: 'Reject finding',
+    description:
+      'Explicitly reject a duplicate, non-reproducible, or unsupported finding candidate. Records verifiedBy as operator-agent.',
+    parameters: {
+      type: 'object',
+      properties: {
+        findingId: findingIdProperty,
+        note: { type: 'string' },
+        evidenceRefs: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['findingId', 'note'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'report_generate',
+    label: 'Generate report',
+    description:
+      'Generate a Markdown or JSON report for the bound Task into the host-owned report directory and return its path.',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskId: taskIdProperty,
+        format: { type: 'string', enum: ['markdown', 'json'] },
+        verifiedOnly: { type: 'boolean' },
+      },
+      required: ['taskId'],
+      additionalProperties: false,
+    },
+  },
+];
