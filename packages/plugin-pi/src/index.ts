@@ -55,6 +55,8 @@ export interface PiPluginConfig {
   workerEntryPath: string;
   /** Pi thinking level passed to createAgentSession. */
   thinkingLevel: PiThinkingLevel;
+  /** Host environment variable names explicitly exposed to Pi worker processes. */
+  workerEnvAllowlist?: string[];
 }
 
 export const PiPluginConfigSchema = Schema.object({
@@ -64,6 +66,7 @@ export const PiPluginConfigSchema = Schema.object({
   cancelGraceMs: Schema.number().default(2_000),
   workerEntryPath: Schema.string().required(),
   thinkingLevel: Schema.string().default('off'),
+  workerEnvAllowlist: Schema.array(Schema.string()).default([]),
 });
 
 export function defaultWorkerEntryPath(): string {
@@ -80,6 +83,7 @@ export function defaultPiPluginConfig(
     cancelGraceMs: 2_000,
     workerEntryPath: defaultWorkerEntryPath(),
     thinkingLevel: 'off',
+    workerEnvAllowlist: [],
   };
 }
 
@@ -92,6 +96,16 @@ function readPiVersion(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function workerInheritedEnv(allowlist: readonly string[] | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const name of allowlist ?? []) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
+    const value = process.env[name];
+    if (value !== undefined) result[name] = value;
+  }
+  return result;
 }
 
 function splitModelSelector(selector: string): { provider: string; model: string } | undefined {
@@ -515,6 +529,7 @@ export class PiRuntimeService extends Service implements AgentRuntime {
       child = spawn(process.execPath, [this.config.workerEntryPath], {
         cwd: scratchDir,
         env: {
+          ...workerInheritedEnv(this.config.workerEnvAllowlist),
           PATH: process.env.PATH ?? '',
           HOME: scratchDir,
           TMPDIR: tmpdir(),

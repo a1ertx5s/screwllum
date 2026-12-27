@@ -29,6 +29,41 @@ import { PiPlugin, defaultPiPluginConfig } from '@screwllum/plugin-pi';
 
 export type ScrewllumRuntimeProfile = 'cli' | 'web';
 
+function positiveIntegerEnv(name: string): number | undefined {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return value;
+}
+
+function stringListEnv(name: string): string[] {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${name} must be a JSON string array`);
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some((item) => typeof item !== 'string' || item.trim() === '')
+  ) {
+    throw new Error(`${name} must be a JSON string array`);
+  }
+  return parsed;
+}
+
+function csvEnv(name: string): string[] {
+  return (process.env[name] ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+}
+
 export interface ScrewllumRuntimeOptions {
   storePath: string;
   profile?: ScrewllumRuntimeProfile;
@@ -61,6 +96,18 @@ export async function createScrewllumRuntime(
       : join(dataDir, 'evidence'));
   const piConfig = defaultPiPluginConfig(options.agentDir);
   if (options.model !== undefined) piConfig.defaultModel = options.model;
+  piConfig.workerEnvAllowlist = csvEnv('SCREWLLUM_WORKER_ENV_ALLOWLIST');
+  const defaultEngagementTurns = positiveIntegerEnv('SCREWLLUM_DEFAULT_ENGAGEMENT_TURNS');
+  const defaultEngagementToolCalls = positiveIntegerEnv(
+    'SCREWLLUM_DEFAULT_ENGAGEMENT_TOOL_CALLS',
+  );
+  const defaultEngagementBudget = {
+    ...(defaultEngagementTurns === undefined ? {} : { turns: defaultEngagementTurns }),
+    ...(defaultEngagementToolCalls === undefined
+      ? {}
+      : { toolCalls: defaultEngagementToolCalls }),
+  };
+  const defaultTaskInputFiles = stringListEnv('SCREWLLUM_DEFAULT_TASK_INPUT_FILES');
   const modelsJsonPath = options.modelsJsonPath ?? join(piConfig.agentDir, 'models.json');
   try {
     await ctx.plugin(StorePlugin, { path: options.storePath });
@@ -84,6 +131,8 @@ export async function createScrewllumRuntime(
     await ctx.plugin(OperatorPlugin, {
       sessionDir: options.chatDir ?? join(dataDir, 'chat'),
       reportDir: options.reportDir ?? join(dataDir, 'reports'),
+      ...(Object.keys(defaultEngagementBudget).length === 0 ? {} : { defaultEngagementBudget }),
+      ...(defaultTaskInputFiles.length === 0 ? {} : { defaultTaskInputFiles }),
       ...(profile === 'web'
         ? { defaultApprovalMode: 'human' as const, defaultLoopMode: 'single' as const, webProfile: true }
         : {}),

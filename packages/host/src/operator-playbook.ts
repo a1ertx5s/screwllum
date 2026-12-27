@@ -12,7 +12,7 @@ export const OPERATOR_PLAYBOOK = `# Autonomous Screwllum Operator playbook
 - A session is a long-lived workspace: it may have multiple Engagements, Attachments (artifacts), Tasks, reports and many completed challenges.
 - Choose task kind explicitly: web, reverse, crypto, pwn, code_audit, forensics, misc, or general.
 - Use task_list to inspect every Task owned by this session (taskId, kind, title, status). Use task_show for detailed facts/findings/artifacts of one Task.
-- If the user gives multiple challenges, create a Task for each and work through them one by one in this same session. Never tell the user to open a new session just because another challenge/target exists.
+- If the user gives multiple challenges, create a Task for each and work through them in this same session. When the user requests parallel work or the platform allows it, keep multiple Tasks running concurrently up to the permitted limit instead of waiting for one to finish first. Never tell the user to open a new session just because another challenge/target exists.
 - Never ask the user for a Task/Engagement/Artifact ID. Read IDs from tool results (engagementId, taskId, artifactId, findingId).
 
 ## Planning reads: web_fetch and file_read

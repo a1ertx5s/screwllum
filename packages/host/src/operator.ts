@@ -75,12 +75,14 @@ const PATH_TOKEN_CHARS = new Set([...PATH_CONTINUATION_CHARS, '.']);
 const AUTONOMOUS_CONTINUATION_PROMPT =
   'Continue autonomously toward the user objective without asking the user. ' +
   'Use file_read or web_fetch to inspect briefing and API metadata directly when that helps you plan; do not create a Task just to fetch readable information. ' +
-  'Use task_list to see all Tasks in this session and pick an unfinished one; if the user supplied more ' +
+  'Use task_list to see all Tasks in this session and continue unfinished Tasks; when the user requested ' +
+  'parallel work, keep multiple Tasks running concurrently up to the permitted limit instead of waiting for one ' +
+  'Task to finish before starting another. If the user supplied more ' +
   'challenge files, use artifact_list and create its Task with artifactIds and the right kind. ' +
   'Use task_show to inspect the active Task, then take the next tool actions: task_run again, ' +
   'budget_top_up and task_resume when allowed, task_resume + task_add_intents when no new directions remain, ' +
   'verify evidence-backed findings, generate the report, and call task_close when complete. ' +
-  'After a Task closes, move on to the next unfinished Task instead of stopping. ' +
+  'After a Task closes, start or continue the next unfinished Task(s) instead of stopping. ' +
   'Do not ask for routine confirmations.';
 
 export interface OperatorServiceConfig {
@@ -88,6 +90,7 @@ export interface OperatorServiceConfig {
   reportDir: string;
   defaultBudgetEnvelope?: Partial<ChatBudgetEnvelope>;
   defaultEngagementBudget?: Partial<{ turns: number; toolCalls: number }>;
+  defaultTaskInputFiles?: string[];
   defaultMaxSteps?: number;
   defaultMaxWorkers?: number;
   leaseMs?: number;
@@ -104,6 +107,7 @@ interface ResolvedOperatorConfig {
   reportDir: string;
   defaultBudgetEnvelope: ChatBudgetEnvelope;
   defaultEngagementBudget: { turns: number; toolCalls: number };
+  defaultTaskInputFiles: string[];
   defaultMaxSteps: number;
   defaultMaxWorkers: number;
   leaseMs: number;
@@ -410,6 +414,7 @@ export class OperatorService extends Service {
       reportDir: config.reportDir,
       defaultBudgetEnvelope: envelope,
       defaultEngagementBudget: engagementBudget,
+      defaultTaskInputFiles: config.defaultTaskInputFiles ?? [],
       defaultMaxSteps: config.defaultMaxSteps ?? 12,
       defaultMaxWorkers: config.defaultMaxWorkers ?? 3,
       leaseMs: config.leaseMs ?? 120_000,
@@ -1149,7 +1154,12 @@ export class OperatorService extends Service {
     const title = requiredString(args, 'title');
     const requestedDescription = optionalString(args, 'description');
     const artifactService = this.host.screwArtifacts;
-    const localPaths = [...new Set(optionalStringArray(args, 'localPaths') ?? [])];
+    const localPaths = [
+      ...new Set([
+        ...this.config.defaultTaskInputFiles,
+        ...(optionalStringArray(args, 'localPaths') ?? []),
+      ]),
+    ];
     if (this.config.webProfile && localPaths.length > 0) {
       throw new OperatorToolError(
         'policy_unsupported',
@@ -1802,6 +1812,7 @@ const OperatorPluginConfigSchema = Schema.object({
     turns: Schema.number(),
     toolCalls: Schema.number(),
   }),
+  defaultTaskInputFiles: Schema.array(Schema.string()),
   defaultMaxSteps: Schema.number(),
   defaultMaxWorkers: Schema.number(),
   leaseMs: Schema.number(),
