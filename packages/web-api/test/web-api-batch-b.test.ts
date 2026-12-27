@@ -150,7 +150,7 @@ test('Batch B creates sessions, engagements, attachments and tasks transactional
     assert.deepEqual(compiled.allow, [{ kind: 'host', value: 'docs.example.test' }]);
     assert.deepEqual(compiled.ports, [8443]);
     assert.deepEqual(compiled.allowedRisks, ['passive', 'active']);
-    assert.deepEqual(compiled.autoApproveRisks, []);
+    assert.deepEqual(compiled.autoApproveRisks, ['passive']);
 
     const form = new FormData();
     form.append('file', new Blob(['# 复核\n归档记录 OK'], { type: 'text/markdown' }), 'review.md');

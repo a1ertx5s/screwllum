@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { evaluatePolicy, normalizeEngagementInput, type EngagementRecord } from '@screwllum/core';
 import {
   calendarDateInShanghai,
   compileBusinessEngagement,
@@ -32,7 +33,7 @@ test('authorization compiler is conservative and does not turn free text into de
     target: 'https://docs.example.test:8443/archive',
   });
   assert.deepEqual(write.allowedRisks, ['passive', 'active']);
-  assert.deepEqual(write.autoApproveRisks, []);
+  assert.deepEqual(write.autoApproveRisks, ['passive']);
   assert.deepEqual(write.allow, [{ kind: 'host', value: 'docs.example.test' }]);
   assert.deepEqual(write.ports, [8443]);
   assert.deepEqual(write.allowedCapabilities, []);
@@ -60,4 +61,29 @@ test('authorization dates use Asia/Shanghai inclusive calendar days', () => {
     () => validateBusinessDates({ ...base, validFrom: '2026-02-30' }),
     /业务授权日期无效/,
   );
+});
+
+test('confirm_write auto-approves passive actions but active still needs approval', () => {
+  const compiled = compileBusinessEngagement({
+    ...base,
+    policy: 'confirm_write',
+    target: 'https://docs.example.test:8443/archive',
+  });
+  const record: EngagementRecord = {
+    id: 'eng_test',
+    status: 'active',
+    scopeVersion: 1,
+    ...normalizeEngagementInput(compiled),
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+  const now = new Date('2026-12-15T00:00:00.000Z');
+  const action = {
+    engagementId: 'eng_test',
+    capability: 'http_probe',
+    risk: 'passive' as const,
+    targets: [{ kind: 'host' as const, value: 'docs.example.test', port: 8443 }],
+  };
+  assert.equal(evaluatePolicy(record, action, now).outcome, 'allow');
+  assert.equal(evaluatePolicy(record, { ...action, risk: 'active' }, now).outcome, 'needs_approval');
 });

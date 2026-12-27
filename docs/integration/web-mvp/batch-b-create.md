@@ -177,7 +177,7 @@ curl -i -X POST http://127.0.0.1:3840/api/engagements \
 - 日期是 `YYYY-MM-DD`，按 `Asia/Shanghai` 自然日含首尾；`validTo < validFrom` → 422 `VALIDATION_FAILED`。
 - `status`：`scheduled` / `active` / `expiring`（剩余 ≤7 日）/ `expired` / `disabled`；只有 `usable=true` 可用于创建任务。
 - `Idempotency-Key` 语义与会话相同。创建成功不会发送 `engagement.updated`（RESERVED，MVP 可例外不发）；重新读 `GET /api/tasks/create-options` 即可看到。
-- 编译器把 `read_only` 映射为 passive、把 `confirm_write` 映射为 passive+active，写入需要人工确认；自由文本 `scope/exclusions` 是业务展示，不会伪造成可执行 deny 规则。可解析的 `target`（URL/host/IP/CIDR）才进入技术 allow；不可解析的目标不会扩大权限（工具 capability 被标记为不可用）。
+- 编译器把 `read_only` 映射为 passive、把 `confirm_write` 映射为 passive+active；两种策略下 passive 动作（如 `http_probe`、只读 builtin）默认自动放行，`confirm_write` 的 active 动作（`bash/write/edit`）仍逐次人工批准；自由文本 `scope/exclusions` 是业务展示，不会伪造成可执行 deny 规则。可解析的 `target`（URL/host/IP/CIDR）才进入技术 allow；不可解析的目标不会扩大权限（工具 capability 被标记为不可用）。
 
 ### 3.3 上传、列出与预览附件
 

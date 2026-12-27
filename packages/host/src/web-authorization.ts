@@ -147,7 +147,10 @@ export function compileBusinessEngagement(input: BusinessEngagementInput): Engag
     deny: [],
     ports: parsed.ports,
     allowedRisks: input.policy === 'read_only' ? ['passive'] : ['passive', 'active'],
-    autoApproveRisks: input.policy === 'read_only' ? ['passive'] : [],
+    // Passive read-only actions (http_probe, read/grep/find/ls) never need a
+    // manual click. confirm_write additionally allows active tools
+    // (bash/write/edit), but those still require an operator approval.
+    autoApproveRisks: ['passive'],
     allowedCapabilities: unresolved ? ['business_scope_unresolved'] : [],
     notBefore: shanghaiStartIso(input.validFrom),
     notAfter: shanghaiEndIso(input.validTo),
