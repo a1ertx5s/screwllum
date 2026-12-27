@@ -15,7 +15,7 @@ import {
 import { refreshTask } from './liveEvents'
 import { refreshExecution, updateTask } from './executionEvents'
 import { useStream } from './events'
-type Action = Live['Task']['actions'][number]
+type Action = Exclude<Live['Task']['actions'][number], 'configure'>
 type Command = { action: Action; header: ReturnType<typeof versionHeaders>; reason?: string }
 
 export function useTaskCommands(task: Task | undefined, done: () => void, failed: () => void) {

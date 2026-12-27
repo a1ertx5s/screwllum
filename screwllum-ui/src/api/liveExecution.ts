@@ -1,3 +1,4 @@
+import type { Query } from '@tanstack/react-query'
 import { cache, type Live } from './client'
 import { patch, pending } from './eventCache'
 
@@ -13,9 +14,15 @@ export const recentLimit = 100
 // frames replayed across multiple turns of the event loop without delaying the cursor.
 const scheduled = new WeakSet<object>()
 function refreshExecution(taskId: string) {
-  const queryKey = ['execution', taskId]
-  const query = cache.getQueryCache().find({ queryKey, exact: true })
-  if (!query) return
+  refreshPages('execution', taskId)
+}
+// Never splice frames into a filtered or paged response. Preserve server sort,
+// totals and cursors by reconciling only observed pages after a burst.
+function refreshPages(...prefix: string[]) {
+  for (const query of cache.getQueryCache().findAll({ queryKey: prefix })) schedule(query)
+}
+function schedule(query: Query) {
+  const { queryKey } = query
   if (!query.isActive()) {
     query.invalidate()
     return
@@ -72,7 +79,24 @@ export function recordChanged(event: RecordEvent) {
     if (event.nodeId !== null || row.eventId !== event.eventId) return
     const key = ['activity', taskId]
     const items = cache.getQueryData<Recent<Live['Activity']>>(key)?.items ?? []
-    if (!items.some((item) => item.eventId === row.eventId)) prepend(key, row, items)
+    if (items.some((item) => item.eventId === row.eventId)) return
+    prepend(key, row, items)
+    refreshPages('taskRecords', taskId, 'activity')
+    if (row.kind === 'evidence' || row.kind === 'finding') {
+      refreshPages('taskRecords', taskId, row.kind === 'evidence' ? 'library' : 'issues')
+      refreshPages(row.kind + '-list')
+      refreshPages('evidence-options', taskId)
+      if (row.kind === 'evidence') {
+        for (const query of cache.getQueryCache().findAll({ queryKey: ['evidence'] })) {
+          if ((query.state.data as Live['Evidence'] | undefined)?.taskId === taskId) schedule(query)
+        }
+      }
+      refreshPages('dashboard')
+      refreshPages('todos')
+      if (row.kind === 'evidence') refreshPages('trend')
+      refreshExecution(taskId)
+    }
+    if (['evidence', 'finding', 'report', 'approval'].includes(row.kind)) refreshPages('reports')
     return
   }
   if (!event.nodeId || event.nodeId !== event.payload.nodeId) return
@@ -82,12 +106,15 @@ export function recordChanged(event: RecordEvent) {
     const items = cache.getQueryData<Recent<Live['Fact']>>(key)?.items ?? []
     if (items.some((item) => item.factId === row.factId)) return
     if (row.version === 1) prepend(key, row, items)
+    refreshPages('taskRecords', taskId, 'facts')
+    refreshPages('trend')
   } else {
     const row = event.payload
     const key = ['intents', taskId]
     const items = cache.getQueryData<Recent<Live['Intent']>>(key)?.items ?? []
     const previous = items.find((item) => item.intentId === row.intentId)
-    if (previous?.version === row.version) return
+    if (previous && previous.version >= row.version) return
+    refreshPages('taskRecords', taskId, 'intents')
     if (row.version === (previous?.version ?? 0) + 1)
       prepend(
         key,
@@ -99,7 +126,7 @@ export function recordChanged(event: RecordEvent) {
   refreshExecution(taskId)
 }
 
-// These three disabled queries have no REST snapshot to repair a reset cursor.
+// Drop the SSE deduplication window. Active result pages reload through normal invalidation.
 export function clearRecentRecords() {
   for (const kind of ['intents', 'facts', 'activity'])
     cache.setQueriesData({ queryKey: [kind] }, { items: [], total: 0, nextCursor: null })

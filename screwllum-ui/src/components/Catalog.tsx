@@ -235,10 +235,12 @@ export function Empty({ model }: { model: Catalog }) {
   )
 }
 export function DownloadButton({
+  disabled = false,
   get,
   name,
   label,
 }: {
+  disabled?: boolean
   get: () => Promise<Blob>
   name: string
   label: string
@@ -248,14 +250,14 @@ export function DownloadButton({
       const blob = await get()
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
-      a.download = name
+      a.download = blob instanceof File ? blob.name : name
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 1500)
     },
   })
   return (
     <div className="download-action">
-      <button className="btn" disabled={save.isPending} onClick={() => save.mutate()}>
+      <button className="btn" disabled={disabled || save.isPending} onClick={() => save.mutate()}>
         <Download />
         {label}
       </button>

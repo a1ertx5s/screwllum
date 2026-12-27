@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { RotateCcw } from 'lucide-react'
-import { api, cache, mockMode, unwrap, versionHeaders, type S } from '../api/client'
+import { ApiError, cache, mockMode, unwrap, web, type Live, type S } from '../api/client'
+import { limitBudget } from '../api/creation'
+import { refreshTask } from '../api/liveEvents'
+import { resultWrite } from '../api/results'
 import { refreshExecution, updateTask } from '../api/executionEvents'
 import { useOptions } from '../api/workspace'
 import { Modal, QueryState } from './ui/common'
@@ -34,12 +37,54 @@ export function ConfigEditor({
   options,
   value,
   change,
+  taskEditor = false,
 }: {
+  taskEditor?: boolean
   options: S['CreateOptions']
   value: S['ConfigOverrides']
   change: (next: S['ConfigOverrides']) => void
 }) {
   const { defaults, bounds } = options
+  const parameters = value.parameters ?? defaults.parameters
+  function parameter(role: keyof typeof roles, key: 'temperature' | 'maxTokens', next: number) {
+    const updated = { ...parameters, [role]: { ...parameters[role], [key]: next } }
+    const custom = keys(roles).some(
+      (k) =>
+        updated[k].temperature !== defaults.parameters[k].temperature ||
+        updated[k].maxTokens !== defaults.parameters[k].maxTokens,
+    )
+    const edited = { ...value }
+    if (custom) edited.parameters = updated
+    else delete edited.parameters
+    change(edited)
+  }
+  function model(k: keyof typeof roles) {
+    const id = value.models?.[k] ?? defaults.models[k]
+    return (
+      <label>
+        <span>
+          {roles[k]} {value.models?.[k] && <em>覆盖</em>}
+        </span>
+        <select
+          aria-label={roles[k] + ' 模型'}
+          value={id}
+          onChange={(e) => update('models', k, e.target.value, e.target.value === defaults.models[k])}
+        >
+          {!options.models.some((m) => m.modelId === id) && (
+            <option disabled value={id}>
+              {id === 'unconfigured' ? '尚未配置模型' : '原模型已移除'}
+            </option>
+          )}
+          {options.models.map((m) => (
+            <option key={m.modelId} value={m.modelId} disabled={!m.available}>
+              {m.label}
+              {!m.available ? ' · ' + (m.reason ?? '不可用') : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+    )
+  }
   function update(group: 'models' | 'budget', key: string, next: string | number, inherit: boolean) {
     const part: Record<string, string | number> = { ...value[group] }
     if (inherit) delete part[key]
@@ -61,39 +106,51 @@ export function ConfigEditor({
           恢复继承
         </button>
       </div>
-      {!mockMode ? (
+      {taskEditor ? (
+        <div className="task-models">
+          {keys(roles).map((k) => (
+            <div key={k} className="task-role">
+              {model(k)}
+              <label>
+                温度
+                <input
+                  className="field"
+                  aria-label={roles[k] + ' 温度'}
+                  type="number"
+                  required
+                  min={0}
+                  max={1}
+                  step="any"
+                  value={Number.isFinite(parameters[k].temperature) ? parameters[k].temperature : ''}
+                  onChange={(e) => parameter(k, 'temperature', e.target.valueAsNumber)}
+                />
+              </label>
+              <label>
+                最大 Tokens
+                <input
+                  className="field"
+                  aria-label={roles[k] + ' 最大 Tokens'}
+                  type="number"
+                  required
+                  min={128}
+                  max={131072}
+                  step={1}
+                  value={Number.isFinite(parameters[k].maxTokens) ? parameters[k].maxTokens : ''}
+                  onChange={(e) => parameter(k, 'maxTokens', e.target.valueAsNumber)}
+                />
+              </label>
+            </div>
+          ))}
+        </div>
+      ) : !mockMode ? (
         <>
-          <small>模型和参数由工作空间提供，创建时保存快照。</small>
+          <small>创建时使用工作空间的模型和参数，保存草稿后可在任务配置中调整。</small>
           <RoleDefaults config={defaults} />
         </>
       ) : (
         <div className="fields-three">
           {keys(roles).map((k) => (
-            <label key={k}>
-              <span>
-                {roles[k]}
-                {value.models?.[k] && <em>覆盖</em>}
-              </span>
-              <select
-                aria-label={roles[k] + ' 模型'}
-                value={value.models?.[k] ?? defaults.models[k]}
-                onChange={(e) =>
-                  update('models', k, e.target.value, e.target.value === defaults.models[k])
-                }
-              >
-                {value.models?.[k] && !options.models.some((m) => m.modelId === value.models?.[k]) && (
-                  <option disabled value={value.models[k]}>
-                    原模型已移除
-                  </option>
-                )}
-                {options.models.map((m) => (
-                  <option key={m.modelId} value={m.modelId} disabled={!m.available}>
-                    {m.label}
-                    {!m.available ? ' · ' + m.reason : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div key={k}>{model(k)}</div>
           ))}
         </div>
       )}
@@ -178,41 +235,121 @@ function differences(config: S['ResolvedConfig'], defaults: S['ResolvedConfig'])
     diff.parameters = config.parameters
   return diff
 }
-export function TaskConfig({ detail, close }: { detail: S['TaskDetail']; close: () => void }) {
+export function TaskConfig({
+  detail,
+  usage,
+  envelope,
+  close,
+}: {
+  detail: S['TaskDetail']
+  usage: S['BudgetUsage']
+  envelope: Live['BudgetEnvelope']
+  close: () => void
+}) {
   const options = useOptions()
   const task = detail.task
-  const [edited, set] = useState<S['ConfigOverrides']>()
-  const value = edited ?? (options.data ? differences(detail.config, options.data.defaults) : {})
+  const defaults = options.data?.defaults
+  const [edit, setEdit] = useState<{
+    version: number
+    defaultsVersion: number
+    value: S['ConfigOverrides']
+  }>()
+  const value = edit?.value ?? (defaults ? differences(detail.config, defaults) : {})
+  const changed =
+    !!edit && (edit.version !== task.version || edit.defaultsVersion !== defaults?.defaultsVersion)
+  const constraints =
+    options.data && (mockMode ? options.data.bounds : limitBudget(options.data.bounds, envelope))
+  const bounds = constraints && {
+    ...constraints,
+    min: {
+      ...constraints.min,
+      turns: Math.max(constraints.min.turns, usage.usedTurns),
+      calls: Math.max(constraints.min.calls, usage.usedCalls),
+    },
+  }
+  const invalidBudget =
+    !!bounds &&
+    !!defaults &&
+    keys(budgets).some((k) => {
+      const n = value.budget?.[k] ?? defaults.budget[k]
+      return !Number.isInteger(n) || n < bounds.min[k] || n > bounds.max[k]
+    })
+  const invalidParams = keys(roles).some((k) => {
+    const p = value.parameters?.[k]
+    return (
+      p &&
+      (!Number.isFinite(p.temperature) ||
+        p.temperature < 0 ||
+        p.temperature > 1 ||
+        !Number.isInteger(p.maxTokens) ||
+        p.maxTokens < 128 ||
+        p.maxTokens > 131072)
+    )
+  })
   const save = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.PUT('/tasks/{taskId}/config', {
-          params: { path: { taskId: task.taskId }, header: versionHeaders(task.version) },
-          body: {
-            mode: overrides(value) ? 'custom' : 'inherit',
-            overrides: overrides(value),
-            defaultsVersion: options.data!.defaults.defaultsVersion,
-          },
-        }),
-      ),
+    mutationFn: () => {
+      if (!defaults || !task.actions.includes('configure') || changed)
+        throw new Error('任务或默认配置已改变，请重新核对。')
+      const custom = overrides(value)
+      const body: Live['TaskConfigChange'] = custom
+        ? { mode: 'custom', defaultsVersion: defaults.defaultsVersion, overrides: custom }
+        : { mode: 'inherit', defaultsVersion: defaults.defaultsVersion }
+      const version = edit?.version ?? task.version
+      return resultWrite('config.' + task.taskId, [version, body], (header) =>
+        unwrap(
+          web.PUT('/tasks/{taskId}/config', {
+            params: {
+              path: { taskId: task.taskId },
+              header: { ...header, 'If-Match': '"' + version + '"' },
+            },
+            body,
+            signal: mockMode ? undefined : AbortSignal.timeout(30000),
+          }),
+        ),
+      )
+    },
     onSuccess: async (next) => {
-      await updateTask(next.task)
+      if (mockMode) await updateTask(next.task)
       cache.setQueryData<S['TaskDetail']>(['task', task.taskId], (current) =>
         current && current.task.version > next.task.version ? current : next,
       )
-      await refreshExecution(task.taskId)
+      if (mockMode) await refreshExecution(task.taskId)
+      else await refreshTask(task.taskId, task.sessionId)
       close()
     },
-    onError: () => refreshExecution(task.taskId),
+    onError: async (error) => {
+      if (mockMode) {
+        await refreshExecution(task.taskId)
+        return
+      }
+      await Promise.all([
+        refreshTask(task.taskId, task.sessionId),
+        error instanceof ApiError &&
+          error.problem.code === 'STALE_OPTIONS' &&
+          cache.invalidateQueries({ queryKey: ['create-options'] }),
+      ])
+    },
   })
+  const conflict =
+    !mockMode &&
+    !save.isPending &&
+    (changed ||
+      (save.error instanceof ApiError &&
+        ['VERSION_CONFLICT', 'STATE_CHANGED', 'STALE_OPTIONS'].includes(save.error.problem.code)))
+  const disabled = !!conflict || save.isPending || invalidBudget || invalidParams || !!options.error
   return (
-    <Modal title="任务模型与预算" close={close}>
-      {options.data ? (
+    <Modal
+      title="任务模型与预算"
+      close={() => {
+        if (!save.isPending) close()
+      }}
+    >
+      {options.data && bounds && defaults ? (
         <form
           className="stack"
           onSubmit={(e) => {
             e.preventDefault()
-            save.mutate()
+            if (!disabled) save.mutate()
           }}
         >
           <strong>{task.name}</strong>
@@ -223,10 +360,50 @@ export function TaskConfig({ detail, close }: { detail: S['TaskDetail']; close: 
               <small>下方为待保存配置。恢复继承后保存，才会应用最新默认值。</small>
             </div>
           )}
-          <ConfigEditor options={options.data} value={value} change={set} />
-          <small>修改仅在本任务后续轮次生效，保留已用预算。</small>
-          {save.error && <p role="alert">{save.error.message}</p>}
-          <button className="btn primary" disabled={save.isPending}>
+          {conflict && (
+            <div className="notice stack" role="alert">
+              <span>任务或默认配置已变化，本次修改未覆盖新版本。请载入最新配置后重新核对。</span>
+              <button
+                className="btn"
+                type="button"
+                disabled={save.isPending}
+                onClick={() => {
+                  setEdit(undefined)
+                  save.reset()
+                }}
+              >
+                放弃修改并重新载入
+              </button>
+            </div>
+          )}
+          <fieldset className="task-config-fields" disabled={save.isPending || conflict}>
+            <ConfigEditor
+              taskEditor
+              options={{ ...options.data, bounds }}
+              value={value}
+              change={(next) => {
+                if (save.error) save.reset()
+                setEdit({
+                  value: next,
+                  version: task.version,
+                  defaultsVersion: defaults.defaultsVersion,
+                })
+              }}
+            />
+          </fieldset>
+          <small>
+            已用 {usage.usedTurns} 轮 · {usage.usedCalls} 次调用。修改仅对后续轮次生效，保留已用预算。
+          </small>
+          {invalidBudget && (
+            <p role="alert">
+              预算须为整数，执行轮次 {bounds.min.turns}–{bounds.max.turns}，工具调用 {bounds.min.calls}–
+              {bounds.max.calls}，并行上限 {bounds.min.workers}–{bounds.max.workers}。
+            </p>
+          )}
+          {invalidParams && <p role="alert">温度范围为 0–1，最大 Tokens 为 128–131072 的整数。</p>}
+          {options.error && <QueryState query={options} />}
+          {save.error && !conflict && <p role="alert">{save.error.message}</p>}
+          <button className="btn primary" disabled={disabled}>
             保存任务配置
           </button>
         </form>

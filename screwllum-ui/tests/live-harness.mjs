@@ -1,7 +1,24 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 import { createHarness } from '../../packages/web-api/dist/test/scripted-harness.js'
+
+export function seedLegacyModels(home) {
+  mkdirSync(join(home, 'pi'), { recursive: true })
+  writeFileSync(
+    join(home, 'pi', 'models.json'),
+    JSON.stringify({
+      providers: {
+        'local-test': {
+          baseUrl: 'http://127.0.0.1:3425/v1',
+          api: 'openai-completions',
+          models: [{ id: 'local/v1', name: '本地示例模型' }],
+        },
+      },
+    }),
+  )
+}
 
 export async function openLive(t, options) {
   const h = await createHarness(options)

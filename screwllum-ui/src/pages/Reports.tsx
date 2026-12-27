@@ -1,6 +1,8 @@
 import { syncJob } from '../api/businessEvents'
 import { SwitchGroup } from '../components/ui/SwitchGroup'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { downloadFile, resultWrite } from '../api/results'
+import { useCursor } from '../components/ui/Pager'
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
@@ -14,7 +16,7 @@ import {
   CheckCircle2,
   Database,
 } from 'lucide-react'
-import { api, cache, unwrap, mutationHeaders, mockMode, type S } from '../api/client'
+import { web, cache, unwrap, mockMode, type S } from '../api/client'
 import { simulation } from '../api/workspace'
 import { QueryState } from '../components/ui/common'
 import { DownloadButton, Timestamp, Header } from '../components/Catalog'
@@ -36,25 +38,54 @@ export function Reports() {
   const [params] = useSearchParams()
   const [query, search] = useState('')
   const [only, filter] = useState(false)
+  const filters = mockMode ? {} : { query: query.trim() || undefined, stale: only || undefined }
+  const pager = useCursor(JSON.stringify(filters))
+  const searchParams = { ...filters, limit: mockMode ? 100 : 20, cursor: pager.cursor }
   const reports = useQuery({
-    queryKey: ['reports'],
-    queryFn: () => unwrap(api.GET('/reports', { params: { query: { limit: 100 } } })),
+    queryKey: mockMode ? ['reports'] : ['reports', searchParams],
+    ...(!mockMode && { staleTime: 0 }),
+    queryFn: ({ signal }) => unwrap(web.GET('/reports', { params: { query: searchParams }, signal })),
   })
-  if (!reports.data) return <QueryState query={reports} />
-  const { items } = reports.data
-  const shown = items.filter(
-    (h) =>
-      (!only || h.stale) &&
-      [h.taskName, h.taskId, h.reportId].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
-  )
-  const selected = recordId ? items.find((h) => h.taskId === recordId) : shown[0]
+  const items = reports.data?.items ?? []
+  const shown = !mockMode
+    ? items
+    : items.filter(
+        (h) =>
+          (!only || h.stale) &&
+          [h.taskName, h.taskId, h.reportId]
+            .join(' ')
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+      )
+  const current = recordId ? items.find((h) => h.taskId === recordId) : shown[0]
+  // Deep links must work even if the task is outside this page or filter.
+  const direct = useQuery({
+    queryKey: ['reports', { taskId: recordId }],
+    enabled: !mockMode && !!recordId && !current && !!reports.data,
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      unwrap(web.GET('/reports', { params: { query: { taskId: recordId, limit: 1 } }, signal })),
+  })
+  const selected =
+    current ?? (recordId ? direct.data?.items.find((h) => h.taskId === recordId) : undefined)
   return (
     <div className="stack phase-final">
       <Header title="报告中心" subtitle="按任务回看报告快照，核对结论与归档证据。">
         <span className="row muted">
           <Files />
-          {items.filter((h) => h.latestVersion).length} 份报告 · {items.filter((h) => h.stale).length}{' '}
-          份待更新
+          {mockMode ? (
+            <>
+              {items.filter((h) => h.latestVersion).length} 份报告 ·{' '}
+              {items.filter((h) => h.stale).length} 份待更新
+            </>
+          ) : (
+            <>
+              共 {reports.data?.total ?? '—'} 个任务
+              <button className="btn" onClick={() => cache.invalidateQueries({ queryKey: ['reports'] })}>
+                刷新
+              </button>
+            </>
+          )}
         </span>
       </Header>
       <div className="report-layout">
@@ -91,11 +122,18 @@ export function Reports() {
                 </div>
               </Link>
             ))}
-            {!shown.length && <p className="state">暂无匹配任务</p>}
+            {!reports.data ? (
+              <QueryState query={reports} />
+            ) : (
+              !shown.length && <p className="state">暂无匹配任务</p>
+            )}
           </SwitchGroup>
+          {!mockMode && reports.data && pager.controls(reports.data.nextCursor)}
         </aside>
         {selected ? (
           <Report key={selected.taskId} head={selected} initial={Number(params.get('version'))} />
+        ) : !reports.data ? null : !mockMode && recordId && !direct.data ? (
+          <QueryState query={direct} />
         ) : (
           <div className="card state">
             {recordId ? '任务不存在' : '请选择任务'}
@@ -121,18 +159,31 @@ function Report({ head: h, initial }: { head: Head; initial: number }) {
   const [mode, setMode] = useState('')
   const taskId = h.taskId
   const jobId = h.jobId
-  const job = useQuery({
+  const job = useQuery<S['ReportJob']>({
     queryKey: ['report-job', jobId],
     enabled: !!jobId,
-    queryFn: () => unwrap(api.GET('/report-jobs/{jobId}', { params: { path: { jobId: jobId! } } })),
+    refetchInterval: (q) =>
+      !mockMode && !q.state.error && ['queued', 'running'].includes(q.state.data?.status ?? '')
+        ? 800
+        : false,
+    ...(!mockMode && { staleTime: 0 }),
+    queryFn: ({ signal }) =>
+      unwrap(web.GET('/report-jobs/{jobId}', { params: { path: { jobId: jobId! } }, signal })),
   })
+  useEffect(() => {
+    if (mockMode || !job.data || job.data.taskId !== taskId) return
+    if (job.data.status === 'succeeded' && job.data.version !== h.latestVersion) void syncJob(job.data)
+  }, [job.data, taskId, h.latestVersion])
   const submit = useMutation({
     mutationFn: () =>
-      unwrap(
-        api.POST('/tasks/{taskId}/reports', {
-          params: { path: { taskId }, header: mutationHeaders() },
-          headers: simulation(mode),
-        }),
+      resultWrite('report.' + taskId, jobId, (header) =>
+        unwrap(
+          web.POST('/tasks/{taskId}/reports', {
+            params: { path: { taskId }, header },
+            headers: simulation(mode),
+            signal: mockMode ? undefined : AbortSignal.timeout(30000),
+          }),
+        ),
       ),
     onSuccess: (data) => {
       setMode('')
@@ -150,7 +201,7 @@ function Report({ head: h, initial }: { head: Head; initial: number }) {
     enabled: !!version && !!reportId,
     queryFn: () =>
       unwrap(
-        api.GET('/reports/{reportId}/versions/{version}', {
+        web.GET('/reports/{reportId}/versions/{version}', {
           params: { path: { reportId: reportId!, version: version! } },
         }),
       ),
@@ -186,9 +237,12 @@ function Report({ head: h, initial }: { head: Head; initial: number }) {
             )}
             <button
               className="btn primary"
-              disabled={!h.canGenerate || waiting}
+              disabled={
+                !h.canGenerate || waiting || !!job.error || (status === 'failed' && !job.data?.retryable)
+              }
               onClick={() => {
-                if (!initial && h.latestVersion) selectVersion(h.latestVersion)
+                if (!initial && (h.latestVersion || !mockMode))
+                  selectVersion(h.latestVersion ?? undefined)
                 submit.mutate()
               }}
             >
@@ -203,6 +257,7 @@ function Report({ head: h, initial }: { head: Head; initial: number }) {
             </button>
           </div>
         </div>
+        {!h.canGenerate && h.reason && h.latestVersion && <p className="notice">{h.reason}</p>}
         {h.stale && (
           <p className="record-info notice">
             报告待更新。任务或复核记录已变化，旧版报告保留原结论。请更新后再核对。
@@ -253,8 +308,8 @@ function Report({ head: h, initial }: { head: Head; initial: number }) {
                     label={format === 'md' ? '导出 Markdown' : '导出 JSON'}
                     name={data.reportId + '-v' + data.version + '.' + format}
                     get={() =>
-                      unwrap(
-                        api.GET('/reports/{reportId}/versions/{version}/file', {
+                      downloadFile(
+                        web.GET('/reports/{reportId}/versions/{version}/file', {
                           params: {
                             path: { reportId: data.reportId, version: data.version },
                             query: { format },

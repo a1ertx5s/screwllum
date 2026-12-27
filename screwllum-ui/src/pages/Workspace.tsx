@@ -154,7 +154,7 @@ export function TaskRow({ task: t, room, back }: { task: Task; room?: S['Session
       </Link>
       <Link
         className="task-grant"
-        to={mockMode ? '/access/' + t.engagementId : path + '#grant'}
+        to={'/access/' + t.engagementId}
         state={state}
         title={t.engagementName}
       >

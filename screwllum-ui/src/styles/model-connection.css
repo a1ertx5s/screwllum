@@ -1,0 +1,119 @@
+.model-connection {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.connection-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.connection-entry > .btn {
+  height: 40px;
+  min-width: 138px;
+}
+.secret-input,
+.picker-search {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.model-connection .secret-input input.field {
+  padding-right: 42px;
+  height: 40px;
+  font-weight: 400;
+}
+.secret-input .icon,
+.picker-search svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.secret-input .icon {
+  right: 4px;
+}
+.secret-input .icon svg {
+  width: 16px;
+  height: 16px;
+}
+/* Layer the picker above the provider editor when both use the shared modal portal. */
+.overlay:has(+ .modal .model-picker) {
+  z-index: 52;
+}
+.modal:has(.model-picker) {
+  z-index: 53;
+}
+.model-picker {
+  --gap: 14px;
+}
+.picker-search svg {
+  left: 12px;
+  color: var(--muted);
+}
+.picker-search input {
+  padding-left: 38px;
+}
+.picker-list {
+  min-height: 64px;
+  max-height: min(48dvh, 440px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.picker-list label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.picker-list label + label {
+  border-top: 1px solid var(--line);
+}
+.picker-list label > span {
+  flex: 1;
+  min-width: 0;
+}
+.picker-list label small {
+  font-weight: 400;
+}
+.picker-list label:hover,
+.picker-list label:has(:checked) {
+  background: var(--blue-bg);
+}
+.picker-list label:has(:disabled) {
+  background: var(--bg);
+  color: var(--muted);
+  cursor: default;
+}
+.picker-list input {
+  accent-color: var(--blue);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+}
+.discovery-spinner {
+  animation: discover-spin 1s linear infinite;
+}
+@keyframes discover-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 600px) {
+  .connection-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  .picker-list label {
+    padding: 10px;
+  }
+  .model-picker .apart .row {
+    margin-left: auto;
+  }
+}

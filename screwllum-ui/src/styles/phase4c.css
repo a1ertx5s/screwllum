@@ -386,6 +386,39 @@
 }
 
 /* Settings */
+.approval-mode {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  max-width: 1230px;
+  padding: 16px 22px;
+}
+.approval-mode h2 {
+  font-size: 16px;
+}
+.approval-mode small {
+  margin-top: 5px;
+  display: block;
+}
+.approval-mode .switch-line {
+  justify-content: center;
+  min-width: 44px;
+}
+.approval-mode input:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+@container (max-width:580px) {
+  .approval-mode {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .approval-mode .tile {
+    display: none;
+  }
+}
 .settings-layout {
   max-width: 1230px;
 }

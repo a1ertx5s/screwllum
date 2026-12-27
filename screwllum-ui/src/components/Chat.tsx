@@ -631,7 +631,7 @@ export function Chat({
                   className="icon"
                   disabled={!mockMode}
                   aria-label="引用知识"
-                  title="引用知识"
+                  title={mockMode ? '引用知识' : '当前消息接口暂不支持知识引用'}
                   onClick={() => choose(true)}
                 >
                   <BookOpen />

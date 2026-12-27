@@ -4,7 +4,9 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, Check, ChevronRight, FileText, History, Star, X } from 'lucide-react'
-import { api, cache, unwrap, versionHeaders, mockMode, type S } from '../api/client'
+import { downloadFile, resultWrite } from '../api/results'
+import { choices } from '../api/paging'
+import { web, cache, unwrap, mockMode, ApiError, type S } from '../api/client'
 import { simulation, readLocal, writeLocal, toggleId } from '../api/workspace'
 import { TaskLink, Timestamp, DownloadButton } from './Catalog'
 import { QueryState, Modal } from './ui/common'
@@ -39,15 +41,27 @@ export function VerdictTag({ status }: { status: Finding['status'] }) {
   )
 }
 export function Bookmark({ entry: e }: { entry: Evidence }) {
+  const { evidenceId, taskId, version } = e
   const mark = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.PUT('/evidence/{evidenceId}/bookmark', {
-          params: { path: { evidenceId: e.evidenceId }, header: versionHeaders(e.version) },
-          body: { starred: !e.starred },
-        }),
-      ),
-    onSettled: () => refreshEvidence(e.taskId, [e.evidenceId]),
+    mutationFn: () => {
+      const body = { starred: !e.starred }
+      return resultWrite('bookmark.' + evidenceId, [version, body], (header) =>
+        unwrap(
+          web.PUT('/evidence/{evidenceId}/bookmark', {
+            params: { path: { evidenceId }, header: { ...header, 'If-Match': '"' + version + '"' } },
+            body,
+            signal: mockMode ? undefined : AbortSignal.timeout(30000),
+          }),
+        ),
+      )
+    },
+    onSuccess: (next) => {
+      if (!mockMode)
+        cache.setQueryData<Evidence>(['evidence', evidenceId], (current) =>
+          current && current.version > next.version ? current : next,
+        )
+    },
+    onSettled: () => refreshEvidence(taskId, [evidenceId]),
   })
   const label = e.starred ? '取消收藏' : '收藏证据'
   return (
@@ -62,7 +76,13 @@ export function Bookmark({ entry: e }: { entry: Evidence }) {
       >
         <Star fill={e.starred ? 'currentColor' : 'none'} />
       </button>
-      {mark.error && <small role="alert">{mark.error.message}</small>}
+      {mark.error && (
+        <small role="alert">
+          {mark.error instanceof ApiError && mark.error.status === 412
+            ? '收藏状态已变化，已请求最新记录。'
+            : mark.error.message}
+        </small>
+      )}
     </div>
   )
 }
@@ -80,9 +100,10 @@ export function EvidenceBody({
   const id = e.evidenceId
   const params = { path: { evidenceId: id } }
   const preview = useQuery({
+    ...(!mockMode && { staleTime: 0 }),
     queryKey: ['evidence-preview', id, mode],
     queryFn: ({ signal }) =>
-      unwrap(api.GET('/evidence/{evidenceId}/preview', { params, headers: simulation(mode), signal })),
+      unwrap(web.GET('/evidence/{evidenceId}/preview', { params, headers: simulation(mode), signal })),
   })
   const data = preview.data
   const ready = data?.state === 'ready' && !preview.error
@@ -102,18 +123,21 @@ export function EvidenceBody({
         </div>
         <div className="row">
           {!embedded && <Bookmark entry={e} />}
-          {ready && (
+          {(ready || !mockMode) && (
             <Link className="btn" to={'/wiki/new?evidenceId=' + e.evidenceId}>
               整理为知识
             </Link>
           )}
-          {ready && e.downloadable && (
-            <DownloadButton
-              label="下载归档副本"
-              name={e.file.name}
-              get={() => unwrap(api.GET('/evidence/{evidenceId}/file', { params, parseAs: 'blob' }))}
-            />
-          )}
+          {e.downloadable &&
+            (mockMode ? ready : data?.state !== 'missing' && data?.state !== 'expired') && (
+              <DownloadButton
+                label="下载归档副本"
+                name={e.file.name}
+                get={() =>
+                  downloadFile(web.GET('/evidence/{evidenceId}/file', { params, parseAs: 'blob' }))
+                }
+              />
+            )}
         </div>
       </div>
       <div className="catalog-meta">
@@ -131,7 +155,7 @@ export function EvidenceBody({
         </div>
       </div>
       <div className="apart wrap">
-        <h3>脱敏预览</h3>
+        <h3>{mockMode ? '脱敏预览' : '文件预览'}</h3>
         {mockMode && e.state === 'ready' && (
           <label className="row preview-mode">
             本地预览情景
@@ -186,8 +210,9 @@ export function EvidenceBody({
 }
 export function EvidenceDialog({ id, close, fromFinding }: { fromFinding?: boolean } & Props) {
   const info = useQuery({
+    ...(!mockMode && { staleTime: 0 }),
     queryKey: ['evidence', id],
-    queryFn: () => unwrap(api.GET('/evidence/{evidenceId}', { params: { path: { evidenceId: id } } })),
+    queryFn: () => unwrap(web.GET('/evidence/{evidenceId}', { params: { path: { evidenceId: id } } })),
   })
   return (
     <Modal wide title={'证据详情 · ' + id} close={close}>
@@ -211,44 +236,77 @@ function ReviewEditor({
   inspect: (id: string) => void
   notice: (message: string) => void
 }) {
-  const key = 'finding.' + f.findingId
+  const key = (mockMode ? 'finding.' : 'live-finding.') + f.findingId
   const [draft, set] = useState(() => readLocal(key, { note: '', evidenceIds: f.evidenceIds }))
-  const [decision, confirm] = useState<S['Verdict']['status']>()
+  const [confirmation, confirm] = useState<{ status: S['Verdict']['status']; version: number }>()
+  const decision = confirmation?.status
   const [scenario, simulate] = useState('')
-  const usable = files.filter((e) => e.state === 'ready')
+  const usable = files.filter((e) => !mockMode || e.state === 'ready')
   const chosen = draft.evidenceIds
   function update(next: typeof draft) {
     set(next)
     writeLocal(key, next)
   }
   const valid =
-    draft.note.trim() && chosen.length && chosen.every((id) => usable.some((e) => e.evidenceId === id))
+    draft.note.trim() &&
+    draft.note.trim().length <= 500 &&
+    chosen.length &&
+    new Set(chosen).size === chosen.length &&
+    chosen.every((id) => usable.some((e) => e.evidenceId === id))
   const save = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.POST('/findings/{findingId}/reviews', {
-          params: { path: { findingId: f.findingId }, header: versionHeaders(f.version) },
-          headers: simulation(scenario),
-          body: { status: decision!, note: draft.note.trim(), evidenceIds: chosen },
-        }),
-      ),
+    mutationFn: () => {
+      const body = { status: decision!, note: draft.note.trim(), evidenceIds: chosen }
+      const version = confirmation!.version
+      return resultWrite('review.' + f.findingId, [version, body], (header) =>
+        unwrap(
+          web.POST('/findings/{findingId}/reviews', {
+            params: {
+              path: { findingId: f.findingId },
+              header: { ...header, 'If-Match': '"' + version + '"' },
+            },
+            headers: simulation(scenario),
+            signal: mockMode ? undefined : AbortSignal.timeout(30000),
+            body,
+          }),
+        ),
+      )
+    },
     onSuccess: (result) => {
       writeLocal(key, null)
+      if (!mockMode) {
+        confirm(undefined)
+        notice('复核已提交，已更新发现与报告状态。')
+        return syncFinding(result)
+      }
       notice('复核已提交，待办和报告状态已同步。')
       if (useStream.getState().status !== 'online') void syncFinding(result)
       else cache.setQueryData(['finding', f.findingId], result)
     },
     onError: (error) => {
       confirm(undefined)
-      notice(error.message)
+      if (
+        !mockMode &&
+        error instanceof ApiError &&
+        ['STATE_CHANGED', 'VERSION_CONFLICT'].includes(error.problem.code)
+      ) {
+        notice('复核状态或版本已变化，已重新请求最新记录。请核对结论。')
+      } else notice(error.message)
     },
     onSettled: (_, error) => {
-      if (error) return cache.invalidateQueries({ queryKey: ['finding', f.findingId] })
+      if (error) {
+        if (!mockMode) {
+          void cache.invalidateQueries({ queryKey: ['taskRecords', f.taskId, 'issues'] })
+          void cache.invalidateQueries({ queryKey: ['finding-list'] })
+          void cache.invalidateQueries({ queryKey: ['reports'] })
+          void cache.invalidateQueries({ queryKey: ['evidence-options', f.taskId] })
+        }
+        return cache.invalidateQueries({ queryKey: ['finding', f.findingId] })
+      }
     },
   })
   function open(d: S['Verdict']['status']) {
     simulate('')
-    confirm(d)
+    confirm({ status: d, version: f.version })
   }
   return (
     <section className="stack review-editor">
@@ -368,7 +426,13 @@ export function FindingBody({ entry: f }: { entry: Finding }) {
   const [message, notice] = useState('')
   const evidence = useQuery({
     queryKey: ['evidence-options', f.taskId],
-    queryFn: () => unwrap(api.GET('/evidence', { params: { query: { taskId: f.taskId, limit: 100 } } })),
+    ...(!mockMode && { staleTime: 0 }),
+    queryFn: ({ signal }) =>
+      choices((cursor) =>
+        unwrap(
+          web.GET('/evidence', { params: { query: { taskId: f.taskId, limit: 100, cursor } }, signal }),
+        ),
+      ),
   })
   const candidates = evidence.data?.items
   return (
@@ -470,14 +534,18 @@ export function FindingBody({ entry: f }: { entry: Finding }) {
     </div>
   )
 }
-export function FindingDialog({ id, close }: Props) {
+export function FindingRecord({ id }: { id: string }) {
   const info = useQuery({
+    ...(!mockMode && { staleTime: 0 }),
     queryKey: ['finding', id],
-    queryFn: () => unwrap(api.GET('/findings/{findingId}', { params: { path: { findingId: id } } })),
+    queryFn: () => unwrap(web.GET('/findings/{findingId}', { params: { path: { findingId: id } } })),
   })
+  return info.data ? <FindingBody entry={info.data} /> : <QueryState query={info} />
+}
+export function FindingDialog({ id, close }: Props) {
   return (
     <Modal wide title={'安全发现 · ' + id} close={close}>
-      {info.data ? <FindingBody entry={info.data} /> : <QueryState query={info} />}
+      <FindingRecord id={id} />
     </Modal>
   )
 }

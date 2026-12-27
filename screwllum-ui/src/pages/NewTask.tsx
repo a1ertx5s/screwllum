@@ -473,11 +473,9 @@ function Editor({
             <button type="button" className="link accent" onClick={() => createGrant(true)}>
               登记新授权
             </button>
-            {mockMode && (
-              <Link to="/access" className="link">
-                查看授权管理 <ChevronRight />
-              </Link>
-            )}
+            <Link to="/access" className="link">
+              查看授权管理 <ChevronRight />
+            </Link>
           </section>
           <section className="card pad stack">
             <h2>本次配置</h2>

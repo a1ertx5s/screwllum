@@ -1,3 +1,5 @@
+import { DownloadButton } from '../components/Catalog'
+import { downloadFile } from '../api/results'
 import { refreshReviews } from '../api/liveEvents'
 import { useCursor } from '../components/ui/Pager'
 import { syncApproval } from '../api/businessEvents'
@@ -10,7 +12,6 @@ import {
   Check,
   ChevronRight,
   Clock,
-  Download,
   FileText,
   Inbox,
   Plus,
@@ -20,7 +21,6 @@ import {
   X,
 } from 'lucide-react'
 import {
-  api,
   web,
   ApiError,
   cache,
@@ -244,11 +244,7 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
           </span>
           <Link
             className="link accent"
-            to={
-              mockMode
-                ? '/access/' + a.engagementId + '?version=' + a.engagementVersion
-                : '/tasks/' + a.taskId + '#grant'
-            }
+            to={'/access/' + a.engagementId + '?version=' + a.engagementVersion}
           >
             <ShieldCheck />
             {a.engagementId} · v{a.engagementVersion}
@@ -323,7 +319,11 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
           <section className="resolution">
             <h3>
               {labels[status]} ·{' '}
-              {a.result.source === 'withdrawn' ? '任务结束撤回' : (a.result.actor ?? '系统到期关闭')}
+              {a.result.actor === 'settings-auto-approve'
+                ? '全局自动审批'
+                : a.result.source === 'withdrawn'
+                  ? '任务结束撤回'
+                  : (a.result.actor ?? '系统到期关闭')}
             </h3>
             <small>{formatTime(a.result.decidedAt)}</small>
             <p>{a.result.note || '未填写意见'}</p>
@@ -420,29 +420,20 @@ export function Reviews() {
       engagementId: get('engagementId'),
       from,
       to,
-      cursor: pager.cursor,
     }),
   }
   const list = useQuery({
-    queryKey: ['approvals', query],
+    queryKey: ['approvals', { ...query, cursor: pager.cursor }],
     enabled: !invalid,
     queryFn: ({ signal }) =>
       unwrap(
-        web.GET('/approvals', { params: { query: { ...query, limit: mockMode ? 100 : 20 } }, signal }),
+        web.GET('/approvals', {
+          params: { query: { ...query, cursor: pager.cursor, limit: mockMode ? 100 : 20 } },
+          signal,
+        }),
       ),
   })
   const tasks = useTasks()
-  const exportData = useMutation({
-    mutationFn: async () => {
-      const result = await unwrap(api.GET('/approvals/export', { params: { query }, parseAs: 'blob' }))
-      const url = URL.createObjectURL(result)
-      const el = document.createElement('a')
-      el.href = url
-      el.download = 'approvals.json'
-      el.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-    },
-  })
   const id = approvalId ?? processed ?? list.data?.items[0]?.approvalId
   function change(k: string, v: string) {
     const next = new URLSearchParams(params)
@@ -460,30 +451,33 @@ export function Reviews() {
           <h1>审批中心</h1>
           <small>按截止时间处理待办，核对任务范围与决定记录。</small>
         </div>
-        {mockMode ? (
-          <div className="row">
+        <div className="row wrap">
+          {mockMode ? (
             <Link to="/tasks/new?demo=1" className="btn">
               <Plus />
               新建演示任务
             </Link>
-            <button className="btn" disabled={exportData.isPending} onClick={() => exportData.mutate()}>
-              <Download />
-              导出记录
+          ) : (
+            <button
+              className={'btn' + (showFilters || activeFilters ? ' soft' : '')}
+              aria-expanded={showFilters}
+              aria-label="更多筛选"
+              onClick={() => expand(!showFilters)}
+            >
+              <SlidersHorizontal />
+              更多筛选{activeFilters > 0 && <span className="badge blue">{activeFilters}</span>}
             </button>
-          </div>
-        ) : (
-          <button
-            className={'btn' + (showFilters || activeFilters ? ' soft' : '')}
-            aria-expanded={showFilters}
-            aria-label="更多筛选"
-            onClick={() => expand(!showFilters)}
-          >
-            <SlidersHorizontal />
-            更多筛选{activeFilters > 0 && <span className="badge blue">{activeFilters}</span>}
-          </button>
-        )}
+          )}
+          <DownloadButton
+            label="导出记录"
+            name="approvals.json"
+            disabled={invalid}
+            get={() =>
+              downloadFile(web.GET('/approvals/export', { params: { query }, parseAs: 'blob' }))
+            }
+          />
+        </div>
       </div>
-      {exportData.error && <p role="alert">{exportData.error.message}</p>}
       <div className="card apart wrap approval-filters">
         <SwitchGroup className="row wrap">
           {(['', ...Object.keys(labels)] as (State | '')[]).map((s) => (

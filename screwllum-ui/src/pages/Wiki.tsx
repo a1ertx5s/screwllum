@@ -18,7 +18,17 @@ import {
   RotateCcw,
   MessageSquareText,
 } from 'lucide-react'
-import { api, cache, unwrap, mutationHeaders, versionHeaders, useTasks, type S } from '../api/client'
+import { choices } from '../api/paging'
+import {
+  web,
+  mockMode,
+  cache,
+  unwrap,
+  mutationHeaders,
+  versionHeaders,
+  useTasks,
+  type S,
+} from '../api/client'
 import { useDocuments, useRooms, readLocal, writeLocal } from '../api/workspace'
 import { addCitation } from '../api/drafts'
 import { Modal, QueryState } from '../components/ui/common'
@@ -38,13 +48,13 @@ type Doc = S['Document']
 type Input = S['DocumentInput']
 type Revision = S['Revision']
 function useCategories() {
-  return useQuery({ queryKey: ['categories'], queryFn: () => unwrap(api.GET('/knowledge/categories')) })
+  return useQuery({ queryKey: ['categories'], queryFn: () => unwrap(web.GET('/knowledge/categories')) })
 }
 function StarDocument({ doc }: { doc: Doc }) {
   const star = useMutation({
     mutationFn: () =>
       unwrap(
-        api.PUT('/knowledge/documents/{documentId}/bookmark', {
+        web.PUT('/knowledge/documents/{documentId}/bookmark', {
           params: { path: { documentId: doc.documentId }, header: versionHeaders(doc.version) },
           body: { starred: !doc.starred },
         }),
@@ -71,7 +81,7 @@ function NewCategory({ close, done }: { close: () => void; done: (id: string) =>
   const create = useMutation({
     mutationFn: () =>
       unwrap(
-        api.POST('/knowledge/categories', {
+        web.POST('/knowledge/categories', {
           params: { header: mutationHeaders() },
           body: { name: name.trim() },
         }),
@@ -133,7 +143,14 @@ export function Wiki() {
     return <ReadDocument key={m.selected} id={m.selected} search={m.params.toString()} />
   return (
     <div className="phase-final stack catalog">
-      <Header title="知识库" subtitle="集中管理评估规范、复核经验和项目文档，可在任务对话中引用。">
+      <Header
+        title="知识库"
+        subtitle={
+          mockMode
+            ? '集中管理评估规范、复核经验和项目文档，可在任务对话中引用。'
+            : '管理文档与历史修订，追溯关联的证据和发现。'
+        }
+      >
         <div className="row wrap wiki-actions">
           <button className="btn" onClick={() => add(true)}>
             <FolderOpen />
@@ -265,7 +282,8 @@ export function Wiki() {
                 </div>
                 <small>
                   v{d.current.revision} · <Timestamp value={d.updatedAt} />
-                  {d.referencedBy.length > 0 && ' · ' + d.referencedBy.length + ' 个任务引用'}
+                  {d.referencedBy.length > 0 &&
+                    ' · ' + d.referencedBy.length + (mockMode ? ' 个任务引用' : ' 个关联任务')}
                 </small>
               </article>
             ))
@@ -296,7 +314,7 @@ function CreateDocument({ model: m }: { model: Catalog }) {
     staleTime: 0,
     queryFn: async (): Promise<Input> => {
       if (findingId) {
-        const f = await unwrap(api.GET('/findings/{findingId}', { params: { path: { findingId } } }))
+        const f = await unwrap(web.GET('/findings/{findingId}', { params: { path: { findingId } } }))
         return {
           title: f.title + ' · 复核记录',
           categoryId: 'review',
@@ -317,7 +335,7 @@ function CreateDocument({ model: m }: { model: Catalog }) {
           ],
         }
       }
-      const e = await unwrap(api.GET('/evidence/{evidenceId}', { params: { path: { evidenceId } } }))
+      const e = await unwrap(web.GET('/evidence/{evidenceId}', { params: { path: { evidenceId } } }))
       return {
         title: e.title + ' · 归档摘要',
         categoryId: 'review',
@@ -364,7 +382,8 @@ function Editor({
   done: (id: string) => void
 }) {
   const key =
-    'knowledge-draft.' + (doc?.documentId ?? initial.sources[0]?.id ?? (importing ? 'import' : 'new'))
+    (mockMode ? 'knowledge-draft.' : 'live-knowledge-draft.') +
+    (doc?.documentId ?? initial.sources[0]?.id ?? (importing ? 'import' : 'new'))
   const categories = useCategories()
   const file = useRef<HTMLInputElement>(null)
   const [preview, view] = useState(false)
@@ -378,6 +397,10 @@ function Editor({
       base: doc?.version,
     }),
   )
+  const categoryId =
+    categories.data?.find((c) => c.categoryId === draft.categoryId)?.categoryId ??
+    categories.data?.[0]?.categoryId ??
+    ''
   const stale = !!doc && draft.base !== doc.version
   function change(next: Partial<typeof draft>) {
     const updated = { ...draft, ...next }
@@ -389,7 +412,7 @@ function Editor({
       const body = new FormData()
       body.append('file', f)
       return unwrap(
-        api.POST('/knowledge/import', {
+        web.POST('/knowledge/import', {
           params: { header: mutationHeaders() },
           body: { file: f.name },
           bodySerializer: () => body,
@@ -405,7 +428,7 @@ function Editor({
     mutationFn: () => {
       const body: Input = {
         title: draft.title.trim(),
-        categoryId: draft.categoryId,
+        categoryId,
         tags: [
           ...new Set(
             draft.tags
@@ -419,12 +442,12 @@ function Editor({
       }
       return doc
         ? unwrap(
-            api.PUT('/knowledge/documents/{documentId}', {
+            web.PUT('/knowledge/documents/{documentId}', {
               params: { path: { documentId: doc.documentId }, header: versionHeaders(doc.version) },
               body,
             }),
           )
-        : unwrap(api.POST('/knowledge/documents', { params: { header: mutationHeaders() }, body }))
+        : unwrap(web.POST('/knowledge/documents', { params: { header: mutationHeaders() }, body }))
     },
     onSuccess: async (d) => {
       writeLocal(key, null)
@@ -488,7 +511,12 @@ function Editor({
           <div className="row">
             <label className="grow">
               文档分类
-              <select value={draft.categoryId} onChange={(e) => change({ categoryId: e.target.value })}>
+              <select
+                required
+                value={categoryId}
+                onChange={(e) => change({ categoryId: e.target.value })}
+              >
+                {!categoryId && <option value="">请先新建分类</option>}
                 {categories.data?.map((c) => (
                   <option key={c.categoryId} value={c.categoryId}>
                     {c.name}
@@ -567,7 +595,12 @@ function Editor({
           <button
             className="btn primary"
             disabled={
-              !draft.title.trim() || !draft.body.trim() || save.isPending || imported.isPending || stale
+              !categoryId ||
+              !draft.title.trim() ||
+              !draft.body.trim() ||
+              save.isPending ||
+              imported.isPending ||
+              stale
             }
           >
             {doc ? '保存新修订' : '保存文档'}
@@ -643,13 +676,32 @@ function ReadDocument({ id, search }: { id: string; search: string }) {
   const path = { documentId: id }
   const detail = useQuery({
     queryKey: ['knowledge', 'detail', id],
-    queryFn: () => unwrap(api.GET('/knowledge/documents/{documentId}', { params: { path } })),
+    queryFn: () => unwrap(web.GET('/knowledge/documents/{documentId}', { params: { path } })),
   })
   const history = useQuery({
     queryKey: ['knowledge', 'history', id],
-    queryFn: () => unwrap(api.GET('/knowledge/documents/{documentId}/revisions', { params: { path } })),
+    queryFn: ({ signal }) =>
+      choices((cursor) =>
+        unwrap(
+          web.GET('/knowledge/documents/{documentId}/revisions', {
+            params: { path, query: { limit: 100, cursor } },
+            signal,
+          }),
+        ),
+      ),
   })
   const [revision, select] = useState<number>()
+  const historical = useQuery({
+    queryKey: ['revision', id, revision],
+    enabled: !mockMode && !!revision && revision !== detail.data?.current.revision,
+    queryFn: ({ signal }) =>
+      unwrap(
+        web.GET('/knowledge/documents/{documentId}/revisions/{revision}', {
+          params: { path: { ...path, revision: revision! } },
+          signal,
+        }),
+      ),
+  })
   const [mode, show] = useState<'edit' | 'cite' | 'archive' | 'restore'>()
   const d = detail.data
   const change = useMutation({
@@ -658,12 +710,12 @@ function ReadDocument({ id, search }: { id: string; search: string }) {
       const header = versionHeaders(d.version)
       return mode === 'restore'
         ? unwrap(
-            api.POST('/knowledge/documents/{documentId}/revisions/{revision}/restore', {
+            web.POST('/knowledge/documents/{documentId}/revisions/{revision}/restore', {
               params: { path: { ...path, revision: revision! }, header },
             }),
           )
         : unwrap(
-            api.PUT('/knowledge/documents/{documentId}/archive', {
+            web.PUT('/knowledge/documents/{documentId}/archive', {
               params: { path, header },
               body: { archived: !d.archived },
             }),
@@ -695,7 +747,7 @@ function ReadDocument({ id, search }: { id: string; search: string }) {
         }}
       />
     )
-  const r = history.data?.items.find((x) => x.revision === revision) ?? d.current
+  const r = historical.data ?? history.data?.items.find((x) => x.revision === revision) ?? d.current
   const current = r.revision === d.current.revision
   const archiveLabel = d.archived ? '恢复文档' : '归档文档'
   return (
@@ -731,10 +783,12 @@ function ReadDocument({ id, search }: { id: string; search: string }) {
                     <Pencil />
                     编辑文档
                   </button>
-                  <button className="btn primary" onClick={() => show('cite')}>
-                    <MessageSquareText />
-                    引用到任务
-                  </button>
+                  {mockMode && (
+                    <button className="btn primary" onClick={() => show('cite')}>
+                      <MessageSquareText />
+                      引用到任务
+                    </button>
+                  )}
                 </>
               ) : (
                 <button className="btn primary" onClick={() => show('restore')}>
@@ -745,11 +799,12 @@ function ReadDocument({ id, search }: { id: string; search: string }) {
           </div>
         </div>
         {history.error && <QueryState query={history} />}
-        {d.archived && <p className="notice">文档已归档。原有引用仍可查看，恢复后可继续编辑或引用。</p>}
+        {historical.error && <QueryState query={historical} />}
+        {d.archived && <p className="notice">文档已归档，恢复后可继续编辑。</p>}
         <ReaderArticle key={r.revision} revision={r} />
         {d.referencedBy.length > 0 && (
           <div className="row wrap">
-            <strong>引用过此文档的任务</strong>
+            <strong>{mockMode ? '引用过此文档的任务' : '来源任务'}</strong>
             {d.referencedBy.map((t) => (
               <TaskLink key={t} id={t} />
             ))}
@@ -770,7 +825,9 @@ function ReadDocument({ id, search }: { id: string; search: string }) {
                 ? '将 v' + r.revision + ' 保存为新修订，保留所有历史版本及原有引用。'
                 : d.archived
                   ? '恢复后，此文档将重新出现在知识库中。'
-                  : '归档后将无法新建引用，已发送的消息仍可查看原文。'}
+                  : mockMode
+                    ? '归档后将无法新建引用，已发送的消息仍可查看原文。'
+                    : '可从已归档列表恢复文档，历史修订会保留。'}
             </p>
             {change.error && <p role="alert">{change.error.message}</p>}
             <div className="apart">

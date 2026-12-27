@@ -1,7 +1,10 @@
+import { ModelConnection } from '../components/ModelConnection'
+import { apiKeyError, emptyModel, hasCredential, protocols } from '../api/setup'
+import { ApprovalMode } from '../components/ApprovalMode'
 import { SwitchGroup } from '../components/ui/SwitchGroup'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import {
   Settings2,
   Server,
@@ -16,7 +19,8 @@ import {
   Split,
   Layers,
 } from 'lucide-react'
-import { api, mockMode, cache, unwrap, versionHeaders, type S } from '../api/client'
+import { downloadFile } from '../api/results'
+import { ApiError, web, mockMode, cache, unwrap, versionHeaders, type S } from '../api/client'
 import { useTodos, useSettings, useOptions } from '../api/workspace'
 import { Header, DownloadButton, Timestamp, TaskLink } from '../components/Catalog'
 import { Modal, QueryState } from '../components/ui/common'
@@ -30,11 +34,9 @@ type Change = S['ImpactInput']
 type Props = { s: State; done: (v: State) => void }
 const names = { shared: '统一模型', ...roles }
 const icons = { shared: Layers, pi: Bot, planner: Workflow, worker: Box }
-const protocols = {
-  openai_compatible: 'OpenAI Compatible',
-  openai_responses: 'OpenAI Responses',
-  anthropic_messages: 'Anthropic Messages',
-  ollama: 'Ollama',
+// Web allocations use provider/model keys, including replacement assignments.
+function modelKey(providerId: string, modelId: string) {
+  return mockMode ? modelId : providerId + '/' + modelId
 }
 const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T)[]
 export function Settings() {
@@ -44,7 +46,7 @@ export function Settings() {
   const settings = useSettings()
   const [saved, notice] = useState<number>()
   if (!settings.data) return <QueryState query={settings} />
-  if (!mockMode && current === 'data') return <Navigate replace to="/settings/models" />
+
   const s = settings.data
   const done = (next: State) => {
     cache.setQueryData(['settings'], next)
@@ -62,35 +64,27 @@ export function Settings() {
   }[current]
   return (
     <div className="stack phase-final">
-      <Header
-        title="系统设置"
-        subtitle={
-          mockMode
-            ? '配置模型服务、任务默认值与工作空间偏好。'
-            : '查看模型服务、任务默认值与工作空间偏好。'
-        }
-      >
+      <Header title="系统设置" subtitle="配置模型服务、任务默认值与工作空间偏好。">
         <span className="row muted">
           <Settings2 />
-          {!mockMode && '只读 · '}设置 v{s.version} · <Timestamp value={s.updatedAt} />
+          设置 v{s.version} · <Timestamp value={s.updatedAt} />
         </span>
       </Header>
+      <ApprovalMode />
       <div className="settings-layout">
         <SwitchGroup as="nav" className="card settings-nav" label="设置分类">
-          {sections
-            .filter(([id]) => mockMode || id !== 'data')
-            .map(([id, label, Icon]) => (
-              <Link
-                key={id}
-                to={'/settings/' + id}
-                aria-current={id === current ? 'page' : undefined}
-                className="row"
-                onClick={() => notice(undefined)}
-              >
-                <Icon />
-                {label}
-              </Link>
-            ))}
+          {sections.map(([id, label, Icon]) => (
+            <Link
+              key={id}
+              to={'/settings/' + id}
+              aria-current={id === current ? 'page' : undefined}
+              className="row"
+              onClick={() => notice(undefined)}
+            >
+              <Icon />
+              {label}
+            </Link>
+          ))}
         </SwitchGroup>
         <div className="stack pane-enter" key={current}>
           {saved === s.version && (
@@ -99,7 +93,7 @@ export function Settings() {
               设置已保存 · v{s.version}
             </p>
           )}
-          <fieldset disabled={!mockMode} className="settings-fields">
+          <fieldset className="settings-fields">
             <Panel key={s.version} s={s} done={done} />
           </fieldset>
         </div>
@@ -108,49 +102,104 @@ export function Settings() {
   )
 }
 
-function Confirm({ s, done, input, close }: { input: Change; close: () => void } & Props) {
+function SettingsConflict({ error, stale }: { error: unknown; stale?: boolean }) {
+  if (!stale && !(error instanceof ApiError && error.status === 412)) return null
+  return (
+    <div className="notice stack">
+      <p role="alert">设置版本已变化。载入最新设置会放弃本次修改。</p>
+      <button
+        className="link accent"
+        type="button"
+        onClick={() => cache.invalidateQueries({ queryKey: ['settings'] })}
+      >
+        载入最新设置
+      </button>
+    </div>
+  )
+}
+
+function Confirm({
+  s,
+  done,
+  input,
+  close,
+  apiKey,
+}: { input: Change; close: (discard?: boolean) => void; apiKey?: string } & Props) {
+  // A retry after the provider write must only repeat SET-17 with its original headers.
+  const credential = useRef<ReturnType<typeof versionHeaders> | null>(null)
+  const existing = s.providers.find((p) => p.providerId === input.provider?.providerId)
+  const keyOnly = !!apiKey && !!existing && JSON.stringify(existing) === JSON.stringify(input.provider)
+  const providerHeader = useRef<ReturnType<typeof versionHeaders> | null>(null)
   const [chosen, set] = useState<Partial<S['Assignments']>>({})
   const check = useQuery({
     queryKey: ['settings-impact', s.version, input],
     gcTime: 0,
-    queryFn: () => unwrap(api.POST('/settings/impact', { body: input })),
+    queryFn: () => unwrap(web.POST('/settings/impact', { body: input })),
   })
   // Each confirmation is tied to the settings version that was edited.
   const result = check.data
   const slots = result?.affectedSlots ?? []
+  const stale = result && result.version !== s.version
+  const creating =
+    input.action === 'save' && !s.providers.some((p) => p.providerId === input.provider?.providerId)
+  const needsInitialModel = !mockMode && creating && slots.length > 0
   const replace = input.action === 'remove' || input.action === 'save'
   const save = useMutation({
+    gcTime: 0,
     mutationFn: async () => {
       if (!result || result.version !== s.version) throw Error('设置版本已变化，请刷新页面后重新核对。')
       const header = versionHeaders(s.version)
       const replacements = { ...s.allocation.assignment, ...chosen }
       switch (input.action) {
         case 'reset':
-          return unwrap(api.POST('/settings/reset', { params: { header } }))
+          return unwrap(web.POST('/settings/reset', { params: { header } }))
         case 'allocate':
-          return unwrap(api.PUT('/settings/allocation', { params: { header }, body: input.allocation! }))
+          return unwrap(web.PUT('/settings/allocation', { params: { header }, body: input.allocation! }))
         case 'remove':
           return unwrap(
-            api.POST('/settings/providers/{providerId}/remove', {
+            web.POST('/settings/providers/{providerId}/remove', {
               params: { path: { providerId: input.providerId! }, header },
               body: { replacements },
             }),
           )
         case 'save': {
           const provider = input.provider!
-          return s.providers.some((p) => p.providerId === provider.providerId)
-            ? unwrap(
-                api.PUT('/settings/providers/{providerId}', {
-                  params: { path: { providerId: provider.providerId }, header },
-                  body: { provider, replacements },
-                }),
-              )
-            : unwrap(api.POST('/settings/providers', { params: { header }, body: provider }))
+          async function saveProvider() {
+            const params = { header: (providerHeader.current ??= header) }
+            return existing
+              ? unwrap(
+                  web.PUT('/settings/providers/{providerId}', {
+                    params: { path: { providerId: provider.providerId }, ...params },
+                    body: { provider, replacements },
+                  }),
+                )
+              : unwrap(web.POST('/settings/providers', { params, body: provider }))
+          }
+          if (!apiKey) return saveProvider()
+          if (!credential.current) {
+            const saved = keyOnly ? s : await saveProvider()
+            credential.current = versionHeaders(saved.version)
+          }
+          return unwrap(
+            web.PUT('/settings/providers/{providerId}/credential', {
+              params: { path: { providerId: provider.providerId }, header: credential.current },
+              body: { apiKey },
+              signal: AbortSignal.timeout(20000),
+            }),
+          )
         }
       }
     },
     onSuccess: done,
   })
+  const keyError = !!save.error && !!credential.current
+  const versionChanged =
+    keyError && save.error instanceof ApiError && [404, 409, 412].includes(save.error.status)
+  function dismiss() {
+    if (save.isPending) return
+    if (credential.current) void cache.invalidateQueries({ queryKey: ['settings'] })
+    close(!!credential.current)
+  }
   const action = {
     reset: '恢复初始设置',
     allocate: '保存模型分配',
@@ -158,20 +207,24 @@ function Confirm({ s, done, input, close }: { input: Change; close: () => void }
     save: '保存服务商「' + input.provider?.name + '」',
   }[input.action]
   return (
-    <Modal
-      title="确认变更"
-      close={() => {
-        if (!save.isPending) close()
-      }}
-    >
+    <Modal title="确认变更" close={dismiss}>
       <div className="stack">
-        <h2>{action}</h2>
+        <h2>{keyOnly ? '更新「' + existing?.name + '」的 API Key' : action}</h2>
+        {apiKey && !keyOnly && <small>服务商配置保存成功后，将继续保存 API Key。</small>}
+        {existing && hasCredential(existing) && existing.endpoint !== input.provider?.endpoint && (
+          <p className="warning">服务地址将更改。保存地址时原密钥仍会保留，请确认新地址可信。</p>
+        )}
         <small>
           {input.action === 'reset'
             ? '将恢复初始服务商、分配、预算与界面偏好。任务、会话和知识文档会保留。'
             : '新配置用于新任务和主动恢复继承的任务，已有任务保留原配置。'}
         </small>
-        {result ? (
+        {keyError ? (
+          <p role="alert" className="warning">
+            {!keyOnly && '服务商配置已保存。'}未能确认 API Key 保存结果。
+            {versionChanged ? '设置已变化，请关闭并重新核对。' : '可单独重试密钥保存。'}
+          </p>
+        ) : result ? (
           <>
             <p>受影响的分配　{slots.map((k) => names[k]).join('、') || '无'}</p>
             {!!result.affectedTaskIds.length && (
@@ -185,12 +238,17 @@ function Confirm({ s, done, input, close }: { input: Change; close: () => void }
                 </div>
               </div>
             )}
+            <SettingsConflict error={save.error} stale={stale} />
+            {needsInitialModel && (
+              <p role="alert">当前工作空间缺少可用的初始分配。请刷新页面，按引导完成初始化。</p>
+            )}
             {result.blockingReasons.map((reason) => (
               <p role="alert" key={reason}>
                 {reason}
               </p>
             ))}
             {replace &&
+              !needsInitialModel &&
               !!result.alternatives.length &&
               slots.map((k) => (
                 <label key={k}>
@@ -198,11 +256,18 @@ function Confirm({ s, done, input, close }: { input: Change; close: () => void }
                   <select
                     aria-label={names[k] + ' 替代模型'}
                     value={chosen[k] ?? ''}
-                    onChange={(e) => set({ ...chosen, [k]: e.target.value })}
+                    onChange={(e) => {
+                      providerHeader.current = null
+                      set({ ...chosen, [k]: e.target.value })
+                    }}
                   >
                     <option value="">请选择</option>
                     {result.alternatives.map((m) => (
-                      <option key={m.modelId} value={m.modelId}>
+                      <option
+                        key={modelKey(m.providerId, m.modelId)}
+                        value={modelKey(m.providerId, m.modelId)}
+                        disabled={!m.available}
+                      >
                         {m.label} ·{' '}
                         {input.provider?.providerId === m.providerId
                           ? input.provider.name
@@ -220,24 +285,27 @@ function Confirm({ s, done, input, close }: { input: Change; close: () => void }
         ) : (
           <p>正在核对变更…</p>
         )}
-        {(save.error || check.error) && (
+        {!keyError && (save.error || check.error) && (
           <p role="alert">{save.error?.message ?? check.error?.message}</p>
         )}
         <div className="apart">
-          <button className="btn" disabled={save.isPending} onClick={close}>
-            取消
+          <button className="btn" disabled={save.isPending} onClick={dismiss}>
+            {keyError ? '关闭' : '取消'}
           </button>
           <button
             className="btn primary"
             disabled={
+              !!versionChanged ||
               !result ||
+              !!stale ||
+              needsInitialModel ||
               !!result.blockingReasons.length ||
               save.isPending ||
               (replace && slots.some((k) => !chosen[k]))
             }
             onClick={() => save.mutate()}
           >
-            确认应用
+            {keyError ? '重试保存密钥' : save.isPending ? '正在保存…' : '确认应用'}
           </button>
         </div>
       </div>
@@ -249,6 +317,25 @@ function Allocation({ s, done }: Props) {
   const [a, set] = useState(s.allocation)
   const [preview, show] = useState(false)
   const shared = a.mode === 'shared'
+  // The API resolves new tasks from the three role slots even in shared mode.
+  const allocation =
+    shared && !mockMode
+      ? {
+          ...a,
+          assignment: {
+            shared: a.assignment.shared,
+            pi: a.assignment.shared,
+            planner: a.assignment.shared,
+            worker: a.assignment.shared,
+          },
+          options: {
+            shared: a.options.shared,
+            pi: a.options.shared,
+            planner: a.options.shared,
+            worker: a.options.shared,
+          },
+        }
+      : a
   const slots: Slot[] = shared ? ['shared'] : ['pi', 'planner', 'worker']
   return (
     <form
@@ -317,10 +404,7 @@ function Allocation({ s, done }: Props) {
                         {p.models
                           .filter((m) => m.enabled)
                           .map((m) => (
-                            <option
-                              key={m.modelId}
-                              value={mockMode ? m.modelId : p.providerId + '/' + m.modelId}
-                            >
+                            <option key={m.modelId} value={modelKey(p.providerId, m.modelId)}>
                               {m.name} · {p.name}
                             </option>
                           ))}
@@ -361,7 +445,9 @@ function Allocation({ s, done }: Props) {
         <small>
           {mockMode
             ? '应用于新任务。切换模式会保留另一套分配。'
-            : '模型由服务端配置，当前工作区仅支持查看。'}
+            : shared
+              ? '保存后，三个角色将统一使用上面的模型和参数。'
+              : '保存后应用于新任务，已有任务保留原配置。'}
         </small>
         <button className="btn primary" disabled={JSON.stringify(a) === JSON.stringify(s.allocation)}>
           保存模型分配
@@ -369,7 +455,7 @@ function Allocation({ s, done }: Props) {
       </div>
       {preview && (
         <Confirm
-          input={{ action: 'allocate', allocation: a }}
+          input={{ action: 'allocate', allocation }}
           s={s}
           done={done}
           close={() => show(false)}
@@ -378,9 +464,13 @@ function Allocation({ s, done }: Props) {
     </form>
   )
 }
-const blankModel = () => ({ modelId: crypto.randomUUID(), name: '', remoteName: '', enabled: true })
 function Providers({ s, done }: Props) {
-  const [draft, edit] = useState<Provider>()
+  const [draft, setDraft] = useState<Provider>()
+  const [apiKey, setKey] = useState('')
+  function edit(p?: Provider) {
+    if (!p || draft?.providerId !== p.providerId) setKey('')
+    setDraft(p)
+  }
   const [pending, show] = useState<Change>()
   return (
     <section className="stack settings-panel">
@@ -396,7 +486,7 @@ function Providers({ s, done }: Props) {
               protocol: 'openai_compatible',
               endpoint: '',
               credentialRef: null,
-              models: [blankModel()],
+              models: [emptyModel()],
             })
           }
         >
@@ -404,7 +494,9 @@ function Providers({ s, done }: Props) {
           添加服务商
         </button>
       </div>
-      {!s.providers.length && <p className="state">尚未配置模型服务商</p>}
+      {!s.providers.length && (
+        <p className="state">尚未配置模型服务商{!mockMode && '，请刷新页面进入初始化引导。'}</p>
+      )}
       {s.providers.map((p) => (
         <article className="card pad stack provider-card" key={p.providerId}>
           <div className="apart wrap">
@@ -437,7 +529,7 @@ function Providers({ s, done }: Props) {
             </div>
           </div>
           <small>
-            {p.endpoint}　·　{p.credentialRef ? '凭据引用 ' + p.credentialRef : '未设置凭据引用'}
+            {p.endpoint}　·　{hasCredential(p) ? '已配置密钥' : '未配置密钥'}
           </small>
           <div>
             {p.models.map((m) => (
@@ -450,7 +542,7 @@ function Providers({ s, done }: Props) {
                   {keys(names)
                     .filter(
                       (k) =>
-                        s.allocation.assignment[k] === m.modelId &&
+                        s.allocation.assignment[k] === modelKey(p.providerId, m.modelId) &&
                         (s.allocation.mode === 'shared') === (k === 'shared'),
                     )
                     .map((k) => (
@@ -465,15 +557,28 @@ function Providers({ s, done }: Props) {
           </div>
         </article>
       ))}
-      {draft && (
+      {draft && !pending && (
         <ProviderForm
+          apiKey={apiKey}
+          setKey={setKey}
           value={draft}
-          existing={s.providers.some((p) => p.providerId === draft.providerId)}
+          existing={s.providers.find((p) => p.providerId === draft.providerId)}
           edit={edit}
-          preview={() => show({ action: 'save', provider: draft })}
+          preview={(provider) => show({ action: 'save', provider })}
         />
       )}
-      {pending && <Confirm input={pending} close={() => show(undefined)} s={s} done={done} />}
+      {pending && (
+        <Confirm
+          input={pending}
+          apiKey={apiKey.trim()}
+          close={(discard) => {
+            if (discard) edit()
+            show(undefined)
+          }}
+          s={s}
+          done={done}
+        />
+      )}
     </section>
   )
 }
@@ -481,18 +586,29 @@ function Providers({ s, done }: Props) {
 function ProviderForm({
   value: p,
   existing,
+  apiKey,
+  setKey,
   edit,
   preview,
 }: {
   value: Provider
-  existing: boolean
+  existing?: Provider
+  apiKey: string
+  setKey: (value: string) => void
   edit: (p?: Provider) => void
-  preview: () => void
+  preview: (provider: Provider) => void
 }) {
+  // Pi looks up manually added models by the upstream identifier in models.json.
+  const candidate = {
+    ...p,
+    models: p.models.map((m) =>
+      m.modelId ? m : { ...m, modelId: m.remoteName.trim(), remoteName: m.remoteName.trim() },
+    ),
+  }
   const verify = useMutation({
-    mutationFn: () => unwrap(api.POST('/settings/providers/validate', { body: p })),
+    mutationFn: () => unwrap(web.POST('/settings/providers/validate', { body: candidate })),
     onSuccess: (r) => {
-      if (r.valid) preview()
+      if (r.valid) preview(candidate)
     },
   })
   function update(value: Partial<Provider>) {
@@ -512,9 +628,10 @@ function ProviderForm({
     >
       <form
         className="stack provider-form"
+        autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault()
-          verify.mutate()
+          if (!apiKeyError(apiKey)) verify.mutate()
         }}
       >
         <fieldset className="stack" disabled={verify.isPending}>
@@ -554,41 +671,34 @@ function ProviderForm({
               onChange={(e) => update({ endpoint: e.target.value })}
             />
           </label>
-          <div className="fields-two">
-            <label>
-              凭据引用名（可选）
-              <input
-                className="field"
-                autoComplete="off"
-                maxLength={128}
-                placeholder="例如 workspace/model-key"
-                value={p.credentialRef ?? ''}
-                onChange={(e) => update({ credentialRef: e.target.value || null })}
-              />
-            </label>
-            <label className="switch-line">
-              <input
-                type="checkbox"
-                checked={p.enabled}
-                onChange={(e) => update({ enabled: e.target.checked })}
-              />
-              启用服务商
-            </label>
-          </div>
-          <small>只填写引用名，请勿粘贴真实密钥。校验仅检查配置格式，不会连接模型服务。</small>
+          <ModelConnection
+            provider={p}
+            saved={existing}
+            apiKey={apiKey}
+            setKey={setKey}
+            onModels={(models) => update({ models })}
+          />
+          <label className="switch-line">
+            <input
+              type="checkbox"
+              checked={p.enabled}
+              onChange={(e) => update({ enabled: e.target.checked })}
+            />
+            启用服务商
+          </label>
           <div className="apart">
             <h3>模型列表</h3>
             <button
               type="button"
               className="link accent"
-              onClick={() => update({ models: [...p.models, blankModel()] })}
+              onClick={() => update({ models: [...p.models, emptyModel()] })}
             >
               <Plus />
               添加模型
             </button>
           </div>
           {p.models.map((m, i) => (
-            <div key={m.modelId} className="provider-model">
+            <div key={m.modelId || i} className="provider-model">
               <label>
                 模型名称
                 <input
@@ -623,7 +733,7 @@ function ProviderForm({
                 className="icon"
                 aria-label={'删除模型 ' + m.name}
                 disabled={p.models.length === 1}
-                onClick={() => update({ models: p.models.filter((x) => x.modelId !== m.modelId) })}
+                onClick={() => update({ models: p.models.filter((_, index) => index !== i) })}
               >
                 <Trash2 />
               </button>
@@ -640,7 +750,7 @@ function ProviderForm({
           <button type="button" className="btn" disabled={verify.isPending} onClick={() => edit()}>
             取消
           </button>
-          <button className="btn primary" disabled={verify.isPending}>
+          <button className="btn primary" disabled={verify.isPending || !!apiKeyError(apiKey)}>
             校验并继续
           </button>
         </div>
@@ -654,7 +764,7 @@ function Limits({ s, done }: Props) {
   const [v, set] = useState(s.defaults)
   const save = useMutation({
     mutationFn: () =>
-      unwrap(api.PUT('/settings/defaults', { params: { header: versionHeaders(s.version) }, body: v })),
+      unwrap(web.PUT('/settings/defaults', { params: { header: versionHeaders(s.version) }, body: v })),
     onSuccess: done,
   })
   if (!options.data) return <QueryState query={options} />
@@ -690,6 +800,7 @@ function Limits({ s, done }: Props) {
         ))}
       </div>
       {save.error && <p role="alert">{save.error.message}</p>}
+      <SettingsConflict error={save.error} />
       <section className="config-preview stack">
         <h3>新任务配置预览</h3>
         {keys(budgets).every((k) => Number.isInteger(v[k]) && v[k] >= b.min[k] && v[k] <= b.max[k]) ? (
@@ -721,7 +832,7 @@ function NotificationPreview({ prefs }: { prefs: State['preferences'] }) {
   const todos = useTodos()
   const notes = useQuery({
     queryKey: ['notifications'],
-    queryFn: () => unwrap(api.GET('/notifications')),
+    queryFn: () => unwrap(web.GET('/notifications')),
   })
   if (!todos.data) return <QueryState query={todos} />
   const allowed = {
@@ -768,7 +879,7 @@ function Preferences({ s, done }: Props) {
   const save = useMutation({
     mutationFn: () =>
       unwrap(
-        api.PUT('/settings/preferences', { params: { header: versionHeaders(s.version) }, body: v }),
+        web.PUT('/settings/preferences', { params: { header: versionHeaders(s.version) }, body: v }),
       ),
     onSuccess: done,
   })
@@ -839,8 +950,9 @@ function Preferences({ s, done }: Props) {
       </div>
       {notices && <NotificationPreview prefs={v} />}
       {save.error && <p role="alert">{save.error.message}</p>}
+      <SettingsConflict error={save.error} />
       <div className="save-bar apart wrap">
-        <small>{mockMode ? '保存后应用到当前工作空间。' : '当前工作空间的偏好设置仅供查看。'}</small>
+        <small>保存后应用到当前工作空间。</small>
         <button
           className="btn primary"
           disabled={save.isPending || JSON.stringify(v) === JSON.stringify(s.preferences)}
@@ -864,7 +976,7 @@ function Data({ s, done }: Props) {
         <DownloadButton
           label="导出设置"
           name="settings.json"
-          get={() => unwrap(api.GET('/settings/export', { parseAs: 'blob' }))}
+          get={() => downloadFile(web.GET('/settings/export', { parseAs: 'blob' }))}
         />
       </div>
       <div className="list-row wrap">

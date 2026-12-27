@@ -48,6 +48,7 @@ export function useAttachments(sessionId: string) {
 export function useOptions() {
   return useQuery({
     queryKey: ['create-options'],
+    ...(!mockMode && { staleTime: 0 }),
     queryFn: ({ signal }) => unwrap(web.GET('/tasks/create-options', { signal })),
   })
 }
@@ -74,15 +75,15 @@ export function toggleId(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]
 }
 
-// The MVP notifications endpoint projects pending approvals only.
 export function useTodos() {
   return useQuery({
-    queryKey: mockMode ? ['todos'] : ['notifications', 'todos'],
-    queryFn: async ({ signal }) => {
-      if (mockMode) return unwrap(api.GET('/dashboard/todos', { signal }))
-      const { items } = await unwrap(web.GET('/notifications', { signal }))
-      return { items }
-    },
+    queryKey: ['todos'],
+    queryFn: ({ signal }) =>
+      mockMode
+        ? unwrap(api.GET('/dashboard/todos', { signal }))
+        : choices((cursor) =>
+            unwrap(web.GET('/dashboard/todos', { params: { query: { limit: 100, cursor } }, signal })),
+          ),
   })
 }
 export function useSettings() {
@@ -105,6 +106,13 @@ export function useDocuments(
     queryKey: ['knowledge', query],
     enabled,
     queryFn: ({ signal }) =>
-      unwrap(api.GET('/knowledge/documents', { params: { query: { ...query, limit: 100 } }, signal })),
+      choices((cursor) =>
+        unwrap(
+          web.GET('/knowledge/documents', {
+            params: { query: { ...query, limit: 100, cursor } },
+            signal,
+          }),
+        ),
+      ),
   })
 }

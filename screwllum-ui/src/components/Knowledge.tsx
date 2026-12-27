@@ -3,7 +3,8 @@ import { lazy, Suspense, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { BookOpen, ArrowUpRight } from 'lucide-react'
-import { api, unwrap, type S } from '../api/client'
+import { downloadFile } from '../api/results'
+import { web, unwrap, type S } from '../api/client'
 import { useDocuments } from '../api/workspace'
 import { Modal, QueryState } from './ui/common'
 import { DownloadButton, Timestamp } from './Catalog'
@@ -41,8 +42,8 @@ export function RevisionBody({ value: r }: { value: S['Revision'] }) {
           label="导出 Markdown"
           name={r.documentId + '-v' + r.revision + '.md'}
           get={() =>
-            unwrap(
-              api.GET('/knowledge/documents/{documentId}/revisions/{revision}/file', {
+            downloadFile(
+              web.GET('/knowledge/documents/{documentId}/revisions/{revision}/file', {
                 params: { path: { documentId: r.documentId, revision: r.revision } },
                 parseAs: 'blob',
               }),
@@ -84,7 +85,7 @@ export function RevisionDialog({ value, close }: { value: S['CiteInput']; close:
     queryKey: ['revision', documentId, revision],
     queryFn: () =>
       unwrap(
-        api.GET('/knowledge/documents/{documentId}/revisions/{revision}', {
+        web.GET('/knowledge/documents/{documentId}/revisions/{revision}', {
           params: { path: { documentId, revision } },
         }),
       ),

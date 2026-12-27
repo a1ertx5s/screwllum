@@ -187,6 +187,7 @@ export function initialData() {
   return {
     tasks,
     settings: initialSettings(),
+    autoApprove: false,
     documents: structuredClone(documents),
     categories: [
       { categoryId: 'general', name: '通用资料', count: 0 },

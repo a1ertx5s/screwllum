@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
-import { api, unwrap, type S } from '../api/client'
+import { web, unwrap, type S } from '../api/client'
 import { navigation } from '../pages/navigation'
 import { QueryState } from './ui/common'
 
@@ -34,10 +34,11 @@ export function SearchBox() {
   const query = value.trim().toLowerCase()
   const hits = useInfiniteQuery({
     queryKey: ['search', query],
+    staleTime: 0,
     enabled: !!query,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) =>
-      unwrap(api.GET('/search', { signal, params: { query: { query, cursor: pageParam, limit: 30 } } })),
+      unwrap(web.GET('/search', { signal, params: { query: { query, cursor: pageParam, limit: 30 } } })),
     getNextPageParam: (last) => last.nextCursor,
   })
   const shortcuts = [['tasks/new', '新建任务'], ['sessions/new', '新建会话'], ...navigation].filter(

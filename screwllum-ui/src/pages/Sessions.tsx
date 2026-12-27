@@ -121,14 +121,7 @@ function TaskContext({ taskId, tab }: { taskId: string; tab: string }) {
       <strong>{task.name}</strong>
       {tab === '授权' ? (
         <>
-          <Link
-            className="link accent"
-            to={
-              mockMode
-                ? '/access/' + e.engagementId + '?version=' + e.version
-                : '/tasks/' + taskId + '#grant'
-            }
-          >
+          <Link className="link accent" to={'/access/' + e.engagementId + '?version=' + e.version}>
             {e.name}
             <ArrowUpRight />
           </Link>
@@ -403,7 +396,7 @@ export function Sessions() {
     mutationFn: (body: S['EditSession'] | null) =>
       body
         ? unwrap(
-            api.PATCH('/sessions/{sessionId}', {
+            web.PATCH('/sessions/{sessionId}', {
               params: { path: { sessionId: id }, header: versionHeaders(s!.version) },
               body,
             }),
@@ -692,8 +685,8 @@ export function Sessions() {
             <button
               className="icon"
               aria-label="管理会话"
-              disabled={!s || !mockMode}
-              title={mockMode ? '管理会话' : '当前服务暂不支持修改会话'}
+              disabled={!s}
+              title="管理会话"
               onClick={() => {
                 save.reset()
                 prompt('管理会话')
@@ -773,7 +766,11 @@ export function Sessions() {
                 <Pencil />
               </button>
               {readOnly ? (
-                <button className="list-row" onClick={() => save.mutate({ state: 'open' })}>
+                <button
+                  disabled={save.isPending}
+                  className="list-row"
+                  onClick={() => save.mutate({ state: 'open' })}
+                >
                   恢复会话
                   <RotateCcw />
                 </button>

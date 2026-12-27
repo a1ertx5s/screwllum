@@ -45,7 +45,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * 修改会话
+         * @description 重命名、置顶、取消置顶、归档或恢复。至少传一项，其他字段保持不变。
+         */
+        patch: operations["updateSession"];
         trace?: never;
     };
     "/sessions/{sessionId}/messages": {
@@ -387,7 +391,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 查询业务授权
+         * @description 按名称、编号、状态和有效期交集筛选，给授权表和日历提供数据。
+         */
+        get: operations["listEngagements"];
         put?: never;
         /**
          * 登记业务授权
@@ -533,6 +541,1146 @@ export interface paths {
          */
         get: operations["subscribeEvents"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 检索意图
+         * @description 按状态、轮次和节点定位规划步骤。
+         */
+        get: operations["listIntents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 检索事实
+         * @description 筛选观测或推断及其来源。
+         */
+        get: operations["listFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取活动与记录
+         * @description 按发生时间倒序显示时间线、备注与关联记录。
+         */
+        get: operations["listActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 检索证据
+         * @description 按任务、来源节点、类型、收藏、关联发现和采集日期筛选。
+         */
+        get: operations["listEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{evidenceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看证据
+         * @description 核对文件摘要、来源和发现链接。
+         */
+        get: operations["getEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{evidenceId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 预览证据
+         * @description 取得脱敏文字，截断或不可用时展示对应提示。
+         */
+        get: operations["previewEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{evidenceId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 下载归档副本
+         * @description 按证据编号取对应文件，保留原文件名。
+         */
+        get: operations["downloadEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询发现与统计
+         * @description 按任务、状态、等级、证据和登记日检索。
+         */
+        get: operations["listFindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings/{findingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看发现与历史
+         * @description 读取依据、建议、关联证据、复核记录及受影响报告。
+         */
+        get: operations["getFinding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings/{findingId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提交人工复核
+         * @description 只处理 candidate。成功后返回新版本、复核历史和需更新的报告。
+         */
+        post: operations["reviewFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出任务报告
+         * @description 包含尚未生成的任务入口、更新标记和最近成功版本。
+         */
+        get: operations["listReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 生成或更新快照
+         * @description 提交一次生成作业，返回作业编号。已有同任务作业运行时先核对。
+         */
+        post: operations["generateReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/report-jobs/{jobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 核对作业状态
+         * @description 按作业编号核对状态，供刷新或事件缺失后恢复。进度由 report.updated 推送，成功后按返回版本取预览。
+         */
+        get: operations["getReportJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/{reportId}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 预览指定版本
+         * @description 读取固定章节、审批、证据和各状态发现。
+         */
+        get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/{reportId}/versions/{version}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按预览版本下载
+         * @description 按 format 返回 JSON 快照或 Markdown 文件，内容来自同一版。
+         */
+        get: operations["downloadReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 调整或恢复任务配置
+         * @description 按任务 actions 中的 configure 开放。只影响本任务后续轮次，保留已用预算。
+         */
+        put: operations["updateTaskConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/approvals/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出审批记录
+         * @description 导出全部命中记录及生效意见，忽略未提交的草稿。
+         */
+        get: operations["exportApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{evidenceId}/bookmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 收藏或取消收藏
+         * @description 将证据收藏状态设为指定值。
+         */
+        put: operations["starEvidence"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出证据清单
+         * @description 按筛选导出所有命中条目的元数据和来源。
+         */
+        get: operations["exportEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出发现
+         * @description 导出当前条件下的发现、证据编号与复核历史。
+         */
+        get: operations["exportFindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{sessionId}/attachments/{attachmentId}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 保存附件引用
+         * @description 整体替换引用任务。清空引用时保留文件。
+         */
+        put: operations["bindAttachment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/intents/{intentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看意图
+         * @description 查看该步骤的依赖、阻塞原因及关联记录。
+         */
+        get: operations["getIntent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/facts/{factId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看事实
+         * @description 展示事实出处并回查支撑证据。
+         */
+        get: operations["getFact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 添加任务备注
+         * @description 追加一条可回看的人工备注。备注不会发给 AI。
+         */
+        post: operations["addTaskNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagementId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看业务授权
+         * @description 查看关联任务、有效性和不可用原因。
+         */
+        get: operations["getEngagement"];
+        /**
+         * 更新业务授权
+         * @description 整份替换可编辑字段，形成新版本。已绑定任务保留原快照。
+         */
+        put: operations["updateEngagement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagementId}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 停用或恢复
+         * @description 恢复后仍按有效期计算可用状态，保留关联记录。
+         */
+        put: operations["setEngagementEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagementId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 回查授权变更
+         * @description 按版本倒序展示登记、修改、停用和恢复记录。
+         */
+        get: operations["getEngagementHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 载入分类
+         * @description 显示分类树和各分类文档数。
+         */
+        get: operations["listCategories"];
+        put?: never;
+        /**
+         * 创建分类
+         * @description 新增一个可供文档选择的分类。
+         */
+        post: operations["createCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 检索文档
+         * @description 按关键词、来源、引用任务、标签和收藏状态查找文档。
+         */
+        get: operations["listDocuments"];
+        put?: never;
+        /**
+         * 保存新文档
+         * @description 保存手工填写、导入或由证据与发现整理的内容。
+         */
+        post: operations["createDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导入 Markdown 草稿
+         * @description 解析文件后返回编辑预览，确认保存才创建正式文档。
+         */
+        post: operations["parseMarkdown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{documentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 阅读最新文档
+         * @description 取得当前正文、归档状态、来源和已引用任务。
+         */
+        get: operations["getDocument"];
+        /**
+         * 保存文档修改
+         * @description 整份保存并追加新修订。遇到冲突保留本地编辑文本。
+         */
+        put: operations["editDocument"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{documentId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看修订历史
+         * @description 按修订号倒序列出历史内容和恢复来源。
+         */
+        get: operations["listRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{documentId}/revisions/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 打开历史引用
+         * @description 按消息引用的固定修订号读取原文，缺失时保留引用标题。
+         */
+        get: operations["getRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{documentId}/revisions/{revision}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 从历史恢复
+         * @description 以指定内容追加新修订，保留原来的历史与来源。
+         */
+        post: operations["restoreRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{documentId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 归档或恢复文档
+         * @description 归档后停止新的引用，已有消息继续按修订号回看。
+         */
+        put: operations["archiveDocument"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{documentId}/bookmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 切换知识收藏
+         * @description 将收藏标记设为目标值。
+         */
+        put: operations["starDocument"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{documentId}/revisions/{revision}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出知识文档
+         * @description 导出所选修订的 Markdown 正文及标题。
+         */
+        get: operations["downloadDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/providers/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 检查服务商草稿
+         * @description 校验地址格式、模型名称和标识重复项，仅检查配置，不调用外部模型。
+         */
+        post: operations["validateProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 预览设置变更
+         * @description 按候选配置列出受影响的模块、任务和替代模型。reset 仅需 action。
+         */
+        post: operations["previewSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 添加服务商
+         * @description 使用前端生成的新服务商和模型稳定编号，保留其他分配。
+         */
+        post: operations["createProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/providers/{providerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 修改服务商与模型
+         * @description 编辑、增删或停用模型，整体停用服务商时一并保存替换方案。
+         */
+        put: operations["saveProvider"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/providers/{providerId}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 移除服务商
+         * @description 移除和替换分配一起提交。至少保留一个可用模型，已有任务配置保留原快照。
+         */
+        post: operations["removeProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 保存模型分配与参数
+         * @description 确认统一模型或按模块分配，应用于后续新任务和显式恢复继承的任务。
+         */
+        put: operations["saveAllocation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 更新新任务默认预算
+         * @description 同时保存并行数、轮次与调用上限，已有任务保持原预算。
+         */
+        put: operations["saveDefaults"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 更新界面与通知偏好
+         * @description 保存启动页、动效、对话快捷键和提醒选项，不影响任务配置版本。
+         */
+        put: operations["savePreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 恢复初始设置
+         * @description 确认影响后重置服务商、分配、参数、预算及偏好，保留任务、对话和知识文档。
+         */
+        post: operations["resetSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出设置副本
+         * @description 导出当前配置 JSON，模型凭据仅保留引用名。
+         */
+        get: operations["exportSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 标记已读
+         * @description 提交一个或一批编号，重复提交维持已读，待办计数保持独立。
+         */
+        post: operations["markRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 切换采集趋势
+         * @description 读取含今天在内的近 7 天或 14 天证据和事实序列。
+         */
+        get: operations["getTrend"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看我的待办
+         * @description 汇总审批、候选发现和即将到期的业务授权。
+         */
+        get: operations["getTodos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 全局检索
+         * @description 聚合匹配记录，按相关性返回可直接定位的结果。
+         */
+        get: operations["searchWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/approval-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取全局自动审批开关
+         * @description 读取“关闭审批”开关的当前状态。true 时新请求与已有待审批会自动通过（不绕过授权范围与风险策略），对 Web 与 CLI 会话均生效。
+         */
+        get: operations["getApprovalSetting"];
+        /**
+         * 设置全局自动审批开关
+         * @description 设置全局“关闭审批”开关。true 时自动通过后续及当前待审批的请求，false 时后续请求恢复按会话审批模式处理。该接口不需要 If-Match 或幂等键，重复设置同值为 no-op。
+         */
+        put: operations["setApprovalSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/setup/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取首次安装引导状态
+         * @description 读取首次安装是否仍需模型配置，以及服务商分配是否完成。needsSetup=false 表示模型已可用，用户可进入主应用。
+         */
+        get: operations["getSetupStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/setup/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 完成首次模型初始化
+         * @description 首次安装时原子保存首个模型服务商、模型分配、默认预算和可选偏好。assignment 的槽位使用 providerId/modelId 复合标识。仅首次初始化使用；完成后修改配置请用 SET-02 至 SET-11。
+         */
+        post: operations["completeSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/providers/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 探测模型列表
+         * @description 按协议、服务地址和 API Key 调用服务商/模型列表接口，返回可保存的 ProviderModel 列表。优先使用 apiKey；未传时可提供 providerId 复用已保存的凭据。不会把密钥写入响应。
+         */
+        post: operations["discoverModels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/providers/{providerId}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 保存服务商 API Key
+         * @description 保存或替换一个已存在服务商的真实 API Key，并写入服务端本地 pi/models.json（0600）。响应不包含密钥。成功后 Settings.version 加 1，provider.credentialRef 为 pi:<providerId>。
+         */
+        put: operations["setProviderCredential"];
         post?: never;
         delete?: never;
         options?: never;
@@ -838,12 +1986,12 @@ export interface components {
             /** @description 无等待时为空 */
             waitReason: string | null;
             /**
-             * @description 待审数，独立于任务主状态
+             * @description 待处理审批数
              * @example 1
              */
             pendingApprovals: number;
-            /** @description 当前允许的操作，首版仅 start、pause、resume、end，终态为空数组 */
-            actions: ("start" | "pause" | "resume" | "end")[];
+            /** @description 当前状态允许的任务操作 */
+            actions: ("start" | "pause" | "resume" | "end" | "configure")[];
             /**
              * @description 资源版本，每次有效变更递增
              * @example 3
@@ -1407,10 +2555,14 @@ export interface components {
              */
             calls?: number;
         };
-        /** @description 首版仅允许创建时覆盖预算，禁止模型及参数覆盖 */
+        /** @description 任务自定义项，至少一项 */
         ConfigOverrides: {
-            /** @description 至少填写一项任务初始预算 */
-            budget: components["schemas"]["BudgetOverrides"];
+            /** @description 仅填写需覆盖的模块 */
+            models?: components["schemas"]["ModelOverrides"];
+            /** @description 仅填写需覆盖的预算项 */
+            budget?: components["schemas"]["BudgetOverrides"];
+            /** @description 本任务模型参数 */
+            parameters?: components["schemas"]["RoleParameters"];
         };
         /** @description 任务创建确认 */
         NewTask: {
@@ -1459,8 +2611,7 @@ export interface components {
              * @example 3
              */
             defaultsVersion: number;
-            /** @description 仅允许 budget。省略时继承全部默认值。额外的 models 或 parameters 返回 422 VALIDATION_FAILED */
-            overrides?: components["schemas"]["ConfigOverrides"];
+            overrides?: components["schemas"]["BudgetOnlyConfigOverrides"];
         };
         /** @description 完整任务快照 */
         TaskDetail: {
@@ -4087,6 +5238,752 @@ export interface components {
             /** @description 会话中每个任务独立适用的上限 */
             budgetEnvelope: components["schemas"]["BudgetEnvelope"];
         };
+        /** @description 分页结果 · 规划意图 */
+        IntentPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Intent"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 分页结果 · 任务事实 */
+        FactPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Fact"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 分页结果 · 任务活动 */
+        ActivityPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Activity"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 分页结果 · 证据元数据 */
+        EvidencePage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Evidence"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 分页结果 · 发现详情 */
+        FindingPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Finding"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+            /** @description 保持其他筛选条件，忽略等级和分页后的计数 */
+            counts: components["schemas"]["SeverityCounts"];
+        };
+        /** @description 分页结果 · 任务报告入口 */
+        ReportHeadPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["ReportHead"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 任务报告入口 */
+        ReportHead: {
+            /**
+             * @description 任务编号
+             * @example TSK-2026-048
+             */
+            taskId: string;
+            /**
+             * @description 用于切换任务
+             * @example 文档站基线复核
+             */
+            taskName: string;
+            /** @description 首次生成前可为空 */
+            reportId: string | null;
+            /** @description 最近成功的版本 */
+            latestVersion: number | null;
+            /**
+             * @description 来源变更且需重新生成
+             * @example true
+             */
+            stale: boolean;
+            /** @description 上次成功的数据截止时间 */
+            asOf: string | null;
+            /** @description 最近作业，未提交过则为空 */
+            jobId: string | null;
+            /**
+             * @description 当前任务是否达到生成条件
+             * @example true
+             */
+            canGenerate: boolean;
+            /** @description 不能生成时的解释 */
+            reason: string | null;
+        };
+        /** @description 报告固定版本 */
+        ReportSnapshot: {
+            /**
+             * @description 报告编号
+             * @example rpt-48
+             */
+            reportId: string;
+            /**
+             * @description 任务编号
+             * @example TSK-2026-048
+             */
+            taskId: string;
+            /**
+             * @description 只增的版本编号
+             * @example 2
+             */
+            version: number;
+            /**
+             * Format: date-time
+             * @description 输入数据截止时间
+             * @example 2026-12-26T06:35:00Z
+             */
+            asOf: string;
+            /**
+             * Format: date-time
+             * @description 完成时间
+             * @example 2026-12-26T06:36:00Z
+             */
+            generatedAt: string;
+            /** @description 任务状态快照 */
+            task: components["schemas"]["Task"];
+            /** @description 当时的业务授权 */
+            engagement: components["schemas"]["EngagementSnapshot"];
+            /** @description 按展示顺序排列 */
+            sections: components["schemas"]["Section"][];
+            /** @description 审批记录快照 */
+            approvals: components["schemas"]["Approval"][];
+            /** @description 按状态分别展示候选与已复核结论 */
+            findings: components["schemas"]["Finding"][];
+            /** @description 证据元数据与版本 */
+            evidence: components["schemas"]["Evidence"][];
+            /** @description 可下载格式 */
+            formats: ("json" | "md")[];
+        };
+        /** @description 报告章节 */
+        Section: {
+            /**
+             * @description 章节标题
+             * @example 归档概览
+             */
+            title: string;
+            /**
+             * @description 章节正文
+             * @example 本次共整理 1 项证据。
+             */
+            body: string;
+            /** @description 可跳转的关联记录 */
+            links: components["schemas"]["ResourceRef"][];
+        };
+        /** @description 复核决定 */
+        Verdict: {
+            /**
+             * @description 验证通过或驳回
+             * @example verified
+             * @enum {string}
+             */
+            status: "verified" | "rejected";
+            /**
+             * @description 必填复核依据，不能仅为空白
+             * @example 对照归档内容确认。
+             */
+            note: string;
+            /** @description 同任务已归档证据，至少一项 */
+            evidenceIds: string[];
+        };
+        /** @description 修改或恢复任务配置 */
+        TaskConfigChange: {
+            /**
+             * @description custom 覆盖，inherit 重新采用当前默认值
+             * @example custom
+             * @enum {string}
+             */
+            mode: "custom" | "inherit";
+            /**
+             * @description 确认时的默认配置版本
+             * @example 3
+             */
+            defaultsVersion: number;
+            /** @description custom 必传，inherit 禁传 */
+            overrides?: components["schemas"]["ConfigOverrides"];
+        };
+        /** @description 按 AI 模块覆盖，至少一项 */
+        ModelOverrides: {
+            /**
+             * @description Pi 会话与调度模型
+             * @example local.a
+             */
+            pi?: string;
+            /**
+             * @description Planner 规划模型
+             * @example local.a
+             */
+            planner?: string;
+            /**
+             * @description Worker 默认模型
+             * @example local.a
+             */
+            worker?: string;
+        };
+        /** @description 收藏状态 */
+        Bookmark: {
+            /**
+             * @description true 收藏，false 取消收藏
+             * @example true
+             */
+            starred: boolean;
+        };
+        /** @description 首版仅允许创建时覆盖预算，禁止模型及参数覆盖 */
+        BudgetOnlyConfigOverrides: {
+            /** @description 至少填写一项任务初始预算 */
+            budget: components["schemas"]["BudgetOverrides"];
+        };
+        /** @description 分页结果 · 全局搜索结果 */
+        SearchHitPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["SearchHit"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 全局搜索结果 */
+        SearchHit: {
+            /**
+             * @description 用于路由的结果类型
+             * @example session
+             * @enum {string}
+             */
+            type: "session" | "task" | "engagement" | "approval" | "evidence" | "finding" | "document" | "node" | "fact" | "report" | "settings";
+            /**
+             * @description 资源编号或设置页签名
+             * @example TSK-2026-048
+             */
+            id: string;
+            /**
+             * @description 结果标题
+             * @example 文档站基线复核
+             */
+            title: string;
+            /**
+             * @description 匹配内容摘要
+             * @example 记录说明
+             */
+            snippet: string;
+            /**
+             * @description 节点与事实需要父任务编号
+             * @example TSK-2026-048
+             */
+            taskId?: string;
+            /**
+             * @description 会话内定位时使用
+             * @example ses-01
+             */
+            sessionId?: string;
+        };
+        /** @description 分页结果 · 待办事项 */
+        TodoPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Todo"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 待办事项 */
+        Todo: {
+            /**
+             * @description 待审批、待复核或即将到期
+             * @example approval
+             * @enum {string}
+             */
+            kind: "approval" | "finding" | "expiry";
+            /**
+             * @description 待办说明
+             * @example 待审批 · 写入审计摘要
+             */
+            title: string;
+            /** @description 业务对象 */
+            target: components["schemas"]["ResourceRef"];
+            /** @description 无截止时间为空 */
+            dueAt: string | null;
+        };
+        /** @description 完整趋势序列 */
+        Trend: {
+            /** @description 按日期升序，空日补 0 */
+            points: components["schemas"]["DailyPoint"][];
+            /**
+             * @description 区间新增证据总数
+             * @example 1
+             */
+            evidence: number;
+            /**
+             * @description 区间新增事实总数
+             * @example 1
+             */
+            facts: number;
+        };
+        /** @description 采集趋势日统计 */
+        DailyPoint: {
+            /**
+             * Format: date
+             * @description 工作空间自然日
+             * @example 2026-12-26
+             */
+            date: string;
+            /**
+             * @description 当日新增证据
+             * @example 1
+             */
+            evidence: number;
+            /**
+             * @description 当日新增事实
+             * @example 1
+             */
+            facts: number;
+        };
+        /** @description 标记已读范围 */
+        MarkRead: {
+            /** @description 一条或多条已加载编号，每次最多 100 条 */
+            notificationIds: string[];
+        };
+        /** @description 移除及替换方案 */
+        RemoveProvider: {
+            /** @description 移除会影响分配时必填，无影响则传空对象作为请求体 */
+            replacements?: components["schemas"]["Assignments"];
+        };
+        /** @description 服务商与替换方案 */
+        SaveProvider: {
+            /** @description 完整服务商和模型清单，编号必须等于路径编号 */
+            provider: components["schemas"]["Provider"];
+            /** @description 存在失效分配时必填，覆盖全部槽位 */
+            replacements?: components["schemas"]["Assignments"];
+        };
+        /** @description 待预检的配置变化 */
+        ImpactInput: {
+            /**
+             * @description 变更服务商、移除、分配、重置
+             * @example save
+             * @enum {string}
+             */
+            action: "save" | "remove" | "allocate" | "reset";
+            /** @description save 时必填，使用完整新值 */
+            provider?: components["schemas"]["Provider"];
+            /**
+             * @description remove 时必填，要删除的服务商编号
+             * @example prov-local
+             */
+            providerId?: string;
+            /** @description allocate 时必填 */
+            allocation?: components["schemas"]["Allocation"];
+        } & ({
+            /** @constant */
+            action: "save";
+        } | {
+            /** @constant */
+            action: "remove";
+        } | {
+            /** @constant */
+            action: "allocate";
+        } | {
+            /** @constant */
+            action: "reset";
+        });
+        /** @description 配置影响预览 */
+        SettingsImpact: {
+            /**
+             * @description 提交时用于 If-Match 的设置版本
+             * @example 3
+             */
+            version: number;
+            /** @description 受影响的统一或模块分配 */
+            affectedSlots: ("shared" | "pi" | "planner" | "worker")[];
+            /** @description 任务编号列表 */
+            affectedTaskIds: string[];
+            /** @description 变更后仍可选的替代项 */
+            alternatives: components["schemas"]["ModelOption"][];
+            /** @description 无法保存的原因，空数组表示可以提交 */
+            blockingReasons: string[];
+        };
+        /** @description 格式校验反馈 */
+        ProviderCheck: {
+            /**
+             * @description 配置格式是否有效
+             * @example true
+             */
+            valid: boolean;
+            /** @description 按表单字段定位错误，合法时为空数组 */
+            fields: components["schemas"]["FieldError"][];
+        };
+        /** @description 知识详情 */
+        Document: {
+            /**
+             * @description 知识文档编号
+             * @example doc-7
+             */
+            documentId: string;
+            /**
+             * @description 资源版本，每次有效变更递增
+             * @example 3
+             */
+            version: number;
+            /** @description 当前修订及正文 */
+            current: components["schemas"]["Revision"];
+            /**
+             * @description 归档状态
+             * @example false
+             */
+            archived: boolean;
+            /**
+             * @description 收藏状态
+             * @example false
+             */
+            starred: boolean;
+            /** @description 任务编号列表 */
+            referencedBy: string[];
+            /**
+             * Format: date-time
+             * @description 最后修改时间
+             * @example 2026-12-26T06:35:00Z
+             */
+            updatedAt: string;
+        };
+        /** @description 历史修订 */
+        Revision: {
+            /**
+             * @description 知识文档编号
+             * @example doc-7
+             */
+            documentId: string;
+            /**
+             * @description 内容修订号
+             * @example 2
+             */
+            revision: number;
+            /**
+             * @description 文档标题
+             * @example 归档规范
+             */
+            title: string;
+            /**
+             * @description 知识分类编号
+             * @example cat-2
+             */
+            categoryId: string;
+            /** @description 标签去重，用逗号连接后不超过 70 字符 */
+            tags: string[];
+            /**
+             * @description Markdown 正文
+             * @example ## 归档说明
+             *     - 复核已保存的资料
+             */
+            body: string;
+            /** @description 原始来源，无来源传 [] */
+            sources: components["schemas"]["DocumentSource"][];
+            /**
+             * Format: date-time
+             * @description 记录时间，带时区
+             * @example 2026-12-26T06:32:18Z
+             */
+            createdAt: string;
+            /** @description 从历史恢复时的来源修订号 */
+            restoredFrom: number | null;
+        };
+        /** @description 知识来源 */
+        DocumentSource: {
+            /**
+             * @description 证据或发现
+             * @example evidence
+             * @enum {string}
+             */
+            type: "evidence" | "finding";
+            /**
+             * @description 来源记录编号
+             * @example EV-034
+             */
+            id: string;
+            /**
+             * @description 任务编号
+             * @example TSK-2026-048
+             */
+            taskId: string;
+        };
+        /** @description 知识归档标记 */
+        ArchiveFlag: {
+            /**
+             * @description true 归档，false 恢复
+             * @example true
+             */
+            archived: boolean;
+        };
+        /** @description 分页结果 · 历史修订 */
+        RevisionPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Revision"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 知识文档完整内容 */
+        DocumentInput: {
+            /**
+             * @description 文档标题
+             * @example 归档规范
+             */
+            title: string;
+            /**
+             * @description 知识分类编号
+             * @example cat-2
+             */
+            categoryId: string;
+            /** @description 标签去重，用逗号连接后不超过 70 字符 */
+            tags: string[];
+            /**
+             * @description Markdown 正文
+             * @example ## 归档说明
+             *     - 复核已保存的资料
+             */
+            body: string;
+            /** @description 原始来源，无来源传 [] */
+            sources: components["schemas"]["DocumentSource"][];
+        };
+        /** @description 导入表单 */
+        MarkdownImport: {
+            /**
+             * Format: binary
+             * @description UTF-8 的 .md、.markdown 或 .txt 文件，1 字节至 1 MiB，正文非空且最多 40000 字符
+             */
+            file: string;
+        };
+        /** @description 导入预览 */
+        ImportedDraft: {
+            /**
+             * @description 文档标题
+             * @example 归档规范
+             */
+            title: string;
+            /**
+             * @description Markdown 正文
+             * @example ## 归档说明
+             *     - 复核已保存的资料
+             */
+            body: string;
+            /** @description 待处理提示 */
+            warnings: string[];
+        };
+        /** @description 分页结果 · 知识详情 */
+        DocumentPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Document"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 新增分类 */
+        CategoryInput: {
+            /**
+             * @description 分类名，同名需提示
+             * @example 复核方法
+             */
+            name: string;
+        };
+        /** @description 知识分类 */
+        Category: {
+            /**
+             * @description 知识分类编号
+             * @example cat-2
+             */
+            categoryId: string;
+            /**
+             * @description 分类名，同名需提示
+             * @example 复核方法
+             */
+            name: string;
+            /**
+             * @description 未归档文档数
+             * @example 1
+             */
+            count: number;
+        };
+        /** @description 分页结果 · 授权变更历史 */
+        EngagementChangePage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["EngagementChange"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 授权变更历史 */
+        EngagementChange: {
+            /** @description 该版本完整数据 */
+            snapshot: components["schemas"]["Engagement"];
+            /**
+             * @description 变化类型
+             * @example edited
+             * @enum {string}
+             */
+            action: "created" | "edited" | "disabled" | "enabled";
+            /**
+             * @description 登记人展示名
+             * @example 资料组
+             */
+            actor: string;
+            /**
+             * Format: date-time
+             * @description 记录时间，带时区
+             * @example 2026-12-26T06:32:18Z
+             */
+            occurredAt: string;
+        };
+        /** @description 启用状态 */
+        Enabled: {
+            /**
+             * @description true 恢复，false 停用
+             * @example false
+             */
+            enabled: boolean;
+        };
+        /** @description 任务备注 */
+        TaskNote: {
+            /**
+             * @description 记录在任务时间线的说明
+             * @example 记录说明
+             */
+            text: string;
+        };
+        /** @description 附件引用集合 */
+        TaskBindings: {
+            /** @description 同一会话的全部目标任务，传 [] 清空引用 */
+            taskIds: string[];
+        };
+        /** @description 分页结果 · 业务授权详情 */
+        EngagementPage: {
+            /** @description 当前页，未命中时为空数组 */
+            items: components["schemas"]["Engagement"][];
+            /**
+             * @description 相同条件的总记录数
+             * @example 1
+             */
+            total: number;
+            /** @description 下一页游标，末页为 null */
+            nextCursor: string | null;
+        };
+        /** @description 局部修改会话 */
+        EditSession: {
+            /**
+             * @description 会话标题
+             * @example 文档复核
+             */
+            title?: string;
+            /**
+             * @description 是否置顶
+             * @example true
+             */
+            pinned?: boolean;
+            /**
+             * @description 正常或归档
+             * @example open
+             * @enum {string}
+             */
+            state?: "open" | "archived";
+        };
+        /** @description 全局自动审批设置 */
+        ApprovalSetting: {
+            /**
+             * @description true 表示全局自动批准允许的待审批请求；false 表示恢复会话自身的审批模式
+             * @example true
+             */
+            autoApprove: boolean;
+        };
+        /** @description 首次安装引导中的一步 */
+        SetupStep: {
+            /** @enum {string} */
+            key: "provider" | "allocation";
+            title: string;
+            done: boolean;
+        };
+        /** @description 首次安装的模型配置引导状态 */
+        SetupStatus: {
+            needsSetup: boolean;
+            settingsVersion: number;
+            defaultsVersion: number;
+            providerCount: number;
+            availableModelCount: number;
+            defaults: components["schemas"]["Budget"];
+            steps: components["schemas"]["SetupStep"][];
+        };
+        /** @description 首次安装的模型初始化表单 */
+        SetupCompletion: {
+            provider: components["schemas"]["Provider"];
+            allocation: components["schemas"]["Allocation"];
+            defaults: components["schemas"]["Budget"];
+            preferences?: components["schemas"]["Preferences"];
+            /** @description 可选。首个模型服务商真实 API Key；只写入服务端本地，不出现在设置快照与响应里。 */
+            apiKey?: string;
+        };
+        /** @description 服务商 API Key */
+        ProviderCredentialInput: {
+            apiKey: string;
+        };
+        /** @description 按服务地址与凭据探测可用模型 */
+        ModelDiscoveryRequest: {
+            protocol: components["schemas"]["Provider"]["protocol"];
+            /** Format: uri */
+            endpoint: string;
+            apiKey?: string;
+            providerId?: string;
+        };
+        /** @description 模型列表接口的探测结果 */
+        ModelDiscoveryResult: {
+            models: components["schemas"]["ProviderModel"][];
+        };
     };
     responses: {
         /** @description BAD_REQUEST · 参数格式、筛选组合或游标错误。修正参数或清空分页游标后重新加载。 */
@@ -4229,6 +6126,46 @@ export interface components {
                 "application/json": components["schemas"]["Problem"];
             };
         };
+        /** @description SOURCE_GONE · 原文件或固定修订已失效。保留可用元数据和引用标题，停止重复取正文。 */
+        SOURCE_GONE: {
+            headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description IDEMPOTENCY_CONFLICT · 同一个幂等键提交了不同内容。核对首次提交结果，修改内容后使用新键。 STALE_OPTIONS · 授权、模型、默认配置版本或有效性变化。重读创建选项与任务详情，展示差异并重新确认。 STATE_CHANGED · 对象状态已改变，所选动作不再适用。重查详情和可用操作，保留未提交内容。 */
+        IDEMPOTENCY_CONFLICT__STALE_OPTIONS__STATE_CHANGED: {
+            headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description IDEMPOTENCY_CONFLICT · 同一个幂等键提交了不同内容。核对首次提交结果，修改内容后使用新键。 MODEL_IN_USE · 变更会使模型分配失效。重新预览影响并选择可用替代模型。 */
+        IDEMPOTENCY_CONFLICT__MODEL_IN_USE: {
+            headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description IDEMPOTENCY_CONFLICT · 同一个幂等键提交了不同内容。核对首次提交结果，修改内容后使用新键。 STATE_CHANGED · 对象状态已改变，所选动作不再适用。重查详情和可用操作，保留未提交内容。 MODEL_IN_USE · 变更会使模型分配失效。重新预览影响并选择可用替代模型。 */
+        IDEMPOTENCY_CONFLICT__STATE_CHANGED__MODEL_IN_USE: {
+            headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: never;
     requestBodies: never;
@@ -4239,6 +6176,8 @@ export interface components {
         Cursor: string;
         /** @description 服务端快照时间，UTC RFC 3339，Z 结尾 */
         SyncedAt: string;
+        /** @description 下载方式与建议文件名，中文名使用 filename* */
+        FileDisposition: string;
     };
     pathItems: never;
 }
@@ -4476,6 +6415,75 @@ export interface operations {
             };
             400: components["responses"]["BAD_REQUEST"];
             404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    updateSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 会话编号 */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 局部修改会话 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "pinned": false
+                 *     }
+                 */
+                "application/json": components["schemas"]["EditSession"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 修改会话 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "sessionId": "ses-01",
+                     *       "title": "文档复核",
+                     *       "state": "open",
+                     *       "pinned": false,
+                     *       "activeTaskId": "TSK-2026-048",
+                     *       "taskIds": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "lastActivityAt": "2026-12-26T06:35:00Z",
+                     *       "version": 4,
+                     *       "approvalMode": "human",
+                     *       "loopMode": "single",
+                     *       "maxLoopIterations": 8,
+                     *       "budgetEnvelope": {
+                     *         "maxTotalTurns": 45,
+                     *         "maxTotalToolCalls": 240,
+                     *         "maxTopups": 2
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
             503: components["responses"]["UNAVAILABLE"];
         };
     };
@@ -5968,6 +7976,72 @@ export interface operations {
             503: components["responses"]["UNAVAILABLE"];
         };
     };
+    listEngagements: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 授权状态 */
+                status?: "scheduled" | "active" | "expiring" | "expired" | "disabled";
+                /** @description 起始日，含当天 */
+                from?: string;
+                /** @description 截止日，含当天 */
+                to?: string;
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查询业务授权 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "engagementId": "AUTH-048",
+                     *           "name": "内部资料复核",
+                     *           "owner": "文档组",
+                     *           "scope": "已归档文档集合",
+                     *           "exclusions": [
+                     *             "未发布资料"
+                     *           ],
+                     *           "validFrom": "2026-12-01",
+                     *           "validTo": "2026-12-31",
+                     *           "policy": "confirm_write",
+                     *           "version": 3,
+                     *           "status": "active",
+                     *           "usable": true,
+                     *           "reason": null,
+                     *           "taskIds": [
+                     *             "TSK-2026-048"
+                     *           ],
+                     *           "updatedAt": "2026-12-26T06:32:18Z"
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EngagementPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
     createEngagement: {
         parameters: {
             query?: never;
@@ -6506,6 +8580,4536 @@ export interface operations {
                 };
             };
             400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listIntents: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 指定执行轮次，省略取全部轮次 */
+                round?: number;
+                /** @description 拓扑节点编号 */
+                nodeId?: string;
+                /** @description 规划状态 */
+                status?: "pending" | "ready" | "running" | "done" | "blocked" | "exhausted" | "failed" | "cancelled";
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 检索意图 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "intentId": "INT-011",
+                     *           "taskId": "TSK-2026-048",
+                     *           "nodeId": "node-w03",
+                     *           "round": 2,
+                     *           "title": "文档站基线复核",
+                     *           "summary": "记录说明",
+                     *           "links": [
+                     *             {
+                     *               "type": "task",
+                     *               "id": "TSK-2026-048",
+                     *               "label": "文档站基线复核"
+                     *             }
+                     *           ],
+                     *           "version": 3,
+                     *           "updatedAt": "2026-12-26T06:32:18Z",
+                     *           "status": "blocked",
+                     *           "reason": "记录说明",
+                     *           "dependsOn": []
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["IntentPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listFacts: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 指定执行轮次，省略取全部轮次 */
+                round?: number;
+                /** @description 拓扑节点编号 */
+                nodeId?: string;
+                /** @description 观测或推断 */
+                confidence?: "observed" | "inferred";
+                /** @description 事实来源类别 */
+                source?: "target_response" | "tool_output" | "third_party_intel" | "operator_input" | "inference";
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 检索事实 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "factId": "FACT-016",
+                     *           "taskId": "TSK-2026-048",
+                     *           "nodeId": "node-w03",
+                     *           "round": 2,
+                     *           "title": "文档站基线复核",
+                     *           "summary": "记录说明",
+                     *           "links": [
+                     *             {
+                     *               "type": "task",
+                     *               "id": "TSK-2026-048",
+                     *               "label": "文档站基线复核"
+                     *             }
+                     *           ],
+                     *           "version": 3,
+                     *           "updatedAt": "2026-12-26T06:32:18Z",
+                     *           "source": "operator_input",
+                     *           "confidence": "observed",
+                     *           "evidenceIds": [
+                     *             "EV-034"
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["FactPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listActivity: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 仅指定类型记录 */
+                kind?: "task" | "node" | "approval" | "intent" | "evidence" | "finding" | "report" | "note";
+                /** @description 起始日，含当天 */
+                from?: string;
+                /** @description 截止日，含当天 */
+                to?: string;
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 读取活动与记录 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "taskId": "TSK-2026-048",
+                     *           "eventId": "evt-109",
+                     *           "kind": "note",
+                     *           "actor": "操作员",
+                     *           "summary": "记录说明",
+                     *           "occurredAt": "2026-12-26T06:32:18Z",
+                     *           "links": [
+                     *             {
+                     *               "type": "task",
+                     *               "id": "TSK-2026-048",
+                     *               "label": "文档站基线复核"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listEvidence: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 任务编号 */
+                taskId?: string;
+                /** @description 拓扑节点编号 */
+                nodeId?: string;
+                /** @description 安全发现编号 */
+                findingId?: string;
+                /** @description 省略不限，true 仅收藏，false 仅未收藏 */
+                starred?: boolean;
+                /** @description 快照、文档、日志或结构化数据 */
+                type?: "snapshot" | "document" | "log" | "structured";
+                /** @description 是否已关联发现 */
+                linked?: boolean;
+                /** @description 起始日，含当天 */
+                from?: string;
+                /** @description 截止日，含当天 */
+                to?: string;
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 检索证据 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "evidenceId": "EV-034",
+                     *           "taskId": "TSK-2026-048",
+                     *           "nodeId": "node-w03",
+                     *           "title": "脱敏审计日志",
+                     *           "type": "log",
+                     *           "source": "Worker 03",
+                     *           "file": {
+                     *             "name": "review.md",
+                     *             "mediaType": "text/markdown",
+                     *             "bytes": 1536,
+                     *             "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                     *           },
+                     *           "summary": "记录说明",
+                     *           "collectedAt": "2026-12-26T06:32:18Z",
+                     *           "findingIds": [
+                     *             "F-001"
+                     *           ],
+                     *           "starred": false,
+                     *           "state": "ready",
+                     *           "downloadable": true,
+                     *           "version": 3
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EvidencePage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 证据编号 */
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查看证据 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "evidenceId": "EV-034",
+                     *       "taskId": "TSK-2026-048",
+                     *       "nodeId": "node-w03",
+                     *       "title": "脱敏审计日志",
+                     *       "type": "log",
+                     *       "source": "Worker 03",
+                     *       "file": {
+                     *         "name": "review.md",
+                     *         "mediaType": "text/markdown",
+                     *         "bytes": 1536,
+                     *         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                     *       },
+                     *       "summary": "记录说明",
+                     *       "collectedAt": "2026-12-26T06:32:18Z",
+                     *       "findingIds": [
+                     *         "F-001"
+                     *       ],
+                     *       "starred": false,
+                     *       "state": "ready",
+                     *       "downloadable": true,
+                     *       "version": 3
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    previewEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 证据编号 */
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 预览证据 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "state": "ready",
+                     *       "text": "审计摘要已归档",
+                     *       "truncated": false,
+                     *       "reason": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    downloadEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 证据编号 */
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 下载归档副本 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Content-Disposition": components["headers"]["FileDisposition"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            410: components["responses"]["SOURCE_GONE"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listFindings: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 任务编号 */
+                taskId?: string;
+                /** @description 证据编号 */
+                evidenceId?: string;
+                /** @description 严重程度 */
+                severity?: "info" | "low" | "medium" | "high" | "critical";
+                /** @description 复核状态 */
+                status?: "candidate" | "verified" | "rejected";
+                /** @description 起始日，含当天 */
+                from?: string;
+                /** @description 截止日，含当天 */
+                to?: string;
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查询发现与统计 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "findingId": "F-001",
+                     *           "taskId": "TSK-2026-048",
+                     *           "title": "归档说明缺项",
+                     *           "severity": "medium",
+                     *           "status": "candidate",
+                     *           "summary": "记录说明",
+                     *           "advice": "补齐复核记录。",
+                     *           "evidenceIds": [
+                     *             "EV-034"
+                     *           ],
+                     *           "createdAt": "2026-12-26T06:32:18Z",
+                     *           "version": 3,
+                     *           "history": [],
+                     *           "staleReportIds": []
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null,
+                     *       "counts": {
+                     *         "info": 0,
+                     *         "low": 0,
+                     *         "medium": 1,
+                     *         "high": 0,
+                     *         "critical": 0
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["FindingPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 安全发现编号 */
+                findingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查看发现与历史 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "findingId": "F-001",
+                     *       "taskId": "TSK-2026-048",
+                     *       "title": "归档说明缺项",
+                     *       "severity": "medium",
+                     *       "status": "candidate",
+                     *       "summary": "记录说明",
+                     *       "advice": "补齐复核记录。",
+                     *       "evidenceIds": [
+                     *         "EV-034"
+                     *       ],
+                     *       "createdAt": "2026-12-26T06:32:18Z",
+                     *       "version": 3,
+                     *       "history": [],
+                     *       "staleReportIds": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Finding"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    reviewFinding: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 安全发现编号 */
+                findingId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 复核决定 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "status": "verified",
+                 *       "note": "对照归档内容确认。",
+                 *       "evidenceIds": [
+                 *         "EV-034"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["Verdict"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 提交人工复核 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "findingId": "F-001",
+                     *       "taskId": "TSK-2026-048",
+                     *       "title": "归档说明缺项",
+                     *       "severity": "medium",
+                     *       "status": "verified",
+                     *       "summary": "记录说明",
+                     *       "advice": "补齐复核记录。",
+                     *       "evidenceIds": [
+                     *         "EV-034"
+                     *       ],
+                     *       "createdAt": "2026-12-26T06:32:18Z",
+                     *       "version": 4,
+                     *       "history": [
+                     *         {
+                     *           "status": "verified",
+                     *           "note": "对照归档内容确认。",
+                     *           "evidenceIds": [
+                     *             "EV-034"
+                     *           ],
+                     *           "version": 4,
+                     *           "actor": "复核员",
+                     *           "reviewedAt": "2026-12-26T06:35:00Z"
+                     *         }
+                     *       ],
+                     *       "staleReportIds": [
+                     *         "rpt-48"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Finding"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED__REFERENCE_INVALID"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listReports: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 任务编号 */
+                taskId?: string;
+                /** @description 是否需要更新 */
+                stale?: boolean;
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 列出任务报告 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "taskId": "TSK-2026-048",
+                     *           "taskName": "文档站基线复核",
+                     *           "reportId": "rpt-48",
+                     *           "latestVersion": 2,
+                     *           "stale": true,
+                     *           "asOf": "2026-12-26T06:32:18Z",
+                     *           "jobId": null,
+                     *           "canGenerate": true,
+                     *           "reason": null
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReportHeadPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    generateReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已受理 · 生成或更新快照 */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "jobId": "gen-17",
+                     *       "taskId": "TSK-2026-048",
+                     *       "reportId": "rpt-48",
+                     *       "status": "queued",
+                     *       "version": null,
+                     *       "previousVersion": 2,
+                     *       "retryable": false,
+                     *       "reason": null,
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReportJob"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getReportJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 生成作业编号 */
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 核对作业状态 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "jobId": "gen-17",
+                     *       "taskId": "TSK-2026-048",
+                     *       "reportId": "rpt-48",
+                     *       "status": "succeeded",
+                     *       "version": 3,
+                     *       "previousVersion": 2,
+                     *       "retryable": false,
+                     *       "reason": null,
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReportJob"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 报告编号 */
+                reportId: string;
+                /** @description 报告快照版本 */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 预览指定版本 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "reportId": "rpt-48",
+                     *       "taskId": "TSK-2026-048",
+                     *       "version": 2,
+                     *       "asOf": "2026-12-26T06:35:00Z",
+                     *       "generatedAt": "2026-12-26T06:36:00Z",
+                     *       "task": {
+                     *         "taskId": "TSK-2026-048",
+                     *         "sessionId": "ses-01",
+                     *         "engagementId": "AUTH-048",
+                     *         "engagementName": "内部资料复核",
+                     *         "pendingApprovalIds": [
+                     *           "APR-012"
+                     *         ],
+                     *         "lastActivity": "已整理归档记录",
+                     *         "progressBasis": "已完成步骤占已规划步骤比例",
+                     *         "name": "文档站基线复核",
+                     *         "kind": "general",
+                     *         "status": "active",
+                     *         "progress": 42,
+                     *         "phase": "整理记录",
+                     *         "waitReason": null,
+                     *         "pendingApprovals": 1,
+                     *         "actions": [
+                     *           "pause",
+                     *           "end"
+                     *         ],
+                     *         "version": 3,
+                     *         "updatedAt": "2026-12-26T06:35:00Z"
+                     *       },
+                     *       "engagement": {
+                     *         "engagementId": "AUTH-048",
+                     *         "name": "内部资料复核",
+                     *         "version": 3,
+                     *         "validFrom": "2026-12-01",
+                     *         "validTo": "2026-12-31",
+                     *         "scope": "已归档文档集合",
+                     *         "exclusions": [
+                     *           "未发布资料"
+                     *         ],
+                     *         "policy": "confirm_write"
+                     *       },
+                     *       "sections": [
+                     *         {
+                     *           "title": "归档概览",
+                     *           "body": "本次共整理 1 项证据。",
+                     *           "links": [
+                     *             {
+                     *               "type": "task",
+                     *               "id": "TSK-2026-048",
+                     *               "label": "文档站基线复核"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "approvals": [
+                     *         {
+                     *           "approvalId": "APR-012",
+                     *           "sessionId": "ses-01",
+                     *           "taskId": "TSK-2026-048",
+                     *           "nodeId": "node-w03",
+                     *           "engagementId": "AUTH-048",
+                     *           "version": 3,
+                     *           "engagementVersion": 3,
+                     *           "title": "写入审计摘要",
+                     *           "initiator": "Worker 03",
+                     *           "scope": "归档目录",
+                     *           "preview": "归档摘要，共 3 项。",
+                     *           "status": "pending",
+                     *           "createdAt": "2026-12-26T06:32:18Z",
+                     *           "expiresAt": "2026-12-26T07:00:00Z",
+                     *           "serverTime": "2026-12-26T06:35:00Z",
+                     *           "result": null
+                     *         }
+                     *       ],
+                     *       "findings": [
+                     *         {
+                     *           "findingId": "F-001",
+                     *           "taskId": "TSK-2026-048",
+                     *           "title": "归档说明缺项",
+                     *           "severity": "medium",
+                     *           "status": "candidate",
+                     *           "summary": "记录说明",
+                     *           "advice": "补齐复核记录。",
+                     *           "evidenceIds": [
+                     *             "EV-034"
+                     *           ],
+                     *           "createdAt": "2026-12-26T06:32:18Z",
+                     *           "version": 3,
+                     *           "history": [],
+                     *           "staleReportIds": []
+                     *         }
+                     *       ],
+                     *       "evidence": [
+                     *         {
+                     *           "evidenceId": "EV-034",
+                     *           "taskId": "TSK-2026-048",
+                     *           "nodeId": "node-w03",
+                     *           "title": "脱敏审计日志",
+                     *           "type": "log",
+                     *           "source": "Worker 03",
+                     *           "file": {
+                     *             "name": "review.md",
+                     *             "mediaType": "text/markdown",
+                     *             "bytes": 1536,
+                     *             "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                     *           },
+                     *           "summary": "记录说明",
+                     *           "collectedAt": "2026-12-26T06:32:18Z",
+                     *           "findingIds": [
+                     *             "F-001"
+                     *           ],
+                     *           "starred": false,
+                     *           "state": "ready",
+                     *           "downloadable": true,
+                     *           "version": 3
+                     *         }
+                     *       ],
+                     *       "formats": [
+                     *         "json",
+                     *         "md"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReportSnapshot"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    downloadReport: {
+        parameters: {
+            query: {
+                /** @description json 为结构化快照，md 为 Markdown */
+                format: "json" | "md";
+            };
+            header?: never;
+            path: {
+                /** @description 报告编号 */
+                reportId: string;
+                /** @description 报告快照版本 */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 按预览版本下载 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Content-Disposition": components["headers"]["FileDisposition"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "reportId": "rpt-48",
+                     *       "taskId": "TSK-2026-048",
+                     *       "version": 2,
+                     *       "asOf": "2026-12-26T06:35:00Z",
+                     *       "generatedAt": "2026-12-26T06:36:00Z",
+                     *       "task": {
+                     *         "taskId": "TSK-2026-048",
+                     *         "sessionId": "ses-01",
+                     *         "engagementId": "AUTH-048",
+                     *         "engagementName": "内部资料复核",
+                     *         "pendingApprovalIds": [
+                     *           "APR-012"
+                     *         ],
+                     *         "lastActivity": "已整理归档记录",
+                     *         "progressBasis": "已完成步骤占已规划步骤比例",
+                     *         "name": "文档站基线复核",
+                     *         "kind": "general",
+                     *         "status": "active",
+                     *         "progress": 42,
+                     *         "phase": "整理记录",
+                     *         "waitReason": null,
+                     *         "pendingApprovals": 1,
+                     *         "actions": [
+                     *           "pause",
+                     *           "end"
+                     *         ],
+                     *         "version": 3,
+                     *         "updatedAt": "2026-12-26T06:35:00Z"
+                     *       },
+                     *       "engagement": {
+                     *         "engagementId": "AUTH-048",
+                     *         "name": "内部资料复核",
+                     *         "version": 3,
+                     *         "validFrom": "2026-12-01",
+                     *         "validTo": "2026-12-31",
+                     *         "scope": "已归档文档集合",
+                     *         "exclusions": [
+                     *           "未发布资料"
+                     *         ],
+                     *         "policy": "confirm_write"
+                     *       },
+                     *       "sections": [
+                     *         {
+                     *           "title": "归档概览",
+                     *           "body": "本次共整理 1 项证据。",
+                     *           "links": [
+                     *             {
+                     *               "type": "task",
+                     *               "id": "TSK-2026-048",
+                     *               "label": "文档站基线复核"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "approvals": [
+                     *         {
+                     *           "approvalId": "APR-012",
+                     *           "sessionId": "ses-01",
+                     *           "taskId": "TSK-2026-048",
+                     *           "nodeId": "node-w03",
+                     *           "engagementId": "AUTH-048",
+                     *           "version": 3,
+                     *           "engagementVersion": 3,
+                     *           "title": "写入审计摘要",
+                     *           "initiator": "Worker 03",
+                     *           "scope": "归档目录",
+                     *           "preview": "归档摘要，共 3 项。",
+                     *           "status": "pending",
+                     *           "createdAt": "2026-12-26T06:32:18Z",
+                     *           "expiresAt": "2026-12-26T07:00:00Z",
+                     *           "serverTime": "2026-12-26T06:35:00Z",
+                     *           "result": null
+                     *         }
+                     *       ],
+                     *       "findings": [
+                     *         {
+                     *           "findingId": "F-001",
+                     *           "taskId": "TSK-2026-048",
+                     *           "title": "归档说明缺项",
+                     *           "severity": "medium",
+                     *           "status": "candidate",
+                     *           "summary": "记录说明",
+                     *           "advice": "补齐复核记录。",
+                     *           "evidenceIds": [
+                     *             "EV-034"
+                     *           ],
+                     *           "createdAt": "2026-12-26T06:32:18Z",
+                     *           "version": 3,
+                     *           "history": [],
+                     *           "staleReportIds": []
+                     *         }
+                     *       ],
+                     *       "evidence": [
+                     *         {
+                     *           "evidenceId": "EV-034",
+                     *           "taskId": "TSK-2026-048",
+                     *           "nodeId": "node-w03",
+                     *           "title": "脱敏审计日志",
+                     *           "type": "log",
+                     *           "source": "Worker 03",
+                     *           "file": {
+                     *             "name": "review.md",
+                     *             "mediaType": "text/markdown",
+                     *             "bytes": 1536,
+                     *             "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                     *           },
+                     *           "summary": "记录说明",
+                     *           "collectedAt": "2026-12-26T06:32:18Z",
+                     *           "findingIds": [
+                     *             "F-001"
+                     *           ],
+                     *           "starred": false,
+                     *           "state": "ready",
+                     *           "downloadable": true,
+                     *           "version": 3
+                     *         }
+                     *       ],
+                     *       "formats": [
+                     *         "json",
+                     *         "md"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReportSnapshot"];
+                    /**
+                     * @example # 文档站基线复核
+                     *
+                     *     ## 归档概览
+                     *
+                     *     本次共整理 1 项证据。
+                     */
+                    "text/markdown": string;
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    updateTaskConfig: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 修改或恢复任务配置 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "mode": "custom",
+                 *       "defaultsVersion": 3,
+                 *       "overrides": {
+                 *         "budget": {
+                 *           "workers": 4
+                 *         }
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["TaskConfigChange"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 调整或恢复任务配置 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "clientRequestId": "create-049-a",
+                     *       "task": {
+                     *         "taskId": "TSK-2026-048",
+                     *         "sessionId": "ses-01",
+                     *         "engagementId": "AUTH-048",
+                     *         "engagementName": "内部资料复核",
+                     *         "pendingApprovalIds": [],
+                     *         "lastActivity": "已整理归档记录",
+                     *         "progressBasis": "已完成步骤占已规划步骤比例",
+                     *         "name": "文档站基线复核",
+                     *         "kind": "general",
+                     *         "status": "draft",
+                     *         "progress": 0,
+                     *         "phase": "待开始",
+                     *         "waitReason": null,
+                     *         "pendingApprovals": 0,
+                     *         "actions": [
+                     *           "start",
+                     *           "configure"
+                     *         ],
+                     *         "version": 4,
+                     *         "updatedAt": "2026-12-26T06:35:00Z"
+                     *       },
+                     *       "objective": "核对文档清单，整理已归档记录的差异。",
+                     *       "engagement": {
+                     *         "engagementId": "AUTH-048",
+                     *         "name": "内部资料复核",
+                     *         "version": 3,
+                     *         "validFrom": "2026-12-01",
+                     *         "validTo": "2026-12-31",
+                     *         "scope": "已归档文档集合",
+                     *         "exclusions": [
+                     *           "未发布资料"
+                     *         ],
+                     *         "policy": "confirm_write"
+                     *       },
+                     *       "config": {
+                     *         "defaultsVersion": 3,
+                     *         "modelSnapshots": [
+                     *           {
+                     *             "providerId": "prov-local",
+                     *             "modelId": "local.a",
+                     *             "providerName": "本地示例",
+                     *             "modelName": "Local A"
+                     *           }
+                     *         ],
+                     *         "source": "custom",
+                     *         "models": {
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "parameters": {
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         },
+                     *         "budget": {
+                     *           "workers": 4,
+                     *           "turns": 40,
+                     *           "calls": 100
+                     *         },
+                     *         "unavailableModelIds": []
+                     *       },
+                     *       "attachmentIds": [
+                     *         "file-02"
+                     *       ],
+                     *       "sourceMessageId": "msg-12",
+                     *       "createdAt": "2026-12-26T06:32:18Z",
+                     *       "endedAt": null,
+                     *       "endReason": null,
+                     *       "sessionPolicy": {
+                     *         "approvalMode": "human",
+                     *         "loopMode": "single",
+                     *         "maxLoopIterations": 8,
+                     *         "budgetEnvelope": {
+                     *           "maxTotalTurns": 45,
+                     *           "maxTotalToolCalls": 240,
+                     *           "maxTopups": 2
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TaskDetail"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STALE_OPTIONS__STATE_CHANGED"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    exportApprovals: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 任务编号 */
+                taskId?: string;
+                /** @description 会话编号 */
+                sessionId?: string;
+                /** @description 拓扑节点编号 */
+                nodeId?: string;
+                /** @description 业务授权编号 */
+                engagementId?: string;
+                /** @description 审批状态，省略含所有状态 */
+                status?: "pending" | "approved" | "denied" | "expired" | "cancelled";
+                /** @description 起始日，含当天 */
+                from?: string;
+                /** @description 截止日，含当天 */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 导出审批记录 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Content-Disposition": components["headers"]["FileDisposition"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "approvalId": "APR-012",
+                     *         "sessionId": "ses-01",
+                     *         "taskId": "TSK-2026-048",
+                     *         "nodeId": "node-w03",
+                     *         "engagementId": "AUTH-048",
+                     *         "version": 3,
+                     *         "engagementVersion": 3,
+                     *         "title": "写入审计摘要",
+                     *         "initiator": "Worker 03",
+                     *         "scope": "归档目录",
+                     *         "preview": "归档摘要，共 3 项。",
+                     *         "status": "pending",
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "expiresAt": "2026-12-26T07:00:00Z",
+                     *         "serverTime": "2026-12-26T06:35:00Z",
+                     *         "result": null
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Approval"][];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    starEvidence: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 证据编号 */
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 收藏状态 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "starred": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["Bookmark"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 收藏或取消收藏 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "evidenceId": "EV-034",
+                     *       "taskId": "TSK-2026-048",
+                     *       "nodeId": "node-w03",
+                     *       "title": "脱敏审计日志",
+                     *       "type": "log",
+                     *       "source": "Worker 03",
+                     *       "file": {
+                     *         "name": "review.md",
+                     *         "mediaType": "text/markdown",
+                     *         "bytes": 1536,
+                     *         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                     *       },
+                     *       "summary": "记录说明",
+                     *       "collectedAt": "2026-12-26T06:32:18Z",
+                     *       "findingIds": [
+                     *         "F-001"
+                     *       ],
+                     *       "starred": true,
+                     *       "state": "ready",
+                     *       "downloadable": true,
+                     *       "version": 4
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    exportEvidence: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 任务编号 */
+                taskId?: string;
+                /** @description 拓扑节点编号 */
+                nodeId?: string;
+                /** @description 安全发现编号 */
+                findingId?: string;
+                /** @description 省略不限，true 仅收藏，false 仅未收藏 */
+                starred?: boolean;
+                /** @description 快照、文档、日志或结构化数据 */
+                type?: "snapshot" | "document" | "log" | "structured";
+                /** @description 是否已关联发现 */
+                linked?: boolean;
+                /** @description 起始日，含当天 */
+                from?: string;
+                /** @description 截止日，含当天 */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 导出证据清单 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Content-Disposition": components["headers"]["FileDisposition"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "evidenceId": "EV-034",
+                     *         "taskId": "TSK-2026-048",
+                     *         "nodeId": "node-w03",
+                     *         "title": "脱敏审计日志",
+                     *         "type": "log",
+                     *         "source": "Worker 03",
+                     *         "file": {
+                     *           "name": "review.md",
+                     *           "mediaType": "text/markdown",
+                     *           "bytes": 1536,
+                     *           "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                     *         },
+                     *         "summary": "记录说明",
+                     *         "collectedAt": "2026-12-26T06:32:18Z",
+                     *         "findingIds": [
+                     *           "F-001"
+                     *         ],
+                     *         "starred": false,
+                     *         "state": "ready",
+                     *         "downloadable": true,
+                     *         "version": 3
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Evidence"][];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    exportFindings: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 任务编号 */
+                taskId?: string;
+                /** @description 证据编号 */
+                evidenceId?: string;
+                /** @description 严重程度 */
+                severity?: "info" | "low" | "medium" | "high" | "critical";
+                /** @description 复核状态 */
+                status?: "candidate" | "verified" | "rejected";
+                /** @description 起始日，含当天 */
+                from?: string;
+                /** @description 截止日，含当天 */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 导出发现 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Content-Disposition": components["headers"]["FileDisposition"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "findingId": "F-001",
+                     *         "taskId": "TSK-2026-048",
+                     *         "title": "归档说明缺项",
+                     *         "severity": "medium",
+                     *         "status": "candidate",
+                     *         "summary": "记录说明",
+                     *         "advice": "补齐复核记录。",
+                     *         "evidenceIds": [
+                     *           "EV-034"
+                     *         ],
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "version": 3,
+                     *         "history": [],
+                     *         "staleReportIds": []
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Finding"][];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    bindAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 会话编号 */
+                sessionId: string;
+                /** @description 会话附件编号 */
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 附件引用集合 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "taskIds": [
+                 *         "TSK-2026-048"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["TaskBindings"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 保存附件引用 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "attachmentId": "file-02",
+                     *       "sessionId": "ses-01",
+                     *       "file": {
+                     *         "name": "review.md",
+                     *         "mediaType": "text/markdown",
+                     *         "bytes": 1536,
+                     *         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                     *       },
+                     *       "taskIds": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "createdAt": "2026-12-26T06:32:18Z",
+                     *       "version": 4
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED__REFERENCE_INVALID"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getIntent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+                /** @description 执行意图编号 */
+                intentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查看意图 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "intentId": "INT-011",
+                     *       "taskId": "TSK-2026-048",
+                     *       "nodeId": "node-w03",
+                     *       "round": 2,
+                     *       "title": "文档站基线复核",
+                     *       "summary": "记录说明",
+                     *       "links": [
+                     *         {
+                     *           "type": "task",
+                     *           "id": "TSK-2026-048",
+                     *           "label": "文档站基线复核"
+                     *         }
+                     *       ],
+                     *       "version": 3,
+                     *       "updatedAt": "2026-12-26T06:32:18Z",
+                     *       "status": "blocked",
+                     *       "reason": "记录说明",
+                     *       "dependsOn": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Intent"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+                /** @description 事实编号 */
+                factId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查看事实 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "factId": "FACT-016",
+                     *       "taskId": "TSK-2026-048",
+                     *       "nodeId": "node-w03",
+                     *       "round": 2,
+                     *       "title": "文档站基线复核",
+                     *       "summary": "记录说明",
+                     *       "links": [
+                     *         {
+                     *           "type": "task",
+                     *           "id": "TSK-2026-048",
+                     *           "label": "文档站基线复核"
+                     *         }
+                     *       ],
+                     *       "version": 3,
+                     *       "updatedAt": "2026-12-26T06:32:18Z",
+                     *       "source": "operator_input",
+                     *       "confidence": "observed",
+                     *       "evidenceIds": [
+                     *         "EV-034"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Fact"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    addTaskNote: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 任务编号 */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 任务备注 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "text": "记录说明"
+                 *     }
+                 */
+                "application/json": components["schemas"]["TaskNote"];
+            };
+        };
+        responses: {
+            /** @description 已创建 · 添加任务备注 */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "taskId": "TSK-2026-048",
+                     *       "eventId": "evt-109",
+                     *       "kind": "note",
+                     *       "actor": "操作员",
+                     *       "summary": "记录说明",
+                     *       "occurredAt": "2026-12-26T06:32:18Z",
+                     *       "links": [
+                     *         {
+                     *           "type": "task",
+                     *           "id": "TSK-2026-048",
+                     *           "label": "文档站基线复核"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getEngagement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 业务授权编号 */
+                engagementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查看业务授权 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "engagementId": "AUTH-048",
+                     *       "name": "内部资料复核",
+                     *       "owner": "文档组",
+                     *       "scope": "已归档文档集合",
+                     *       "exclusions": [
+                     *         "未发布资料"
+                     *       ],
+                     *       "validFrom": "2026-12-01",
+                     *       "validTo": "2026-12-31",
+                     *       "policy": "confirm_write",
+                     *       "version": 3,
+                     *       "status": "active",
+                     *       "usable": true,
+                     *       "reason": null,
+                     *       "taskIds": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:32:18Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Engagement"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    updateEngagement: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 业务授权编号 */
+                engagementId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 业务授权登记内容 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "内部资料复核",
+                 *       "owner": "文档组",
+                 *       "scope": "已归档文档集合",
+                 *       "exclusions": [
+                 *         "未发布资料"
+                 *       ],
+                 *       "validFrom": "2026-12-01",
+                 *       "validTo": "2026-12-31",
+                 *       "policy": "confirm_write"
+                 *     }
+                 */
+                "application/json": components["schemas"]["EngagementInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 更新业务授权 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "engagementId": "AUTH-048",
+                     *       "name": "内部资料复核",
+                     *       "owner": "文档组",
+                     *       "scope": "已归档文档集合",
+                     *       "exclusions": [
+                     *         "未发布资料"
+                     *       ],
+                     *       "validFrom": "2026-12-01",
+                     *       "validTo": "2026-12-31",
+                     *       "policy": "confirm_write",
+                     *       "version": 4,
+                     *       "status": "active",
+                     *       "usable": true,
+                     *       "reason": null,
+                     *       "taskIds": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:32:18Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Engagement"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    setEngagementEnabled: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 业务授权编号 */
+                engagementId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 启用状态 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "enabled": false
+                 *     }
+                 */
+                "application/json": components["schemas"]["Enabled"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 停用或恢复 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "engagementId": "AUTH-048",
+                     *       "name": "内部资料复核",
+                     *       "owner": "文档组",
+                     *       "scope": "已归档文档集合",
+                     *       "exclusions": [
+                     *         "未发布资料"
+                     *       ],
+                     *       "validFrom": "2026-12-01",
+                     *       "validTo": "2026-12-31",
+                     *       "policy": "confirm_write",
+                     *       "version": 4,
+                     *       "status": "disabled",
+                     *       "usable": false,
+                     *       "reason": "已停用",
+                     *       "taskIds": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:32:18Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Engagement"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getEngagementHistory: {
+        parameters: {
+            query?: {
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 业务授权编号 */
+                engagementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 回查授权变更 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "snapshot": {
+                     *             "engagementId": "AUTH-048",
+                     *             "name": "内部资料复核",
+                     *             "owner": "文档组",
+                     *             "scope": "已归档文档集合",
+                     *             "exclusions": [
+                     *               "未发布资料"
+                     *             ],
+                     *             "validFrom": "2026-12-01",
+                     *             "validTo": "2026-12-31",
+                     *             "policy": "confirm_write",
+                     *             "version": 3,
+                     *             "status": "active",
+                     *             "usable": true,
+                     *             "reason": null,
+                     *             "taskIds": [
+                     *               "TSK-2026-048"
+                     *             ],
+                     *             "updatedAt": "2026-12-26T06:32:18Z"
+                     *           },
+                     *           "action": "edited",
+                     *           "actor": "资料组",
+                     *           "occurredAt": "2026-12-26T06:32:18Z"
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EngagementChangePage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 载入分类 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "categoryId": "cat-2",
+                     *         "name": "复核方法",
+                     *         "count": 1
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Category"][];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    createCategory: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 新增分类 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "复核方法"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CategoryInput"];
+            };
+        };
+        responses: {
+            /** @description 已创建 · 创建分类 */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "categoryId": "cat-2",
+                     *       "name": "复核方法",
+                     *       "count": 0
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Category"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listDocuments: {
+        parameters: {
+            query?: {
+                /** @description 按编号、名称或摘要模糊匹配，省略时不限制 */
+                query?: string;
+                /** @description 知识分类编号 */
+                categoryId?: string;
+                /** @description 任务编号 */
+                taskId?: string;
+                /** @description 安全发现编号 */
+                findingId?: string;
+                /** @description 证据编号 */
+                evidenceId?: string;
+                /** @description 省略不限，true 仅收藏，false 仅未收藏 */
+                starred?: boolean;
+                /** @description 精确标签 */
+                tag?: string;
+                /** @description true 仅归档，false 仅在用 */
+                archived?: boolean;
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 检索文档 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "documentId": "doc-7",
+                     *           "version": 3,
+                     *           "current": {
+                     *             "documentId": "doc-7",
+                     *             "revision": 2,
+                     *             "title": "归档规范",
+                     *             "categoryId": "cat-2",
+                     *             "tags": [
+                     *               "复核"
+                     *             ],
+                     *             "body": "## 归档说明\n- 复核已保存的资料",
+                     *             "sources": [
+                     *               {
+                     *                 "type": "evidence",
+                     *                 "id": "EV-034",
+                     *                 "taskId": "TSK-2026-048"
+                     *               }
+                     *             ],
+                     *             "createdAt": "2026-12-26T06:32:18Z",
+                     *             "restoredFrom": null
+                     *           },
+                     *           "archived": false,
+                     *           "starred": false,
+                     *           "referencedBy": [
+                     *             "TSK-2026-048"
+                     *           ],
+                     *           "updatedAt": "2026-12-26T06:35:00Z"
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DocumentPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    createDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 知识文档完整内容 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "归档规范",
+                 *       "categoryId": "cat-2",
+                 *       "tags": [
+                 *         "复核"
+                 *       ],
+                 *       "body": "## 归档说明\n- 复核已保存的资料",
+                 *       "sources": [
+                 *         {
+                 *           "type": "evidence",
+                 *           "id": "EV-034",
+                 *           "taskId": "TSK-2026-048"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["DocumentInput"];
+            };
+        };
+        responses: {
+            /** @description 已创建 · 保存新文档 */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "documentId": "doc-7",
+                     *       "version": 1,
+                     *       "current": {
+                     *         "documentId": "doc-7",
+                     *         "revision": 1,
+                     *         "title": "归档规范",
+                     *         "categoryId": "cat-2",
+                     *         "tags": [
+                     *           "复核"
+                     *         ],
+                     *         "body": "## 归档说明\n- 复核已保存的资料",
+                     *         "sources": [
+                     *           {
+                     *             "type": "evidence",
+                     *             "id": "EV-034",
+                     *             "taskId": "TSK-2026-048"
+                     *           }
+                     *         ],
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "restoredFrom": null
+                     *       },
+                     *       "archived": false,
+                     *       "starred": false,
+                     *       "referencedBy": [],
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED__REFERENCE_INVALID"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    parseMarkdown: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 导入表单 */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["MarkdownImport"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 导入 Markdown 草稿 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "title": "归档规范",
+                     *       "body": "## 归档说明\n- 复核已保存的资料",
+                     *       "warnings": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ImportedDraft"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            413: components["responses"]["FILE_TOO_LARGE"];
+            415: components["responses"]["UNSUPPORTED_MEDIA"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 阅读最新文档 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "documentId": "doc-7",
+                     *       "version": 3,
+                     *       "current": {
+                     *         "documentId": "doc-7",
+                     *         "revision": 2,
+                     *         "title": "归档规范",
+                     *         "categoryId": "cat-2",
+                     *         "tags": [
+                     *           "复核"
+                     *         ],
+                     *         "body": "## 归档说明\n- 复核已保存的资料",
+                     *         "sources": [
+                     *           {
+                     *             "type": "evidence",
+                     *             "id": "EV-034",
+                     *             "taskId": "TSK-2026-048"
+                     *           }
+                     *         ],
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "restoredFrom": null
+                     *       },
+                     *       "archived": false,
+                     *       "starred": false,
+                     *       "referencedBy": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    editDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 知识文档完整内容 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "归档规范",
+                 *       "categoryId": "cat-2",
+                 *       "tags": [
+                 *         "复核"
+                 *       ],
+                 *       "body": "## 归档说明\n- 复核已保存的资料",
+                 *       "sources": [
+                 *         {
+                 *           "type": "evidence",
+                 *           "id": "EV-034",
+                 *           "taskId": "TSK-2026-048"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["DocumentInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 保存文档修改 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "documentId": "doc-7",
+                     *       "version": 4,
+                     *       "current": {
+                     *         "documentId": "doc-7",
+                     *         "revision": 3,
+                     *         "title": "归档规范",
+                     *         "categoryId": "cat-2",
+                     *         "tags": [
+                     *           "复核"
+                     *         ],
+                     *         "body": "## 归档说明\n- 复核已保存的资料",
+                     *         "sources": [
+                     *           {
+                     *             "type": "evidence",
+                     *             "id": "EV-034",
+                     *             "taskId": "TSK-2026-048"
+                     *           }
+                     *         ],
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "restoredFrom": null
+                     *       },
+                     *       "archived": false,
+                     *       "starred": false,
+                     *       "referencedBy": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED__REFERENCE_INVALID"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    listRevisions: {
+        parameters: {
+            query?: {
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查看修订历史 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "documentId": "doc-7",
+                     *           "revision": 2,
+                     *           "title": "归档规范",
+                     *           "categoryId": "cat-2",
+                     *           "tags": [
+                     *             "复核"
+                     *           ],
+                     *           "body": "## 归档说明\n- 复核已保存的资料",
+                     *           "sources": [
+                     *             {
+                     *               "type": "evidence",
+                     *               "id": "EV-034",
+                     *               "taskId": "TSK-2026-048"
+                     *             }
+                     *           ],
+                     *           "createdAt": "2026-12-26T06:32:18Z",
+                     *           "restoredFrom": null
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RevisionPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+                /** @description 指定知识修订号 */
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 打开历史引用 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "documentId": "doc-7",
+                     *       "revision": 2,
+                     *       "title": "归档规范",
+                     *       "categoryId": "cat-2",
+                     *       "tags": [
+                     *         "复核"
+                     *       ],
+                     *       "body": "## 归档说明\n- 复核已保存的资料",
+                     *       "sources": [
+                     *         {
+                     *           "type": "evidence",
+                     *           "id": "EV-034",
+                     *           "taskId": "TSK-2026-048"
+                     *         }
+                     *       ],
+                     *       "createdAt": "2026-12-26T06:32:18Z",
+                     *       "restoredFrom": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Revision"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            410: components["responses"]["SOURCE_GONE"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    restoreRevision: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+                /** @description 指定知识修订号 */
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 从历史恢复 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "documentId": "doc-7",
+                     *       "version": 4,
+                     *       "current": {
+                     *         "documentId": "doc-7",
+                     *         "revision": 3,
+                     *         "title": "归档规范",
+                     *         "categoryId": "cat-2",
+                     *         "tags": [
+                     *           "复核"
+                     *         ],
+                     *         "body": "## 归档说明\n- 复核已保存的资料",
+                     *         "sources": [
+                     *           {
+                     *             "type": "evidence",
+                     *             "id": "EV-034",
+                     *             "taskId": "TSK-2026-048"
+                     *           }
+                     *         ],
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "restoredFrom": 2
+                     *       },
+                     *       "archived": false,
+                     *       "starred": false,
+                     *       "referencedBy": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED"];
+            410: components["responses"]["SOURCE_GONE"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    archiveDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 知识归档标记 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "archived": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["ArchiveFlag"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 归档或恢复文档 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "documentId": "doc-7",
+                     *       "version": 4,
+                     *       "current": {
+                     *         "documentId": "doc-7",
+                     *         "revision": 2,
+                     *         "title": "归档规范",
+                     *         "categoryId": "cat-2",
+                     *         "tags": [
+                     *           "复核"
+                     *         ],
+                     *         "body": "## 归档说明\n- 复核已保存的资料",
+                     *         "sources": [
+                     *           {
+                     *             "type": "evidence",
+                     *             "id": "EV-034",
+                     *             "taskId": "TSK-2026-048"
+                     *           }
+                     *         ],
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "restoredFrom": null
+                     *       },
+                     *       "archived": true,
+                     *       "starred": false,
+                     *       "referencedBy": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    starDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 收藏状态 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "starred": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["Bookmark"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 切换知识收藏 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "documentId": "doc-7",
+                     *       "version": 4,
+                     *       "current": {
+                     *         "documentId": "doc-7",
+                     *         "revision": 2,
+                     *         "title": "归档规范",
+                     *         "categoryId": "cat-2",
+                     *         "tags": [
+                     *           "复核"
+                     *         ],
+                     *         "body": "## 归档说明\n- 复核已保存的资料",
+                     *         "sources": [
+                     *           {
+                     *             "type": "evidence",
+                     *             "id": "EV-034",
+                     *             "taskId": "TSK-2026-048"
+                     *           }
+                     *         ],
+                     *         "createdAt": "2026-12-26T06:32:18Z",
+                     *         "restoredFrom": null
+                     *       },
+                     *       "archived": false,
+                     *       "starred": true,
+                     *       "referencedBy": [
+                     *         "TSK-2026-048"
+                     *       ],
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    downloadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 知识文档编号 */
+                documentId: string;
+                /** @description 指定知识修订号 */
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 导出知识文档 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Content-Disposition": components["headers"]["FileDisposition"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example # 归档规范
+                     *
+                     *     ## 归档说明
+                     *     - 复核已保存的资料
+                     */
+                    "text/markdown": string;
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            410: components["responses"]["SOURCE_GONE"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    validateProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 服务商配置 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "providerId": "prov-local",
+                 *       "name": "本地示例",
+                 *       "protocol": "openai_compatible",
+                 *       "endpoint": "https://models.example.test/v1",
+                 *       "credentialRef": "workspace-model",
+                 *       "enabled": true,
+                 *       "models": [
+                 *         {
+                 *           "modelId": "local.a",
+                 *           "name": "Local A",
+                 *           "remoteName": "local-a",
+                 *           "enabled": true
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["Provider"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 检查服务商草稿 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "valid": true,
+                     *       "fields": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProviderCheck"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    previewSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 待预检的配置变化 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "action": "save",
+                 *       "provider": {
+                 *         "providerId": "prov-local",
+                 *         "name": "本地示例",
+                 *         "protocol": "openai_compatible",
+                 *         "endpoint": "https://models.example.test/v1",
+                 *         "credentialRef": "workspace-model",
+                 *         "enabled": true,
+                 *         "models": [
+                 *           {
+                 *             "modelId": "local.a",
+                 *             "name": "Local A",
+                 *             "remoteName": "local-a",
+                 *             "enabled": true
+                 *           }
+                 *         ]
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ImpactInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 预览设置变更 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 3,
+                     *       "affectedSlots": [],
+                     *       "affectedTaskIds": [],
+                     *       "alternatives": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "modelId": "local.a",
+                     *           "label": "Local A",
+                     *           "available": true,
+                     *           "reason": null
+                     *         }
+                     *       ],
+                     *       "blockingReasons": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SettingsImpact"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    createProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 服务商配置 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "providerId": "prov-local",
+                 *       "name": "本地示例",
+                 *       "protocol": "openai_compatible",
+                 *       "endpoint": "https://models.example.test/v1",
+                 *       "credentialRef": "workspace-model",
+                 *       "enabled": true,
+                 *       "models": [
+                 *         {
+                 *           "modelId": "local.a",
+                 *           "name": "Local A",
+                 *           "remoteName": "local-a",
+                 *           "enabled": true
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["Provider"];
+            };
+        };
+        responses: {
+            /** @description 已创建 · 添加服务商 */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 4,
+                     *       "defaultsVersion": 4,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED__MODEL_IN_USE"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    saveProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 模型服务商编号 */
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 服务商与替换方案 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "provider": {
+                 *         "providerId": "prov-local",
+                 *         "name": "本地示例",
+                 *         "protocol": "openai_compatible",
+                 *         "endpoint": "https://models.example.test/v1",
+                 *         "credentialRef": "workspace-model",
+                 *         "enabled": true,
+                 *         "models": [
+                 *           {
+                 *             "modelId": "local.a",
+                 *             "name": "Local A",
+                 *             "remoteName": "local-a",
+                 *             "enabled": true
+                 *           }
+                 *         ]
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["SaveProvider"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 修改服务商与模型 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 4,
+                     *       "defaultsVersion": 4,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__MODEL_IN_USE"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    removeProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 模型服务商编号 */
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 移除及替换方案 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "replacements": {
+                 *         "shared": "other.b",
+                 *         "pi": "other.b",
+                 *         "planner": "other.b",
+                 *         "worker": "other.b"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["RemoveProvider"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 移除服务商 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 4,
+                     *       "defaultsVersion": 4,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "other",
+                     *           "name": "另一示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "other.b",
+                     *               "name": "Local B",
+                     *               "remoteName": "local-b",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "other.b",
+                     *           "pi": "other.b",
+                     *           "planner": "other.b",
+                     *           "worker": "other.b"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__MODEL_IN_USE"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    saveAllocation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 模型选择方案 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "mode": "shared",
+                 *       "assignment": {
+                 *         "shared": "local.a",
+                 *         "pi": "local.a",
+                 *         "planner": "local.a",
+                 *         "worker": "local.a"
+                 *       },
+                 *       "options": {
+                 *         "shared": {
+                 *           "temperature": 0.3,
+                 *           "maxTokens": 4096
+                 *         },
+                 *         "pi": {
+                 *           "temperature": 0.3,
+                 *           "maxTokens": 4096
+                 *         },
+                 *         "planner": {
+                 *           "temperature": 0.3,
+                 *           "maxTokens": 4096
+                 *         },
+                 *         "worker": {
+                 *           "temperature": 0.3,
+                 *           "maxTokens": 4096
+                 *         }
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["Allocation"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 保存模型分配与参数 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 4,
+                     *       "defaultsVersion": 4,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__MODEL_IN_USE"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    saveDefaults: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 任务预算上限 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "workers": 3,
+                 *       "turns": 40,
+                 *       "calls": 100
+                 *     }
+                 */
+                "application/json": components["schemas"]["Budget"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 更新新任务默认预算 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 4,
+                     *       "defaultsVersion": 4,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    savePreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 界面及通知偏好 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "start": "dash",
+                 *       "motion": true,
+                 *       "chatOpen": true,
+                 *       "recents": true,
+                 *       "shortcut": "enter",
+                 *       "notifyReview": true,
+                 *       "notifyIssue": true,
+                 *       "notifyExpiry": true,
+                 *       "badge": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["Preferences"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 更新界面与通知偏好 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 4,
+                     *       "defaultsVersion": 3,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    resetSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+                /** @description 已读取的资源版本，十进制整数加双引号 */
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 恢复初始设置 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 4,
+                     *       "defaultsVersion": 4,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__MODEL_IN_USE"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    exportSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 导出设置副本 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Content-Disposition": components["headers"]["FileDisposition"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 3,
+                     *       "defaultsVersion": 3,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 40,
+                     *         "calls": 100
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    markRead: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 同一次操作的唯一键，重查后重试沿用 */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 标记已读范围 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "notificationIds": [
+                 *         "nt-80"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["MarkRead"];
+            };
+        };
+        responses: {
+            /** @description 成功 · 标记已读 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "notificationIds": [
+                     *         "nt-80"
+                     *       ],
+                     *       "unreadCount": 0
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReadResult"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getTrend: {
+        parameters: {
+            query?: {
+                /** @description 窗口长度，单位天 */
+                days?: 7 | 14;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 切换采集趋势 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "points": [
+                     *         {
+                     *           "date": "2026-12-20",
+                     *           "evidence": 0,
+                     *           "facts": 0
+                     *         },
+                     *         {
+                     *           "date": "2026-12-21",
+                     *           "evidence": 0,
+                     *           "facts": 0
+                     *         },
+                     *         {
+                     *           "date": "2026-12-22",
+                     *           "evidence": 0,
+                     *           "facts": 0
+                     *         },
+                     *         {
+                     *           "date": "2026-12-23",
+                     *           "evidence": 0,
+                     *           "facts": 0
+                     *         },
+                     *         {
+                     *           "date": "2026-12-24",
+                     *           "evidence": 0,
+                     *           "facts": 0
+                     *         },
+                     *         {
+                     *           "date": "2026-12-25",
+                     *           "evidence": 0,
+                     *           "facts": 0
+                     *         },
+                     *         {
+                     *           "date": "2026-12-26",
+                     *           "evidence": 1,
+                     *           "facts": 1
+                     *         }
+                     *       ],
+                     *       "evidence": 1,
+                     *       "facts": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Trend"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getTodos: {
+        parameters: {
+            query?: {
+                /** @description 仅显示指定类型 */
+                kind?: "approval" | "finding" | "expiry";
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 查看我的待办 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "kind": "approval",
+                     *           "title": "待审批 · 写入审计摘要",
+                     *           "target": {
+                     *             "type": "approval",
+                     *             "id": "APR-012",
+                     *             "label": "写入审计摘要"
+                     *           },
+                     *           "dueAt": "2026-12-26T07:00:00Z"
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TodoPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    searchWorkspace: {
+        parameters: {
+            query: {
+                /** @description 非空关键词 */
+                query: string;
+                /** @description 限制结果类型 */
+                type?: "session" | "task" | "engagement" | "approval" | "evidence" | "finding" | "document" | "node" | "fact" | "report" | "settings";
+                /** @description 单页条数 */
+                limit?: number;
+                /** @description 相同筛选和排序的下一页游标，首页省略 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 · 全局检索 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "type": "task",
+                     *           "id": "TSK-2026-048",
+                     *           "title": "文档站基线复核",
+                     *           "snippet": "记录说明"
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "nextCursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SearchHitPage"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getApprovalSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "autoApprove": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApprovalSetting"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    setApprovalSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 全局自动审批开关 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "autoApprove": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApprovalSetting"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "autoApprove": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApprovalSetting"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getSetupStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 首次安装引导状态 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "needsSetup": true,
+                     *       "settingsVersion": 1,
+                     *       "defaultsVersion": 1,
+                     *       "providerCount": 0,
+                     *       "availableModelCount": 0,
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 15,
+                     *         "calls": 70
+                     *       },
+                     *       "steps": [
+                     *         {
+                     *           "key": "provider",
+                     *           "title": "配置模型服务商",
+                     *           "done": false
+                     *         },
+                     *         {
+                     *           "key": "allocation",
+                     *           "title": "分配任务模型",
+                     *           "done": false
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SetupStatus"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    completeSetup: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "provider": {
+                 *         "providerId": "local-gateway",
+                 *         "name": "本地混合网关",
+                 *         "protocol": "openai_compatible",
+                 *         "endpoint": "http://127.0.0.1:3425/v1",
+                 *         "credentialRef": "local-lab-gateway",
+                 *         "enabled": true,
+                 *         "models": [
+                 *           {
+                 *             "modelId": "auto/deepseek-v4.1-flash",
+                 *             "name": "DeepSeek V4.1 Flash",
+                 *             "remoteName": "auto/deepseek-v4.1-flash",
+                 *             "enabled": true
+                 *           }
+                 *         ]
+                 *       },
+                 *       "allocation": {
+                 *         "mode": "shared",
+                 *         "assignment": {
+                 *           "shared": "local-gateway/auto/deepseek-v4.1-flash",
+                 *           "pi": "local-gateway/auto/deepseek-v4.1-flash",
+                 *           "planner": "local-gateway/auto/deepseek-v4.1-flash",
+                 *           "worker": "local-gateway/auto/deepseek-v4.1-flash"
+                 *         },
+                 *         "options": {
+                 *           "shared": {
+                 *             "temperature": 0.3,
+                 *             "maxTokens": 4096
+                 *           },
+                 *           "pi": {
+                 *             "temperature": 0.3,
+                 *             "maxTokens": 4096
+                 *           },
+                 *           "planner": {
+                 *             "temperature": 0.3,
+                 *             "maxTokens": 4096
+                 *           },
+                 *           "worker": {
+                 *             "temperature": 0.3,
+                 *             "maxTokens": 4096
+                 *           }
+                 *         }
+                 *       },
+                 *       "defaults": {
+                 *         "workers": 3,
+                 *         "turns": 15,
+                 *         "calls": 70
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["SetupCompletion"];
+            };
+        };
+        responses: {
+            /** @description 初始化完成后的完整设置 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 3,
+                     *       "defaultsVersion": 3,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 15,
+                     *         "calls": 70
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT__STATE_CHANGED__MODEL_IN_USE"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    discoverModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "protocol": "openai_compatible",
+                 *       "endpoint": "http://127.0.0.1:3425/v1",
+                 *       "apiKey": "<redacted-example-key>"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ModelDiscoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description 探测成功 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "models": [
+                     *         {
+                     *           "modelId": "auto/deepseek-v4.1-flash",
+                     *           "name": "DeepSeek V4.1 Flash",
+                     *           "remoteName": "auto/deepseek-v4.1-flash",
+                     *           "enabled": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelDiscoveryResult"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            422: components["responses"]["VALIDATION_FAILED"];
+            /** @description 上游模型列表接口不可达或响应无效 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    setProviderCredential: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "apiKey": "<redacted-example-key>"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ProviderCredentialInput"];
+            };
+        };
+        responses: {
+            /** @description 凭据已保存后的完整设置 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 3,
+                     *       "defaultsVersion": 3,
+                     *       "providers": [
+                     *         {
+                     *           "providerId": "prov-local",
+                     *           "name": "本地示例",
+                     *           "protocol": "openai_compatible",
+                     *           "endpoint": "https://models.example.test/v1",
+                     *           "credentialRef": "workspace-model",
+                     *           "enabled": true,
+                     *           "models": [
+                     *             {
+                     *               "modelId": "local.a",
+                     *               "name": "Local A",
+                     *               "remoteName": "local-a",
+                     *               "enabled": true
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "allocation": {
+                     *         "mode": "shared",
+                     *         "assignment": {
+                     *           "shared": "local.a",
+                     *           "pi": "local.a",
+                     *           "planner": "local.a",
+                     *           "worker": "local.a"
+                     *         },
+                     *         "options": {
+                     *           "shared": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "pi": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "planner": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           },
+                     *           "worker": {
+                     *             "temperature": 0.3,
+                     *             "maxTokens": 4096
+                     *           }
+                     *         }
+                     *       },
+                     *       "defaults": {
+                     *         "workers": 3,
+                     *         "turns": 15,
+                     *         "calls": 70
+                     *       },
+                     *       "preferences": {
+                     *         "start": "dash",
+                     *         "motion": true,
+                     *         "chatOpen": true,
+                     *         "recents": true,
+                     *         "shortcut": "enter",
+                     *         "notifyReview": true,
+                     *         "notifyIssue": true,
+                     *         "notifyExpiry": true,
+                     *         "badge": true
+                     *       },
+                     *       "updatedAt": "2026-12-26T06:35:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            409: components["responses"]["IDEMPOTENCY_CONFLICT"];
+            412: components["responses"]["VERSION_CONFLICT"];
+            422: components["responses"]["VALIDATION_FAILED"];
             503: components["responses"]["UNAVAILABLE"];
         };
     };

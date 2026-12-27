@@ -12,7 +12,8 @@ import {
   Pencil,
 } from 'lucide-react'
 import { useSubmissionKey } from '../api/creation'
-import { api, cache, web, mockMode, unwrap, useOverview, versionHeaders, type S } from '../api/client'
+import { choices } from '../api/paging'
+import { cache, web, mockMode, unwrap, useOverview, versionHeaders, type S } from '../api/client'
 import { Modal, QueryState, useNarrow } from '../components/ui/common'
 import { Empty, Header, Filters, Tabs, TaskLink, Timestamp, useCatalog } from '../components/Catalog'
 
@@ -137,7 +138,7 @@ export function GrantEditor({
     mutationFn: (body: Input) =>
       original
         ? unwrap(
-            api.PUT('/engagements/{engagementId}', {
+            web.PUT('/engagements/{engagementId}', {
               params: {
                 path: { engagementId: original.engagementId },
                 header: versionHeaders(original.version),
@@ -315,11 +316,14 @@ function GrantHistory({ current: g, initial }: { current: Grant; initial?: numbe
   const engagementId = g.engagementId
   const history = useQuery({
     queryKey: ['grant-history', engagementId],
-    queryFn: () =>
-      unwrap(
-        api.GET('/engagements/{engagementId}/history', {
-          params: { path: { engagementId }, query: { limit: 100 } },
-        }),
+    queryFn: ({ signal }) =>
+      choices((cursor) =>
+        unwrap(
+          web.GET('/engagements/{engagementId}/history', {
+            params: { path: { engagementId }, query: { limit: 100, cursor } },
+            signal,
+          }),
+        ),
       ),
   })
   if (!history.data) return <QueryState query={history} />
@@ -395,7 +399,7 @@ function GrantDialog({ id, close, version }: { id: string; close: () => void; ve
   const params = { path: { engagementId: id } }
   const info = useQuery({
     queryKey: ['grant', id],
-    queryFn: () => unwrap(api.GET('/engagements/{engagementId}', { params })),
+    queryFn: () => unwrap(web.GET('/engagements/{engagementId}', { params })),
   })
   const [dialog, show] = useState<'edit' | 'toggle'>()
   const g = info.data
@@ -404,7 +408,7 @@ function GrantDialog({ id, close, version }: { id: string; close: () => void; ve
   const update = useMutation({
     mutationFn: () =>
       unwrap(
-        api.PUT('/engagements/{engagementId}/enabled', {
+        web.PUT('/engagements/{engagementId}/enabled', {
           params: { ...params, header: versionHeaders(g!.version) },
           body: { enabled: enable },
         }),
@@ -525,15 +529,23 @@ function GrantDialog({ id, close, version }: { id: string; close: () => void; ve
 }
 export function Access() {
   const m = useCatalog('access')
-  const today = useOverview().data?.asOf.slice(0, 10)
+  const asOf = useOverview().data?.asOf
+  const today = mockMode
+    ? asOf?.slice(0, 10)
+    : new Date(asOf ?? Date.now()).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
   const query = {
     ...m.base,
     status: (m.value('status') || undefined) as Grant['status'] | undefined,
     limit: 100,
   }
+  const invalid = !!query.from && !!query.to && query.from > query.to
   const list = useQuery({
+    enabled: !invalid,
     queryKey: ['grants', query],
-    queryFn: ({ signal }) => unwrap(api.GET('/engagements', { params: { query }, signal })),
+    queryFn: ({ signal }) =>
+      choices((cursor) =>
+        unwrap(web.GET('/engagements', { params: { query: { ...query, cursor } }, signal })),
+      ),
   })
   const rows = list.data?.items ?? []
   const { items, footer } = m.slice(rows)
@@ -549,7 +561,9 @@ export function Access() {
       <section className="card catalog-box">
         <Tabs model={m} field="status" choices={{ '': '全部授权', ...states }} />
         <Filters model={m} placeholder="搜索授权名称、编号、对象或负责人" />
-        {!list.data ? (
+        {invalid ? (
+          <p className="state">请选择有效的日期范围</p>
+        ) : !list.data ? (
           <QueryState query={list} />
         ) : !rows.length ? (
           <Empty model={m} />

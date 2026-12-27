@@ -1,14 +1,15 @@
 // Run after the root build. The real Web profile and browser both use local, disposable state.
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
+import { seedLegacyModels } from './live-harness.mjs'
 import { startWebServer } from '../../apps/server/dist/src/index.js'
 
-function seed(ctx, home) {
+function seed(ctx) {
   const make = (title) =>
     ctx.screwChatSessions.createSession({
       title,
@@ -44,19 +45,6 @@ function seed(ctx, home) {
     summary: '资料待确认',
     details: {},
   })
-  mkdirSync(join(home, 'pi'), { recursive: true })
-  writeFileSync(
-    join(home, 'pi', 'models.json'),
-    JSON.stringify({
-      providers: {
-        'local-test': {
-          baseUrl: 'http://127.0.0.1:3425/v1',
-          api: 'openai-completions',
-          models: [{ id: 'local/v1', name: '本地示例模型' }],
-        },
-      },
-    }),
-  )
   // A has no write routes. Publish via the test runtime so the real SQLite-backed SSE
   // stream, rather than a mocked network response, triggers the refresh.
   const [session] = ctx.screwWorkspace.listSessions({ query: room.id }).items
@@ -104,8 +92,15 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
       if (r.status() >= 400) errors.push(r.status() + ' ' + r.url())
     })
     page.setDefaultTimeout(5500)
-    const first = page.waitForResponse((r) => r.url().endsWith('/api/dashboard'))
     await visit('dash')
+    await expect(main.locator('h1')).toHaveText('配置模型服务商')
+    assert.deepEqual(
+      requests.map((r) => r.path),
+      ['/api/setup/status'],
+    )
+    seedLegacyModels(home)
+    const first = page.waitForResponse((r) => r.url().endsWith('/api/dashboard'))
+    await page.reload()
     const snapshot = await first
     await expect(actions('实时连接')).toHaveAttribute('title', '实时在线')
     await expect(main).toContainText('暂无任务')
@@ -117,30 +112,35 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
     )
     assert.equal((await snapshot.json()).asOf, snapshot.headers()['x-synced-at'])
     assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), false)
-    await expect(main.locator('.trend .tabs button:disabled')).toHaveCount(2)
-    await expect(main.locator('.metrics a[aria-disabled="true"]')).toHaveCount(3)
+    await expect(main.locator('.trend .tabs button:enabled')).toHaveCount(2)
+    await actions('近 14 天').click()
+    await expect(main.locator('.trend-chart rect')).toHaveCount(14)
+    await expect(main.locator('.metrics a[aria-disabled="true"]')).toHaveCount(0)
     await shot('dashboard')
     await visit('settings/providers')
-    await expect(main).toContainText('尚未配置模型')
+    await expect(main).toContainText('本地示例模型')
     await expect(main).not.toContainText('unconfigured')
     await visit('settings/defaults')
     for (const [i, v] of ['3', '15', '70'].entries()) {
       await expect(main.locator('.fields-three input').nth(i)).toHaveValue(v)
-      await expect(main.locator('.fields-three input').nth(i)).toBeDisabled()
+      await expect(main.locator('.fields-three input').nth(i)).toBeEnabled()
     }
     await actions('通知').click()
     await expect(page.getByRole('dialog')).toContainText('暂无通知')
     await close()
-    for (const route of ['access', 'library', 'issues', 'wiki', 'reports']) {
-      await expect(page.locator('a[href="#/' + route + '"]')).toHaveCount(0)
-      await visit(route + '/closed')
-      await expect(page).toHaveURL(/#\/dash$/)
+    for (const route of ['access', 'wiki']) {
+      await expect(page.locator('nav a[href="#/' + route + '"]')).toHaveCount(1)
+      await visit(route)
+      await expect(main.locator('.catalog')).toBeVisible()
     }
     await page.keyboard.press('Control+k')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    t.diagnostic('Empty workspace, settings, notifications, cursor handshake and route gating passed')
+    await expect(page.getByRole('dialog')).toContainText('搜索工作空间')
+    await close()
+    await visit('dash')
+    await expect(main.locator('.trend')).toBeVisible()
+    t.diagnostic('Empty workspace, settings, notifications, cursor handshake and navigation passed')
 
-    const taskId = seed(service.ctx, home)
+    const taskId = seed(service.ctx)
     await expect(main).toContainText('文档核对')
     await expect(main.locator('.todos .badge')).toHaveText('1')
     await shot('populated')
@@ -149,7 +149,7 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
     await expect(dialog).toContainText('1 条未读')
     await actions('只看未读').click()
     await expect(dialog).toContainText('1 条未读')
-    await expect(dialog).not.toContainText('标为已读')
+    await expect(dialog).toContainText('标为已读')
     assert(requests.some((r) => r.path === '/api/notifications' && r.query.get('unread') === 'true'))
     await shot('notification')
     await close()
@@ -196,15 +196,14 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
     await expect(main).toContainText('本地示例模型')
     await expect(actions('保存模型分配')).toBeDisabled()
     await expect(main.locator('.model-grid select')).toHaveValue(/\//)
-    await expect(main.locator('.settings-nav a')).toHaveCount(5)
+    await expect(main.locator('.settings-nav a')).toHaveCount(6)
     for (const tab of ['notifications', 'interface']) {
       await visit('settings/' + tab)
-      await expect(main.locator('.settings-fields')).toHaveJSProperty('disabled', true)
-      await expect(main.getByRole('switch').first()).toBeDisabled()
-      await expect(main.locator('.settings-fields :enabled')).toHaveCount(0)
+      await expect(main.locator('.settings-fields')).toHaveJSProperty('disabled', false)
+      await expect(main.getByRole('switch').first()).toBeEnabled()
     }
     await visit('settings/data')
-    await expect(page).toHaveURL(/#\/settings\/models$/)
+    await expect(actions('导出设置')).toBeEnabled()
     t.diagnostic(
       'Real SSE update, pending approval, paging, filters, multi-view settings and mobile passed',
     )
@@ -230,7 +229,14 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
     assert.deepEqual(
       [...new Set(requests.map((r) => r.method + ' ' + r.path))].sort(),
       [
+        'setup/status',
         'dashboard',
+        'dashboard/todos',
+        'dashboard/trend',
+        'engagements',
+        'knowledge/categories',
+        'knowledge/documents',
+        'tasks',
         'tasks/create-options',
         'tasks/' + taskId,
         'tasks/' + taskId + '/execution',
@@ -238,6 +244,7 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
         'notifications',
         'sessions',
         'settings',
+        'settings/approval-mode',
         'sessions/' + service.ctx.screwWorkspace.listSessions({ query: 'Alpha' }).items[0].sessionId,
         'sessions/' +
           service.ctx.screwWorkspace.listSessions({ query: 'Alpha' }).items[0].sessionId +

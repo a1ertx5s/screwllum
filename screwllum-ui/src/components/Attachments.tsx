@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom'
 import { ArrowUpRight, FileText, Paperclip, Upload } from 'lucide-react'
 import { safePreview } from '../api/creation'
 import {
-  api,
   web,
   ApiError,
   unwrap,
@@ -182,7 +181,7 @@ function BindFile({
   const save = useMutation({
     mutationFn: () =>
       unwrap(
-        api.PUT('/sessions/{sessionId}/attachments/{attachmentId}/tasks', {
+        web.PUT('/sessions/{sessionId}/attachments/{attachmentId}/tasks', {
           params: {
             path: { sessionId: item.sessionId, attachmentId: item.attachmentId },
             header: versionHeaders(item.version),
@@ -306,7 +305,7 @@ export function Attachments({ room, taskId }: { room: S['SessionDetail']; taskId
             <button className="link accent" onClick={() => show(f)}>
               预览
             </button>
-            {mockMode && !readOnly && (
+            {!readOnly && (
               <button className="link accent" onClick={() => manage(f)}>
                 管理引用
               </button>

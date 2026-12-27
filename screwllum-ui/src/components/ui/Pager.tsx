@@ -11,6 +11,7 @@ export function useCursor(key = '', onChange?: () => void) {
   }
   return {
     cursor: history.at(-1),
+    reset: () => set([]),
     controls: (next: string | null) =>
       history.length || next ? (
         <div className="apart live-pages">

@@ -2,7 +2,18 @@ import { HttpResponse } from 'msw'
 import type { S, Task } from '../api/client'
 import { config, engagements, initialData, asOf, type Workspace } from './fixtures'
 export const initialCursor = 'evt-108'
-const key = 'screwllum-ui.mock.v1'
+const onboarding =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('setup') === '1'
+const key = onboarding ? 'screwllum-ui.mock.setup.v1' : 'screwllum-ui.mock.v1'
+function seedWorkspace() {
+  const data = initialData()
+  if (onboarding) {
+    data.settings.providers = []
+    data.settings.allocation.assignment = { shared: '', pi: '', planner: '', worker: '' }
+    data.settings.defaults = { workers: 3, turns: 15, calls: 70 }
+  }
+  return data
+}
 function restore(): Workspace {
   try {
     const value = sessionStorage.getItem(key)
@@ -22,11 +33,11 @@ function restore(): Workspace {
   } catch {
     /* Browser storage may be disabled or absent in tests. */
   }
-  return initialData()
+  return seedWorkspace()
 }
 let db = restore()
 export function resetMocks() {
-  db = initialData()
+  db = seedWorkspace()
   save()
 }
 function save() {

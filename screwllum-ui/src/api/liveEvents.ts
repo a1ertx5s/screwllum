@@ -33,15 +33,25 @@ export function refreshRoom(room: string) {
 }
 export function refreshTask(taskId: string, sessionId: string) {
   return Promise.all(
-    [['task', taskId], ['execution', taskId], roomKey(sessionId), ['tasks'], ['dashboard']].map(
-      (queryKey) => cache.invalidateQueries({ queryKey }),
-    ),
+    [
+      ['task', taskId],
+      ['execution', taskId],
+      roomKey(sessionId),
+      ['tasks'],
+      ['dashboard'],
+      ['reports'],
+      ['taskRecords', taskId, 'issues'],
+      ['taskRecords', taskId, 'library'],
+      ['evidence-list'],
+      ['finding-list'],
+      ['evidence-options', taskId],
+    ].map((queryKey) => cache.invalidateQueries({ queryKey })),
   )
 }
 export function refreshReviews() {
   return Promise.all(
-    ['approvals', 'notifications', 'dashboard', 'task', 'session', 'tasks', 'execution'].map((kind) =>
-      cache.invalidateQueries({ queryKey: [kind] }),
+    ['approvals', 'notifications', 'todos', 'dashboard', 'task', 'session', 'tasks', 'execution'].map(
+      (kind) => cache.invalidateQueries({ queryKey: [kind] }),
     ),
   )
 }
@@ -191,7 +201,7 @@ export async function applyLiveEvent(event: Frame) {
       if (current && current.session.version >= event.payload.version) return
       await Promise.all([
         cache.invalidateQueries({ queryKey: key, exact: true }),
-        ...['rooms', 'dashboard', 'notifications', 'settings'].map((kind) =>
+        ...['rooms', 'dashboard', 'notifications', 'settings', 'todos'].map((kind) =>
           cache.invalidateQueries({ queryKey: [kind] }),
         ),
       ])

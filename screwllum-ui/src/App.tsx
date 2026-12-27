@@ -1,4 +1,5 @@
 import { useCursor } from './components/ui/Pager'
+import { loadNotifications, readNotifications } from './api/notifications'
 import { markNotificationsRead } from './api/businessEvents'
 import { StreamStatus } from './components/StreamStatus'
 import { SearchBox } from './components/SearchBox'
@@ -7,7 +8,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { NavLink, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Bell, ChevronRight, CircleHelp, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
-import { api, cache, mockMode, web, mutationHeaders, unwrap, useOverview } from './api/client'
+import { cache, mockMode, useOverview } from './api/client'
 import { Modal, QueryState, useNarrow } from './components/ui/common'
 import { Dashboard } from './pages/Dashboard'
 import { Tasks } from './pages/Workspace'
@@ -61,35 +62,34 @@ export function App() {
     document.documentElement.classList.toggle('no-motion', prefs?.motion === false)
   }, [prefs?.motion])
   const [unreadOnly, filterNotifications] = useState(false)
-  const pager = useCursor(panel === '通知' ? String(unreadOnly) : 'closed')
+  const hidden = mockMode
+    ? []
+    : [
+        ...(prefs?.notifyReview === false ? ['approval'] : []),
+        ...(prefs?.notifyIssue === false ? ['finding'] : []),
+        ...(prefs?.notifyExpiry === false ? ['expiry'] : []),
+      ]
+  const pager = useCursor(panel === '通知' ? JSON.stringify([unreadOnly, hidden]) : 'closed')
   const filtered = !mockMode && panel === '通知' && unreadOnly
   const cursor = !mockMode && panel === '通知' ? pager.cursor : undefined
   const summaryNotes = useQuery({
-    queryKey: ['notifications'],
-    queryFn: ({ signal }) => unwrap(web.GET('/notifications', { signal })),
+    queryKey: hidden.length ? ['notifications', 'visible', hidden] : ['notifications'],
+    queryFn: ({ signal }) => loadNotifications(signal, hidden),
   })
   const paged = useQuery({
-    queryKey: ['notifications', filtered, cursor],
+    queryKey: ['notifications', filtered, cursor, hidden],
     enabled: !!cursor || filtered,
-    queryFn: ({ signal }) =>
-      unwrap(
-        web.GET('/notifications', {
-          params: { query: { unread: filtered || undefined, cursor } },
-          signal,
-        }),
-      ),
+    queryFn: ({ signal }) => loadNotifications(signal, hidden, filtered, cursor),
   })
   const notes = cursor || filtered ? paged : summaryNotes
   const mark = useMutation({
-    mutationFn: (ids: string[]) =>
-      unwrap(
-        api.POST('/notifications/read', {
-          params: { header: mutationHeaders() },
-          body: { notificationIds: ids },
-        }),
-      ),
+    mutationFn: (ids: string[] | 'all') => readNotifications(ids, hidden),
     onMutate: () => new Map(notes.data?.items.map((n) => [n.notificationId, n.version])),
-    onSuccess: (result, _, versions) => markNotificationsRead(result, versions),
+    onSuccess: (result, _, versions) => {
+      if (mockMode) return markNotificationsRead(result, versions)
+      if (filtered && cursor && panel === '通知') pager.reset()
+      return cache.invalidateQueries({ queryKey: ['notifications'] })
+    },
     onError: () => cache.invalidateQueries({ queryKey: ['notifications'] }),
   })
   const [, section, id] = loc.pathname.split('/')
@@ -107,7 +107,7 @@ export function App() {
   }, [page, builder])
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
-      if (mockMode && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         show('搜索工作空间')
       }
@@ -159,10 +159,7 @@ export function App() {
           <div className="side-extra">
             <small>工作空间</small>
           </div>
-          {navigation
-            .slice(0, -1)
-            .filter(([id]) => mockMode || ['dash', 'sessions', 'tasks', 'reviews'].includes(id))
-            .map(link)}
+          {navigation.slice(0, -1).map(link)}
         </nav>
         <div className="side-extra">
           {prefs?.recents !== false && (
@@ -243,17 +240,11 @@ export function App() {
           <strong>{id ? detailLabel(section, id, title) : title}</strong>
         </div>
         <div className="row controls">
-          {mockMode && (
-            <button
-              className="search row"
-              aria-label="搜索工作空间"
-              onClick={() => show('搜索工作空间')}
-            >
-              <Search />
-              <span>搜索工作空间...</span>
-              <kbd>⌘ K</kbd>
-            </button>
-          )}
+          <button className="search row" aria-label="搜索工作空间" onClick={() => show('搜索工作空间')}>
+            <Search />
+            <span>搜索工作空间...</span>
+            <kbd>⌘ K</kbd>
+          </button>
           <StreamStatus />
           <button className="icon bell" aria-label="通知" onClick={() => show('通知')}>
             <Bell />
@@ -295,15 +286,11 @@ export function App() {
             <Route path="/tasks/:taskId" element={<TaskDetail key={loc.pathname + loc.search} />} />
             <Route path="/sessions/:sessionId?" element={<Sessions />} />
             <Route path="/reviews/:approvalId?" element={<Reviews />} />
-            {mockMode && (
-              <>
-                <Route path="/access/:recordId?" element={<Access />} />
-                <Route path="/library/:recordId?" element={<Library />} />
-                <Route path="/issues/:recordId?" element={<Issues />} />
-                <Route path="/reports/:recordId?" element={<Reports />} />
-                <Route path="/wiki/:recordId?" element={<Wiki />} />
-              </>
-            )}
+            <Route path="/library/:recordId?" element={<Library />} />
+            <Route path="/issues/:recordId?" element={<Issues />} />
+            <Route path="/reports/:recordId?" element={<Reports />} />
+            <Route path="/access/:recordId?" element={<Access />} />
+            <Route path="/wiki/:recordId?" element={<Wiki />} />
             <Route path="/settings/tasks" element={<Navigate replace to="/settings/defaults" />} />
             <Route path="/settings/:tab?" element={<Settings />} />
             <Route
@@ -330,10 +317,14 @@ export function App() {
           {panel === '搜索工作空间' && <SearchBox />}
           {panel === '使用帮助' && !mockMode && (
             <div className="stack">
+              <p>按 Ctrl / ⌘ + K 搜索会话、任务、资料与设置。在系统设置中管理服务商和模型分配。</p>
               <p>在 AI 会话中新建会话并上传资料。同一份附件可以用于该会话下的多个任务。</p>
               <p>
                 进入任务中心新建任务，可在表单内登记业务授权。创建后保存为草稿。可在任务详情与 Pi
                 对话、开始任务、查看节点记录，在审批中心处理待办。
+              </p>
+              <p>
+                点击任务统计卡片查看历史记录，在证据库核对归档文件。复核安全发现后可在报告中心生成或更新报告，下载指定版本。
               </p>
               <p>点击顶栏的实时连接查看同步状态。断线后会自动尝试恢复。</p>
             </div>
@@ -382,7 +373,7 @@ export function App() {
                         n.target.id
                       }
                       onClick={() => {
-                        if (mockMode && !n.read) mark.mutate([n.notificationId])
+                        if (!n.read) mark.mutate([n.notificationId])
                       }}
                     >
                       <span>
@@ -397,7 +388,7 @@ export function App() {
                     </Link>
                   ))}
                 {!notes.data.items.length ? (
-                  <p className="state">暂无通知</p>
+                  <p className="state">{unreadOnly ? '暂无未读通知' : '暂无通知'}</p>
                 ) : unreadOnly && !notes.data.unreadCount ? (
                   <p className="state">暂无未读通知</p>
                 ) : null}
@@ -406,12 +397,16 @@ export function App() {
                   <Link className="link accent" to="/settings/notifications">
                     通知偏好
                   </Link>
-                  {mockMode && !!notes.data.unreadCount && (
+                  {!!notes.data.unreadCount && (
                     <button
                       className="btn"
                       disabled={mark.isPending}
                       onClick={() =>
-                        mark.mutate(notes.data.items.filter((n) => !n.read).map((n) => n.notificationId))
+                        mark.mutate(
+                          !mockMode && (cursor || notes.data.nextCursor)
+                            ? 'all'
+                            : notes.data.items.filter((n) => !n.read).map((n) => n.notificationId),
+                        )
                       }
                     >
                       全部标为已读

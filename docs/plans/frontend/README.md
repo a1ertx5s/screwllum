@@ -2,13 +2,35 @@
 
 [独立前端](../../../screwllum-ui/README.md) · [第六阶段](phase-6.md) · [第五阶段](phase-5.md) · [4.2 页面还原](phase-4.2.md) · [4.1 动效记录](phase-4.md#41-阶段动效验收) · [第四阶段记录](phase-4.md) · [第三阶段记录](phase-3.md) · [HTML 原型](../../prototypes/task.html) · [第一阶段验收](phase-1.md) · [第二阶段验收](phase-2.md) · [Web API 接口清单](api/README.md) · [变更日志](CHANGELOG.md)
 
-**第六阶段 · 6.7 · AI 对话 Markdown 排版**
+**第六阶段 · 6.13 · 模型列表和 API Key**
+
+首次使用时可直接填写 API Key、获取模型列表并勾选模型。后续在[模型服务商](http://127.0.0.1:3840/#/settings/providers)更换密钥。当前 [0.9.0-model-setup.1](api/openapi.model-setup.yaml) 共 93 个操作，含工作区 SSE 订阅。[体验模拟引导](http://127.0.0.1:5173/?setup=1#/setup) · [6.13 联调记录](phase-6.md#model-setup)
+
+**待后端处理**　全新工作区缺少 `<home>/pi` 时首次保存返回 503。[复现步骤与验收条件](phase-6.md#model-setup-503)
+
+**6.12 · 首次初始化引导**
+
+启动时先检查工作区的模型分配。缺少可用分配时，引导用户配置服务商、模型、角色参数和默认预算。已有分配时直接进入原页面。本批 [0.8.0-onboarding.1](api/openapi.onboarding.yaml) 共 91 个操作，含工作区 SSE 订阅。[体验模拟引导](http://127.0.0.1:5173/?setup=1#/setup) · [6.12 验收记录](phase-6.md#onboarding)
+
+**6.11 · 全局自动审批**
+
+[系统设置](http://127.0.0.1:3840/#/settings)顶部新增独立开关。开启前显示待审批数量和影响范围，关闭后恢复每个会话自己的策略。本批 [0.7.0-approval.1](api/openapi.approval.yaml) 共 89 个操作，含工作区 SSE 订阅。见[6.11 验收记录](phase-6.md#approval-mode)。
+
+**6.10 · 完整接口契约联调**
+
+[完整契约 0.6.0-complete.1](api/openapi.complete.yaml)在 6.9 的基础上补齐 37 个操作，累计 87 个，含一条工作空间 SSE 订阅。十个导航模块均已开放。可在[工作台](http://127.0.0.1:3840/#/dash)查看趋势、待办和全局搜索，在[授权管理](http://127.0.0.1:3840/#/access)回看版本，在[知识库](http://127.0.0.1:3840/#/wiki)管理资料，在[系统设置](http://127.0.0.1:3840/#/settings/models)修改配置。见[6.10 接口对应与验收](phase-6.md#complete)。
+
+**6.9 · 任务配置、证据收藏和筛选导出**
+
+[操作与导出接口](api/ops-integration.md)新增 5 个操作，真实模式累计接入 50 个。可在任务详情调整模型、参数和预算，证据库可收藏或取消收藏。证据库、安全发现与审批中心支持按筛选条件导出全部命中记录。见[6.9 验收记录](phase-6.md#ops)。
+
+[结果接口](api/results-integration.md)增加 15 个操作，与最初的 30 个操作一起构成 6.8 的 45 个操作。可从[任务中心](http://127.0.0.1:3840/#/tasks)查阅历史，再进入[证据库](http://127.0.0.1:3840/#/library)、[安全发现](http://127.0.0.1:3840/#/issues)与[报告中心](http://127.0.0.1:3840/#/reports)。见[联调与验收记录](phase-6.md#results)。
 
 [会话页](http://127.0.0.1:3840/#/sessions)、任务内 Pi 对话和只读节点消息支持 Markdown。用户输入保留原文。见[显示规则与验证记录](phase-6.md#chat-markdown)。
 
-会话焦点、执行意图、事实、预算与活动已完成[专项联调](phase-6.md#must-events)。任务详情可查看本页收到的实时记录，每个任务每类最多 100 条。重新加载后统计与预算从服务端恢复，明细从新事件开始。
+会话焦点、执行意图、事实、预算与活动已完成[专项联调](phase-6.md#must-events)。任务详情保留实时更新，历史列表改由服务器分页查询，刷新后仍可查阅。
 
-[模拟版](http://127.0.0.1:5173/#/sessions)和[真实接口版](http://127.0.0.1:3840/#/sessions)共用页面、交互与动效。真实模式仅开放已有接口支持的功能，系统设置只读。十个导航模块的核对结果见[6.5 页面与验收清单](phase-6.md#ui-parity)。
+[模拟版](http://127.0.0.1:5173/#/sessions)和[真实接口版](http://127.0.0.1:3840/#/sessions)共用页面、交互与动效。系统设置已在 6.10 开放写入。首次核对结果见[6.5 页面与验收清单](phase-6.md#ui-parity)。
 
 2026-12-26 前后端确认[30 个操作](api/README.md)、[22 种 MUST 与 8 种 RESERVED 事件](api/events.md#event-list)。后端按[开发指导](api/backend-guide.md)实施。2026-12-27 已完成 A 至 D 四批共 29 个 HTTP 操作和 1 个工作空间 SSE 订阅的[浏览器联调](phase-6.md#batch-c)。自动化联调使用隔离数据库与脚本化模型，另已通过[真实模型两轮对话验证](phase-6.md#real-model)。
 
@@ -22,6 +44,12 @@
 | 6.5 已完成 | 一套 UI、两套数据源 | [页面、功能边界与回归](phase-6.md#ui-parity) · [统一路由](../../../screwllum-ui/src/App.tsx) · [消息适配](../../../screwllum-ui/src/api/history.ts) |
 | 6.6 已完成 | M5 五种 MUST 事件、按任务合并刷新与实时明细 | [后端交接](../../integration/web-mvp/frontend-must-events-adaptation.md) · [联调记录](phase-6.md#must-events) · [浏览器回归](../../../screwllum-ui/tests/batch-m5.mjs) |
 | 6.7 已完成 | AI 回复 Markdown 排版、表格、代码高亮与复制 | [渲染组件](../../../screwllum-ui/src/components/MessageMarkdown.tsx) · [联调记录](phase-6.md#chat-markdown) |
+| 6.8 已完成 | M6 执行历史、证据库、安全发现、人工复核与报告 | [增量契约](api/openapi.results.yaml) · [验收记录](phase-6.md#results) · [浏览器测试](../../../screwllum-ui/tests/batch-m6.mjs) |
+| 6.9 已完成 | 任务配置与恢复继承、证据收藏和三项 JSON 导出 | [合并契约](api/openapi.ops.yaml) · [验收记录](phase-6.md#ops) · [浏览器测试](../../../screwllum-ui/tests/batch-ops.mjs) |
+| 6.10 已完成 | 工作台趋势与待办、搜索、通知已读、会话和附件管理、执行详情、任务备注、授权、知识库、设置写入 | [完整契约](api/openapi.complete.yaml) · [验收记录](phase-6.md#complete) · [浏览器联调](../../../screwllum-ui/tests/batch-complete.mjs) |
+| 6.11 已完成 | 全局自动审批开关、开启确认、状态回读与审批刷新 | [接口说明](api/approval-setting.md) · [验收记录](phase-6.md#approval-mode) · [浏览器联调](../../../screwllum-ui/tests/batch-approval-setting.mjs) |
+| 6.12 已完成 | 初始化状态检查、服务商与模型配置、按模块分配、预算与提交恢复 | [接口说明](api/onboarding-integration.md) · [验收记录](phase-6.md#onboarding) · [浏览器联调](../../../screwllum-ui/tests/batch-onboarding.mjs) |
+| 6.13 前端已完成 | 初始化提交 API Key、模型探测与多选、保存和更新服务商密钥 | [接口说明](api/model-setup-integration.md) · [验收记录](phase-6.md#model-setup) · [浏览器联调](../../../screwllum-ui/tests/batch-model-setup.mjs) |
 | 持续验证 | 多会话并发、双任务执行与断线恢复 | 已验证会话占用、双草稿、跨标签同步、回执丢失、审批竞争和 SSE 恢复。真实模型驱动任务、执行中重启及双任务并发仍待专项验收 |
 
 **第五阶段 · 实时交互已完成前端模拟验收**

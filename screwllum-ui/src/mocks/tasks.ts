@@ -24,7 +24,7 @@ import {
 } from './store'
 import { records } from './execution'
 import { nodeHistory } from './nodeHistory'
-import { requestReview, finish } from './approvals'
+import { requestReview, finish, approvePending } from './approvals'
 
 function resolve(overrides?: S['ConfigOverrides']): S['ResolvedConfig'] | null {
   const config = defaults()
@@ -206,6 +206,7 @@ export const taskHandlers = [
       else touch(room)
     }
     commit(label)
+    if (action === 'start') approvePending()
     return json(t, action === 'end' ? 202 : 200)
   }),
   http.get(base + '/tasks/:id/nodes/:node/events', ({ params, request }) => {
@@ -276,6 +277,7 @@ export async function advanceWalkthrough(id: string, version: number) {
     t.progress = 72
     t.phase = '本地演示 · 等待审批'
     commit('等待写入审批', db.approvals[0].initiator)
+    approvePending()
   } else if (t.progress === 45 || t.progress === 72)
     walkthroughStep(t, commit, 90, 'Pi Engine', '正在整理本轮结果')
   else if (t.progress === 90) {

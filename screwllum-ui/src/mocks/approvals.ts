@@ -104,6 +104,12 @@ export function finish(
   }
   commit(approvalLabels[status] + ' · ' + effect)
 }
+export function approvePending() {
+  if (!db.autoApprove) return
+  for (const item of db.approvals) {
+    if (item.status === 'pending') finish(item, 'approved', 'settings-auto-approve', '全局自动审批')
+  }
+}
 export function expireApprovals() {
   for (const a of db.approvals)
     if (a.status === 'pending' && Date.parse(a.expiresAt) <= Date.parse(now())) finish(a, 'expired')
@@ -132,7 +138,26 @@ function selected(request: Request) {
     )
     .map((a) => ({ ...a, serverTime: now() }))
 }
+const setting = base + '/settings/approval-mode'
 export const approvalHandlers = [
+  http.get(setting, () => json({ autoApprove: db.autoApprove ?? false })),
+  http.put(setting, async ({ request }) => {
+    const input = await request.json()
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      !('autoApprove' in input) ||
+      typeof input.autoApprove !== 'boolean' ||
+      Object.keys(input).length !== 1
+    )
+      return fail(422, '请提交有效的审批开关状态', 'VALIDATION_FAILED')
+    if (db.autoApprove !== input.autoApprove) {
+      db.autoApprove = input.autoApprove
+      approvePending()
+      save()
+    }
+    return json({ autoApprove: db.autoApprove })
+  }),
   http.get(base + '/approvals', ({ request }) => json(page(selected(request)))),
   http.get(
     base + '/approvals/export',

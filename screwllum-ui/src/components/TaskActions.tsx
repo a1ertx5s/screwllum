@@ -1,9 +1,10 @@
+import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { Ellipsis, Pause, Play, Square } from 'lucide-react'
 import { type Live, type Task } from '../api/client'
 import { useTaskCommands } from '../api/taskCommands'
 import { Modal } from './ui/common'
-type Action = Live['Task']['actions'][number]
+type Action = Exclude<Live['Task']['actions'][number], 'configure'>
 const labels = { start: '开始', pause: '暂停', resume: '恢复', end: '结束' }
 const icons = { start: Play, pause: Pause, resume: Play, end: Square }
 
@@ -38,6 +39,11 @@ export function TaskActions({ task }: { task: Task }) {
           </button>
         )
       })}
+      {task.actions.includes('configure') && (
+        <Link className="btn" to={'/tasks/' + task.taskId + '#config'}>
+          任务配置
+        </Link>
+      )}
       {notice && <small role="alert">{notice}</small>}
     </div>
   )

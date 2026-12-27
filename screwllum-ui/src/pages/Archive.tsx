@@ -1,6 +1,6 @@
 import { SwitchGroup } from '../components/ui/SwitchGroup'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import {
   Braces,
   Check,
@@ -12,7 +12,9 @@ import {
   List,
   ScrollText,
 } from 'lucide-react'
-import { api, unwrap, type S } from '../api/client'
+import { downloadFile } from '../api/results'
+import { useCursor } from '../components/ui/Pager'
+import { api, cache, web, mockMode, unwrap, type S } from '../api/client'
 import {
   Empty,
   Header,
@@ -42,7 +44,32 @@ type FileType = S['Evidence']['type']
 const icons = { snapshot: Layers, document: FileText, log: ScrollText, structured: Braces }
 const colors = { snapshot: 'blue', document: 'green', log: 'purple', structured: 'orange' }
 const fileStates = { ready: '可预览', unsupported: '无法预览', missing: '已移除', expired: '来源失效' }
-const fileFilters = { '': '全部证据', linked: '关联发现', starred: '已收藏' }
+const fileFilters: Record<string, string> = mockMode
+  ? { '': '全部证据', linked: '关联发现', starred: '已收藏' }
+  : { '': '全部证据', linked: '关联发现', unlinked: '未关联' }
+function Refresh({ name }: { name: string }) {
+  return (
+    <button className="btn" onClick={() => cache.invalidateQueries({ queryKey: [name] })}>
+      刷新
+    </button>
+  )
+}
+function usePage<Q extends { from?: string; to?: string }>(query: Q, size: number) {
+  const invalid = !mockMode && !!query.from && !!query.to && query.from > query.to
+  const pager = useCursor(JSON.stringify([query, size]))
+  return {
+    invalid,
+    options: { enabled: !invalid, ...(!mockMode && { staleTime: 0 }) },
+    params: { query: { ...query, limit: mockMode ? 100 : size, cursor: pager.cursor } },
+    footer: (data?: { total: number; nextCursor: string | null }) =>
+      data && (
+        <div className="catalog-foot apart">
+          <small>共 {data.total} 条</small>
+          {pager.controls(data.nextCursor)}
+        </div>
+      ),
+  }
+}
 const keys = <T extends object>(o: T) => Object.keys(o) as (keyof T)[]
 type Scope = { taskId?: string }
 export function Library({ taskId }: Scope) {
@@ -55,38 +82,63 @@ export function Library({ taskId }: Scope) {
     ...m.base,
     type,
     taskId: taskId || m.value('taskId') || undefined,
-    linked: filter === 'linked' || undefined,
-    starred: filter === 'starred' || undefined,
+    linked: filter === 'linked' ? true : filter === 'unlinked' ? false : undefined,
+    starred: mockMode
+      ? filter === 'starred' || undefined
+      : m.value('starred')
+        ? m.value('starred') === 'true'
+        : undefined,
     nodeId: m.value('nodeId') || undefined,
     findingId: m.value('findingId').trim() || undefined,
   }
+  const size = grid ? 9 : 8
+  const page = usePage(query, size)
   const totals = useQuery({
+    enabled: mockMode,
     queryKey: ['evidence-list', { taskId }],
     queryFn: () => unwrap(api.GET('/evidence', { params: { query: { taskId, limit: 100 } } })),
   })
   const all = totals.data?.items ?? []
-  const list = useQuery({
-    queryKey: ['evidence-list', query],
-    queryFn: ({ signal }) =>
-      unwrap(api.GET('/evidence', { params: { query: { ...query, limit: 100 } }, signal })),
+  // Read the server's total per type without downloading the entire archive.
+  const meters = useQueries({
+    queries:
+      mockMode || taskId
+        ? []
+        : keys(fileTypes).map((type) => ({
+            queryKey: ['evidence-list', { type, limit: 1 }],
+            queryFn: ({ signal }: { signal: AbortSignal }) =>
+              unwrap(web.GET('/evidence', { params: { query: { type, limit: 1 } }, signal })),
+            staleTime: 0,
+          })),
   })
-  const { items, footer } = m.slice(list.data?.items ?? [], grid ? 9 : 8)
+  const list = useQuery({
+    ...page.options,
+    queryKey: ['evidence-list', page.params.query],
+    queryFn: ({ signal }) => unwrap(web.GET('/evidence', { params: page.params, signal })),
+  })
+  const { items, footer } = mockMode
+    ? m.slice(list.data?.items ?? [], size)
+    : { items: list.data?.items ?? [], footer: page.footer(list.data) }
   const download = (
-    <DownloadButton
-      label="导出清单"
-      name="evidence.json"
-      get={() => unwrap(api.GET('/evidence/export', { params: { query }, parseAs: 'blob' }))}
-    />
+    <div className="row wrap">
+      {!mockMode && <Refresh name="evidence-list" />}
+      <DownloadButton
+        label="导出清单"
+        name="evidence.json"
+        disabled={page.invalid}
+        get={() => downloadFile(web.GET('/evidence/export', { params: { query }, parseAs: 'blob' }))}
+      />
+    </div>
   )
   return (
     <div className="catalog stack">
       {!taskId && (
         <>
-          <Header title="证据库" subtitle="查看脱敏归档，追溯采集节点与关联发现。">
+          <Header title="证据库" subtitle="查看归档文件，追溯采集节点与关联发现。">
             {download}
           </Header>
           <div className="type-meters">
-            {keys(fileTypes).map((k) => {
+            {keys(fileTypes).map((k, i) => {
               const Icon = icons[k]
               return (
                 <button
@@ -100,7 +152,11 @@ export function Library({ taskId }: Scope) {
                   </span>
                   <span>
                     {fileTypes[k]}
-                    <b>{all.filter((e) => e.type === k).length}</b>
+                    <b>
+                      {mockMode
+                        ? all.filter((e) => e.type === k).length
+                        : (meters[i]?.data?.total ?? '—')}
+                    </b>
                   </span>
                 </button>
               )
@@ -114,11 +170,15 @@ export function Library({ taskId }: Scope) {
             model={m}
             field="filter"
             choices={fileFilters}
-            counts={{
-              '': all.length,
-              linked: all.filter((e) => e.findingIds.length).length,
-              starred: all.filter((e) => e.starred).length,
-            }}
+            counts={
+              mockMode
+                ? {
+                    '': all.length,
+                    linked: all.filter((e) => e.findingIds.length).length,
+                    starred: all.filter((e) => e.starred).length,
+                  }
+                : undefined
+            }
           />
           <div className="row">
             {taskId && download}
@@ -149,14 +209,24 @@ export function Library({ taskId }: Scope) {
             <>
               <label>
                 来源节点
-                <select value={m.value('nodeId')} onChange={(e) => m.change('nodeId', e.target.value)}>
-                  <option value="">全部节点</option>
-                  {Array.from(new Map(all.map((e) => [e.nodeId, e.source]))).map(([id, name]) => (
-                    <option value={id} key={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
+                {!mockMode ? (
+                  <input
+                    className="field"
+                    placeholder="节点编号"
+                    maxLength={128}
+                    value={m.value('nodeId')}
+                    onChange={(e) => m.change('nodeId', e.target.value.trim())}
+                  />
+                ) : (
+                  <select value={m.value('nodeId')} onChange={(e) => m.change('nodeId', e.target.value)}>
+                    <option value="">全部节点</option>
+                    {Array.from(new Map(all.map((e) => [e.nodeId, e.source]))).map(([id, name]) => (
+                      <option value={id} key={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </label>
               <label>
                 发现编号
@@ -171,6 +241,17 @@ export function Library({ taskId }: Scope) {
           }
         >
           <TasksFilter model={m} />
+          {!mockMode && (
+            <select
+              aria-label="收藏状态"
+              value={m.value('starred')}
+              onChange={(e) => m.change('starred', e.target.value)}
+            >
+              <option value="">全部收藏状态</option>
+              <option value="true">已收藏</option>
+              <option value="false">未收藏</option>
+            </select>
+          )}
           <select
             aria-label="证据类型"
             value={type ?? ''}
@@ -184,15 +265,22 @@ export function Library({ taskId }: Scope) {
             ))}
           </select>
         </Filters>
-        {!list.data ? (
+        {page.invalid ? null : !list.data ? (
           <QueryState query={list} />
         ) : !items.length ? (
-          <Empty model={m} />
+          <>
+            <Empty model={m} />
+            {!mockMode && footer}
+          </>
         ) : (
           <>
             <div
               key={grid ? 'cards' : 'list'}
-              className={'catalog-list files-list pane-enter ' + (grid ? 'file-grid' : '')}
+              className={
+                'catalog-list files-list pane-enter ' +
+                (mockMode ? '' : 'live-files ') +
+                (grid ? 'file-grid' : '')
+              }
             >
               {!grid && (
                 <div className="catalog-row col-head">
@@ -267,25 +355,35 @@ export function Issues({ taskId }: Scope) {
     status,
     evidenceId: m.value('evidenceId').trim() || undefined,
   }
+  const page = usePage(query, 8)
   const totals = useQuery({
+    enabled: mockMode,
     queryKey: ['finding-list', { taskId }],
     queryFn: () => unwrap(api.GET('/findings', { params: { query: { taskId, limit: 100 } } })),
   })
   const all = totals.data?.items ?? []
   const list = useQuery({
-    queryKey: ['finding-list', query],
-    queryFn: ({ signal }) =>
-      unwrap(api.GET('/findings', { params: { query: { ...query, limit: 100 } }, signal })),
+    ...page.options,
+    queryKey: ['finding-list', page.params.query],
+    queryFn: ({ signal }) => unwrap(web.GET('/findings', { params: page.params, signal })),
   })
-  const { items, footer } = m.slice(list.data?.items ?? [])
+  const { items, footer } = mockMode
+    ? m.slice(list.data?.items ?? [])
+    : { items: list.data?.items ?? [], footer: page.footer(list.data) }
   const choices = { '': '全部等级', ...risks }
   const tabs = { '': '全部发现', ...verdicts }
+  const counts = (mockMode ? totals.data : list.data)?.counts
+  const total = counts ? Object.values(counts).reduce((sum, n) => sum + n, 0) : 0
   const download = (
-    <DownloadButton
-      label="导出发现"
-      name="findings.json"
-      get={() => unwrap(api.GET('/findings/export', { params: { query }, parseAs: 'blob' }))}
-    />
+    <div className="row wrap">
+      {!mockMode && <Refresh name="finding-list" />}
+      <DownloadButton
+        label="导出发现"
+        name="findings.json"
+        disabled={page.invalid}
+        get={() => downloadFile(web.GET('/findings/export', { params: { query }, parseAs: 'blob' }))}
+      />
+    </div>
   )
   return (
     <div className="catalog stack">
@@ -296,7 +394,7 @@ export function Issues({ taskId }: Scope) {
           </Header>
           <div className="risk-meters card">
             {keys(choices).map((k) => {
-              const n = k ? (totals.data?.counts[k] ?? 0) : all.length
+              const n = k ? (counts?.[k] ?? 0) : total
               return (
                 <button
                   key={k}
@@ -311,7 +409,7 @@ export function Issues({ taskId }: Scope) {
                   <span className="risk-track">
                     <i
                       className={k ? riskTones[k] : 'total'}
-                      style={{ width: (all.length ? (n * 100) / all.length : 0) + '%' }}
+                      style={{ width: (total ? (n * 100) / total : 0) + '%' }}
                     />
                   </span>
                 </button>
@@ -326,15 +424,22 @@ export function Issues({ taskId }: Scope) {
             model={m}
             field="status"
             choices={tabs}
-            counts={Object.fromEntries(
-              keys(tabs).map((k) => [k, k ? all.filter((f) => f.status === k).length : all.length]),
-            )}
+            counts={
+              mockMode
+                ? Object.fromEntries(
+                    keys(tabs).map((k) => [
+                      k,
+                      k ? all.filter((f) => f.status === k).length : all.length,
+                    ]),
+                  )
+                : undefined
+            }
           />
           {taskId && download}
         </div>
         <Filters
           model={m}
-          placeholder="搜索发现、证据编号或任务"
+          placeholder={mockMode ? '搜索发现、证据编号或任务' : '搜索发现编号、标题或摘要'}
           extra={
             <label>
               证据编号
@@ -360,13 +465,20 @@ export function Issues({ taskId }: Scope) {
             ))}
           </select>
         </Filters>
-        {!list.data ? (
+        {page.invalid ? null : !list.data ? (
           <QueryState query={list} />
         ) : !items.length ? (
-          <Empty model={m} />
+          <>
+            <Empty model={m} />
+            {!mockMode && footer}
+          </>
         ) : (
           <>
-            <div className="catalog-list findings-list">
+            <div
+              className={
+                mockMode ? 'catalog-list findings-list' : 'catalog-list findings-list live-findings'
+              }
+            >
               <div className="catalog-row col-head">
                 <span>风险等级</span>
                 <span>安全发现</span>

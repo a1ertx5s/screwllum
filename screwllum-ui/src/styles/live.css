@@ -128,10 +128,48 @@
   pointer-events: none;
   opacity: 1;
 }
-.recent-note {
-  padding: 10px 18px;
-  background: var(--blue-bg);
-  color: var(--muted);
+.catalog-foot .live-pages {
+  margin: 0;
+  gap: 10px;
+}
+.catalog-list.live-files:not(.file-grid) .catalog-row {
+  grid-template-columns: 1.5fr 1fr 1fr 1.25fr 0.5fr 40px;
+}
+.catalog-list.live-findings .catalog-row {
+  grid-template-columns: 0.55fr 1.45fr 1fr 1.3fr 0.65fr 70px;
+}
+.catalog-list:is(.live-findings, .live-files) .link {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+.report-paper,
+.report-tools,
+.record-detail,
+.catalog-dialog {
+  overflow-wrap: anywhere;
+}
+.history-filters {
+  display: flex;
+  gap: 6px;
+  padding: 0 16px 12px;
+}
+.history-filters :is(input, select) {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px;
+  background: white;
+  font-size: 12px;
+}
+.record-index .live-pages {
+  margin: 0;
+  padding: 8px 16px;
+}
+.record-index .live-pages .btn {
+  padding: 5px 9px;
+  font-size: 12px;
 }
 .node-filters :is(input, select) {
   font-size: 12px;

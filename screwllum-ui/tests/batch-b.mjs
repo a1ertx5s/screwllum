@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
+import { seedLegacyModels } from './live-harness.mjs'
 import { startWebServer } from '../../apps/server/dist/src/index.js'
 
 test(
@@ -12,6 +13,7 @@ test(
   { timeout: 100000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), 'screwllum-ui-create-'))
+    seedLegacyModels(home)
     const server = await startWebServer({ home, port: 0, host: '127.0.0.1' })
     let vite, browser, page
     try {

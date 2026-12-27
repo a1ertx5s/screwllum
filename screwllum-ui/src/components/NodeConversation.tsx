@@ -71,7 +71,7 @@ const icons = {
 }
 function Reference({ record, open, node }: { record: Resource; open: Props['openRecord']; node: Node }) {
   const { type, id, label } = record
-  if (!(type in icons) || (!mockMode && type !== 'approval' && type !== 'node'))
+  if (!(type in icons))
     return (
       <small>
         {label} · {id}

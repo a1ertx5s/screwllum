@@ -1,5 +1,14 @@
 import { http } from 'msw'
-import type { S } from '../api/client'
+import {
+  allocationErrors,
+  apiKeyError,
+  endpointError,
+  protocols,
+  providerErrors,
+  type Setup,
+  type Status,
+} from '../api/setup'
+import type { Live, S } from '../api/client'
 import { base, db, now, json, fail, matches, conflict, writeOnce } from './store'
 import { config, initialSettings, options } from './fixtures'
 import { download } from './archive'
@@ -170,7 +179,117 @@ function replaceProviders(request: Request, body: S['SaveProvider'] | S['RemoveP
     return
   })
 }
+function setupStatus(): Status {
+  const { providers, allocation, version, defaultsVersion, defaults } = db.settings
+  const available = models().filter((m) => m.available)
+  const active = allocation.mode === 'shared' ? slots.slice(0, 1) : slots.slice(1)
+  const needsSetup = active.some(
+    (slot) => !available.some((m) => m.modelId === allocation.assignment[slot]),
+  )
+  return {
+    needsSetup,
+    settingsVersion: version,
+    defaultsVersion,
+    defaults,
+    providerCount: providers.length,
+    availableModelCount: available.length,
+    steps: [
+      { key: 'provider', title: '配置模型服务商', done: providers.some((p) => p.enabled) },
+      { key: 'allocation', title: '分配任务模型', done: !needsSetup },
+    ],
+  }
+}
+
+// Mock receipts survive reload. Only keep a digest for requests that may contain credentials.
+async function sensitiveWrite(request: Request, body: unknown, run: Parameters<typeof writeOnce>[2]) {
+  const version = request.headers.get('If-Match')
+  const key = request.headers.get('Idempotency-Key')
+  if (!key || key.length > 128 || !version || !/^"[1-9]\d*"$/.test(version))
+    return fail(400, '请检查 If-Match 和 Idempotency-Key。', 'BAD_REQUEST')
+  const bytes = new TextEncoder().encode(JSON.stringify([version, body]))
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return writeOnce(request, Array.from(new Uint8Array(digest)), run)
+}
+
+const invalidKey = (v: unknown) => typeof v !== 'string' || !v.trim() || !!apiKeyError(v)
 export const settingsHandlers = [
+  http.post(root + '/providers/models', async ({ request }) => {
+    const body = (await request.json()) as Live['ModelDiscoveryRequest']
+    if (
+      !body?.endpoint ||
+      endpointError(body.endpoint) ||
+      !Object.hasOwn(protocols, body.protocol) ||
+      (body.apiKey !== undefined && invalidKey(body.apiKey))
+    )
+      return invalid('请检查协议、基础地址与 API Key。')
+    const models = ['Chat', 'Planner', 'Worker'].map((name) => {
+      const modelId = 'demo/' + name.toLowerCase()
+      return { modelId, name: 'Demo ' + name, remoteName: modelId, enabled: true }
+    })
+    return json({ models } satisfies Live['ModelDiscoveryResult'])
+  }),
+  http.put(root + '/providers/:id/credential', async ({ request, params }) => {
+    const body = (await request.json()) as Live['ProviderCredentialInput']
+    if (invalidKey(body?.apiKey)) return invalid('请填写有效的 API Key。')
+    return sensitiveWrite(request, body, (commit) => {
+      if (!matches(db.settings.version, request)) return conflict(db.settings.version)
+      const next = structuredClone(db.settings)
+      const p = next.providers.find((p) => p.providerId === params.id)
+      if (!p) return fail()
+      p.credentialRef = 'pi:' + p.providerId
+      next.version++
+      next.updatedAt = now()
+      db.settings = next
+      return commit(next)
+    })
+  }),
+  http.get(base + '/setup/status', () => json(setupStatus())),
+  http.post(base + '/setup/complete', async ({ request }) => {
+    const body = (await request.json()) as Setup
+    if (body?.apiKey !== undefined && invalidKey(body.apiKey)) return invalid('请填写有效的 API Key。')
+    return sensitiveWrite(request, body, (commit) => {
+      const s = db.settings
+      if (!matches(s.version, request)) return conflict(s.version)
+      if (!setupStatus().needsSetup)
+        return fail(409, '初始化已完成，请在系统设置中修改。', 'STATE_CHANGED')
+      if (
+        !Array.isArray(body?.provider?.models) ||
+        !body.allocation?.assignment ||
+        !body.allocation.options ||
+        !body.defaults
+      )
+        return invalid('服务商、模型分配和预算不能为空。')
+      const { provider, allocation } = body
+      provider.credentialRef = body.apiKey ? 'pi:' + provider.providerId : null
+      const errors = { ...providerErrors(provider), ...allocationErrors(body) }
+      if (!['shared', 'separate'].includes(allocation.mode))
+        errors['allocation.mode'] = '请选择分配方式。'
+      // Setup always accepts composite keys. Existing mock tasks use the bare model ID.
+      const stored = structuredClone(allocation)
+      for (const slot of slots) {
+        const model = provider.models.find(
+          (m) => provider.providerId + '/' + m.modelId === allocation.assignment[slot] && m.enabled,
+        )
+        if (model) stored.assignment[slot] = model.modelId
+        else errors['allocation.assignment.' + slot] = '请选择可用的模型。'
+      }
+      if (Object.keys(errors).length)
+        return fail(422, '请核对配置。', 'VALIDATION_FAILED', {
+          fields: Object.entries(errors).map(([field, reason]) => ({ field, reason })),
+        })
+      db.settings = {
+        ...s,
+        providers: [...s.providers.filter((p) => p.providerId !== provider.providerId), provider],
+        allocation: stored,
+        defaults: body.defaults,
+        preferences: body.preferences ?? s.preferences,
+        version: s.version + 1,
+        defaultsVersion: s.defaultsVersion + 1,
+        updatedAt: now(),
+      }
+      return commit(db.settings)
+    })
+  }),
   http.get(root, () => json(db.settings)),
   http.get(root + '/export', () => download('settings.json', JSON.stringify(db.settings, null, 2))),
   http.post(root + '/providers/validate', async ({ request }) =>
