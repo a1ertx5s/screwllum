@@ -1,5 +1,16 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { isIP } from 'node:net';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 import {
@@ -18,6 +29,7 @@ import {
   type ChatTurnEvent,
   type ChatTurnHandle,
   type EngagementInput,
+  type EngagementRecord,
   type FindingStatus,
   type JsonObject,
   type JsonValue,
@@ -40,8 +52,29 @@ export const DEFAULT_CHAT_BUDGET_ENVELOPE: ChatBudgetEnvelope = {
 
 export const DEFAULT_CHAT_ENGAGEMENT_BUDGET = { turns: 15, toolCalls: 70 } as const;
 
+const WEB_FETCH_TIMEOUT_MS = 15_000;
+const WEB_FETCH_DEFAULT_BYTES = 131_072;
+const WEB_FETCH_MAX_BYTES = 524_288;
+const FILE_READ_DEFAULT_BYTES = 65_536;
+const FILE_READ_MAX_BYTES = 262_144;
+const FORBIDDEN_REQUEST_HEADERS = new Set([
+  'host',
+  'connection',
+  'content-length',
+  'transfer-encoding',
+  'upgrade',
+  'expect',
+  'trailer',
+  'te',
+]);
+const PATH_CONTINUATION_CHARS = new Set(
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-/\\',
+);
+const PATH_TOKEN_CHARS = new Set([...PATH_CONTINUATION_CHARS, '.']);
+
 const AUTONOMOUS_CONTINUATION_PROMPT =
   'Continue autonomously toward the user objective without asking the user. ' +
+  'Use file_read or web_fetch to inspect briefing and API metadata directly when that helps you plan; do not create a Task just to fetch readable information. ' +
   'Use task_list to see all Tasks in this session and pick an unfinished one; if the user supplied more ' +
   'challenge files, use artifact_list and create its Task with artifactIds and the right kind. ' +
   'Use task_show to inspect the active Task, then take the next tool actions: task_run again, ' +
@@ -97,6 +130,86 @@ interface ActiveTurn {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function messageContentText(content: JsonValue): string {
+  if (typeof content === 'string') return content;
+  if (isRecord(content) && typeof content.text === 'string') return content.text;
+  return JSON.stringify(content);
+}
+
+function containsUserPath(text: string, candidate: string): boolean {
+  if (candidate === '') return false;
+  let from = 0;
+  for (;;) {
+    const index = text.indexOf(candidate, from);
+    if (index < 0) return false;
+    const before = text[index - 1];
+    const afterIndex = index + candidate.length;
+    const after = text[afterIndex];
+    const next = text[afterIndex + 1];
+    const beforeBoundary = before === undefined || !PATH_TOKEN_CHARS.has(before);
+    let afterBoundary = after === undefined || !PATH_CONTINUATION_CHARS.has(after);
+    if (!afterBoundary && after === '.') {
+      afterBoundary = next === undefined || !PATH_TOKEN_CHARS.has(next);
+    }
+    if (beforeBoundary && afterBoundary) return true;
+    from = afterIndex;
+  }
+}
+
+function parseRequestHeaders(value: unknown): Record<string, string> {
+  if (value === undefined) return {};
+  if (!isRecord(value)) {
+    throw new OperatorToolError('invalid_arguments', 'headers must be an object');
+  }
+  const entries = Object.entries(value);
+  if (entries.length > 32) {
+    throw new OperatorToolError('invalid_arguments', 'headers supports at most 32 entries');
+  }
+  const headers: Record<string, string> = {};
+  const names = new Set<string>();
+  for (const [name, raw] of entries) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+      throw new OperatorToolError('invalid_arguments', `Invalid header name: ${name}`);
+    }
+    const lower = name.toLowerCase();
+    if (FORBIDDEN_REQUEST_HEADERS.has(lower) || lower.startsWith('proxy-')) {
+      throw new OperatorToolError('invalid_arguments', `Request header is not allowed: ${name}`);
+    }
+    if (names.has(lower)) {
+      throw new OperatorToolError('invalid_arguments', `Duplicate request header: ${name}`);
+    }
+    if (typeof raw !== 'string' || raw.length > 4_096 || /[\r\n]/.test(raw)) {
+      throw new OperatorToolError('invalid_arguments', `Invalid value for header: ${name}`);
+    }
+    names.add(lower);
+    headers[name] = raw;
+  }
+  return headers;
+}
+
+function auditToolArguments(call: AgentToolCall): JsonObject {
+  if (call.name !== 'web_fetch' || call.arguments.headers === undefined) return call.arguments;
+  if (!isRecord(call.arguments.headers)) {
+    return { ...call.arguments, headers: '[REDACTED]' };
+  }
+  const headers: Record<string, string> = {};
+  for (const name of Object.keys(call.arguments.headers)) headers[name] = '[REDACTED]';
+  return { ...call.arguments, headers };
+}
+
+function boundedInteger(
+  args: JsonObject,
+  key: 'limit' | 'maxBytes',
+  fallback: number,
+  max: number,
+): number {
+  const value = optionalInteger(args, key, 1) ?? fallback;
+  if (value > max) {
+    throw new OperatorToolError('invalid_arguments', `${key} must be <= ${max}`);
+  }
+  return value;
 }
 
 function requiredString(args: JsonObject, key: string): string {
@@ -777,12 +890,16 @@ export class OperatorService extends Service {
     push: (event: ChatTurnEvent) => void,
   ): Promise<AgentToolResult> {
     const startedAt = new Date().toISOString();
-    this.host.screwChatSessions.beginToolCall(sessionId, turnId, call);
+    const auditArguments = auditToolArguments(call);
+    this.host.screwChatSessions.beginToolCall(sessionId, turnId, {
+      ...call,
+      arguments: auditArguments,
+    });
     push({
       type: 'tool.started',
       callId: call.callId,
       name: call.name,
-      arguments: call.arguments,
+      arguments: auditArguments,
     });
     let result: AgentToolResult;
     try {
@@ -844,6 +961,10 @@ export class OperatorService extends Service {
         return this.taskClose(session, args);
       case 'artifact_list':
         return this.artifactList(session);
+      case 'file_read':
+        return this.fileRead(session, args);
+      case 'web_fetch':
+        return await this.webFetch(session, args, signal);
       case 'finding_list':
         return this.findingList(session, args);
       case 'finding_show':
@@ -1280,6 +1401,327 @@ export class OperatorService extends Service {
     });
   }
 
+  private fileRead(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
+    if (session.status !== 'open') {
+      throw new OperatorToolError('session_archived', 'Session is not open');
+    }
+    const artifactId = optionalString(args, 'artifactId');
+    const rawPath = optionalString(args, 'path');
+    if ((artifactId === undefined) === (rawPath === undefined)) {
+      throw new OperatorToolError('invalid_arguments', 'Provide exactly one of artifactId or path');
+    }
+    const offset = optionalInteger(args, 'offset', 0) ?? 0;
+    const limit = boundedInteger(args, 'limit', FILE_READ_DEFAULT_BYTES, FILE_READ_MAX_BYTES);
+
+    let source: 'artifact' | 'path' = 'artifact';
+    let sourcePath = '';
+    let filename = '';
+    let localPath: string | undefined;
+    let mediaType: string | undefined;
+    if (artifactId !== undefined) {
+      const artifact = this.host.screwArtifacts.getArtifact(artifactId);
+      if (artifact === undefined) {
+        throw new OperatorToolError('artifact_not_found', `Artifact not found: ${artifactId}`);
+      }
+      if (artifact.sessionId !== session.id) {
+        throw new OperatorToolError(
+          'artifact_not_in_session',
+          'Artifact does not belong to this chat session',
+        );
+      }
+      sourcePath = artifact.storagePath;
+      filename = artifact.filename;
+      mediaType = artifact.mediaType;
+    } else {
+      const requested = rawPath as string;
+      if (requested.trim() === '' || requested.includes('\0')) {
+        throw new OperatorToolError('invalid_arguments', 'path must be a non-empty file path');
+      }
+      const expanded =
+        requested === '~'
+          ? homedir()
+          : requested.startsWith('~/')
+            ? join(homedir(), requested.slice(2))
+            : requested;
+      const resolvedPath = resolve(expanded);
+      let realPath = resolvedPath;
+      try {
+        realPath = realpathSync(resolvedPath);
+      } catch {
+        // The read below reports a concrete missing/unreadable file error.
+      }
+      const candidates = [...new Set([requested, expanded, resolvedPath, realPath])];
+      const allowed = this.host.screwChatSessions
+        .listMessages(session.id)
+        .filter((message) => message.role === 'user')
+        .some((message) => {
+          const text = messageContentText(message.content);
+          return candidates.some((candidate) => containsUserPath(text, candidate));
+        });
+      if (!allowed) {
+        throw new OperatorToolError(
+          'file_read_not_allowed',
+          'Only session attachments or local file paths explicitly provided by the user in this conversation may be read',
+        );
+      }
+      source = 'path';
+      sourcePath = realPath;
+      filename = basename(realPath);
+      localPath = resolvedPath;
+    }
+
+    let fd: number | undefined;
+    try {
+      if (!statSync(sourcePath).isFile()) {
+        throw new OperatorToolError('file_read_not_allowed', 'Path is not a regular file');
+      }
+      fd = openSync(sourcePath, 'r');
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) {
+        throw new OperatorToolError('file_read_not_allowed', 'Path is not a regular file');
+      }
+      const start = Math.min(offset, stat.size);
+      const length = Math.min(limit, stat.size - start);
+      const buffer = Buffer.alloc(length);
+      const bytesRead = length === 0 ? 0 : readSync(fd, buffer, 0, length, start);
+      const content = buffer.subarray(0, bytesRead);
+      const truncated = start + bytesRead < stat.size;
+      return ok({
+        source,
+        ...(artifactId === undefined ? { path: localPath } : { artifactId }),
+        filename,
+        ...(mediaType === undefined ? {} : { mediaType }),
+        size: stat.size,
+        offset: start,
+        bytesRead,
+        truncated,
+        ...(truncated ? { nextOffset: start + bytesRead } : {}),
+        encoding: 'utf-8',
+        binary: content.subarray(0, 8_192).includes(0),
+        content: content.toString('utf8'),
+      });
+    } catch (error) {
+      if (error instanceof OperatorToolError) throw error;
+      throw new OperatorToolError(
+        'file_read_failed',
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch {
+          // Preserve the read result/error when closing fails.
+        }
+      }
+    }
+  }
+
+  private requireSessionEngagement(
+    session: ChatSessionRecord,
+    engagementId: string,
+  ): EngagementRecord {
+    if (!this.host.screwChatSessions.sessionHasEngagement(session.id, engagementId)) {
+      throw new OperatorToolError(
+        'engagement_not_in_session',
+        'Engagement does not belong to this session',
+      );
+    }
+    const engagement = this.host.screwEngagement.getEngagement(engagementId);
+    if (engagement === undefined) {
+      throw new OperatorToolError('engagement_not_found', `Engagement not found: ${engagementId}`);
+    }
+    return engagement;
+  }
+
+  private webFetchEngagement(
+    session: ChatSessionRecord,
+    explicitId: string | undefined,
+  ): EngagementRecord {
+    if (explicitId !== undefined) return this.requireSessionEngagement(session, explicitId);
+    if (session.activeTaskId !== null) {
+      const task = this.host.screwEngagement.getTask(session.activeTaskId);
+      if (task !== undefined) return this.requireSessionEngagement(session, task.engagementId);
+    }
+    const ids = this.host.screwChatSessions.listSessionEngagementIds(session.id);
+    if (ids.length === 1 && ids[0] !== undefined) return this.requireSessionEngagement(session, ids[0]);
+    if (ids.length === 0) {
+      throw new OperatorToolError(
+        'engagement_required',
+        'web_fetch requires a session-bound Engagement for the target. Create one with engagement_create first.',
+      );
+    }
+    throw new OperatorToolError(
+      'engagement_required',
+      `Multiple Engagements are bound to this session; pass engagementId. Bound Engagements: ${ids.join(', ')}`,
+    );
+  }
+
+  private async webFetch(
+    session: ChatSessionRecord,
+    args: JsonObject,
+    signal: AbortSignal | undefined,
+  ): Promise<AgentToolResult> {
+    if (session.status !== 'open') {
+      throw new OperatorToolError('session_archived', 'Session is not open');
+    }
+    const rawUrl = requiredString(args, 'url');
+    if (rawUrl.length > 2_048) {
+      throw new OperatorToolError('invalid_arguments', 'url must be at most 2048 characters');
+    }
+    let url: URL;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      throw new OperatorToolError('invalid_arguments', 'url must be a valid HTTP(S) URL');
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new OperatorToolError('invalid_arguments', 'Only http:// and https:// URLs are supported');
+    }
+    if (url.username !== '' || url.password !== '') {
+      throw new OperatorToolError('invalid_arguments', 'Credentials in URLs are not allowed; use headers');
+    }
+    url.hash = '';
+    const method = optionalString(args, 'method') ?? 'GET';
+    if (method !== 'GET' && method !== 'HEAD') {
+      throw new OperatorToolError('invalid_arguments', 'method must be GET or HEAD');
+    }
+    const headers = parseRequestHeaders(args.headers);
+    const maxBytes = boundedInteger(args, 'maxBytes', WEB_FETCH_DEFAULT_BYTES, WEB_FETCH_MAX_BYTES);
+    const engagement = this.webFetchEngagement(
+      session,
+      optionalString(args, 'engagementId'),
+    );
+    const targetHost = url.hostname.replace(/^\[|\]$/g, '');
+    const port =
+      url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
+    const decision = this.host.screwPolicy.checkAction({
+      engagementId: engagement.id,
+      capability: 'http_probe',
+      risk: 'passive',
+      targets: [
+        {
+          kind: isIP(targetHost) === 0 ? 'host' : 'ip',
+          value: targetHost,
+          port,
+        },
+      ],
+    });
+    if (decision.outcome !== 'allow') {
+      const settings = this.host.get('screwSettings') as
+        | { autoApproveEnabled?: () => boolean }
+        | undefined;
+      const autoApproved =
+        decision.outcome === 'needs_approval' &&
+        (session.approvalMode === 'self-approve' || settings?.autoApproveEnabled?.() === true);
+      if (!autoApproved) {
+        throw new OperatorToolError(
+          decision.outcome === 'needs_approval' ? 'approval_required' : 'web_fetch_not_allowed',
+          `web_fetch is not allowed by Engagement ${engagement.id}: ${decision.reasons
+            .map((reason) => `${reason.code}: ${reason.message}`)
+            .join('; ')}`,
+        );
+      }
+    }
+
+    if (isAborted(signal)) {
+      throw new OperatorToolError('aborted', 'Web fetch aborted');
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const onAbort = (): void => controller.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, WEB_FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(url, {
+        method,
+        headers,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      const body = await this.readResponsePrefix(response, method, maxBytes);
+      const responseHeaders: Record<string, string> = {};
+      for (const [name, value] of response.headers.entries()) {
+        if (name === 'set-cookie' || name === 'set-cookie2') continue;
+        responseHeaders[name] = value.length > 4_096 ? `${value.slice(0, 4_096)}…` : value;
+      }
+      return ok({
+        url: url.href,
+        method,
+        engagementId: engagement.id,
+        status: response.status,
+        statusText: response.statusText,
+        headers: responseHeaders,
+        contentType: response.headers.get('content-type'),
+        body: body.text,
+        bytesRead: body.bytesRead,
+        truncated: body.truncated,
+      });
+    } catch (error) {
+      if (timedOut) {
+        throw new OperatorToolError(
+          'web_fetch_timeout',
+          `web_fetch timed out after ${WEB_FETCH_TIMEOUT_MS} ms`,
+        );
+      }
+      if (isAborted(signal)) throw new OperatorToolError('aborted', 'Web fetch aborted');
+      if (error instanceof OperatorToolError) throw error;
+      throw new OperatorToolError(
+        'web_fetch_failed',
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  private async readResponsePrefix(
+    response: Response,
+    method: string,
+    maxBytes: number,
+  ): Promise<{ text: string; bytesRead: number; truncated: boolean }> {
+    if (method === 'HEAD' || response.body === null) {
+      return { text: '', bytesRead: 0, truncated: false };
+    }
+    const reader = response.body.getReader();
+    const chunks: Buffer[] = [];
+    let bytesRead = 0;
+    let truncated = false;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value === undefined || value.byteLength === 0) continue;
+        const remaining = maxBytes - bytesRead;
+        if (remaining <= 0) {
+          truncated = true;
+          await reader.cancel();
+          break;
+        }
+        if (value.byteLength > remaining) {
+          chunks.push(Buffer.from(value.subarray(0, remaining)));
+          bytesRead += remaining;
+          truncated = true;
+          await reader.cancel();
+          break;
+        }
+        chunks.push(Buffer.from(value));
+        bytesRead += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return {
+      text: Buffer.concat(chunks).toString('utf8'),
+      bytesRead,
+      truncated,
+    };
+  }
+
   private findingList(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
     const taskId = requireSessionTask(this.host, session.id, args);
     const status = optionalString(args, 'status');
@@ -1383,6 +1825,7 @@ export const OperatorPlugin: Plugin.Object<OperatorServiceConfig> = {
     'screwFindings',
     'screwEvidence',
     'screwArtifacts',
+    'screwPolicy',
   ],
   apply(ctx: Context, config: OperatorServiceConfig): void {
     new OperatorService(ctx, config);

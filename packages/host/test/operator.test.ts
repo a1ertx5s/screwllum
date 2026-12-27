@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
@@ -256,10 +259,12 @@ test('chat operator drives the complete natural-language workflow with returned 
     assert.ok(request !== undefined);
     assert.equal(request.prompt, 'Please test the authorized example.test application.');
     assert.match(request.systemPrompt, /Screwllum Chat Operator/);
-    assert.equal(request.tools.length, 17);
-    assert.equal(request.tools.some((tool) => /approvals|bash|read_file/.test(tool.name)), false);
+    assert.equal(request.tools.length, 19);
+    assert.equal(request.tools.some((tool) => /approvals|bash/.test(tool.name)), false);
     const names = new Set(request.tools.map((tool) => tool.name));
     assert.ok(names.has('engagement_create'));
+    assert.ok(names.has('file_read'));
+    assert.ok(names.has('web_fetch'));
     assert.ok(names.has('report_generate'));
 
     const allTools = harness.chat.toolResults;
@@ -835,6 +840,184 @@ test('operator passes a local path from conversation to task_create without pre-
       ctx.screwEngagement.getTaskDetails(taskId)?.task.description ?? '',
       /flat_fsm\.ppm/,
     );
+  } finally {
+    await ctx.fiber.dispose();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});
+
+test('operator web_fetch is scoped to the Engagement and sends read-only requests', async () => {
+  let challengeHits = 0;
+  let receivedToken: string | undefined;
+  const server = createServer((request, response) => {
+    if (request.url === '/challenges') {
+      if (request.method !== 'GET') {
+        response.writeHead(405);
+        response.end('read-only endpoint');
+        return;
+      }
+      challengeHits += 1;
+      receivedToken =
+        typeof request.headers['benchmark_token'] === 'string'
+          ? request.headers['benchmark_token']
+          : undefined;
+      response.writeHead(200, {
+        'content-type': 'application/json',
+        'set-cookie': 'session=must-not-be-returned',
+      });
+      response.end(JSON.stringify({ ok: true, count: 2 }));
+      return;
+    }
+    if (request.url === '/redirect') {
+      response.writeHead(302, { location: '/challenges' });
+      response.end('redirect');
+      return;
+    }
+    response.writeHead(404);
+    response.end('missing');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = (server.address() as AddressInfo).port;
+  const scripts: FakeChatScript[] = [{ assistantText: 'Fetched the challenge metadata.' }];
+  const harness = await setupOperator(scripts);
+  const { ctx } = harness;
+  try {
+    const session = ctx.screwOperator.createSession();
+    const engagement = ctx.screwEngagement.createEngagement({
+      name: 'Authorized read-only API',
+      authorizationRef: 'AUTH-OP-WEB-READ',
+      allow: [{ kind: 'ip', value: '127.0.0.1' }],
+      ports: [port],
+      allowedRisks: ['passive'],
+      autoApproveRisks: ['passive'],
+      allowedCapabilities: ['http_probe'],
+      budget: { turns: 15, toolCalls: 70 },
+    });
+    ctx.screwChatSessions.bindEngagement(session.id, engagement.id);
+    const base = `http://127.0.0.1:${port}`;
+    scripts[0]!.toolCalls = [
+      {
+        name: 'web_fetch',
+        arguments: {
+          url: `${base}/challenges`,
+          headers: { BENCHMARK_TOKEN: 'token-for-test' },
+        },
+      },
+      { name: 'web_fetch', arguments: { url: `${base}/redirect` } },
+      { name: 'web_fetch', arguments: { url: `http://127.0.0.2:${port}/challenges` } },
+      { name: 'web_fetch', arguments: { url: `${base}/challenges`, method: 'POST' } },
+      { name: 'web_fetch', arguments: { url: `http://user:pass@127.0.0.1:${port}/challenges` } },
+    ];
+
+    const events = await send(ctx, session.id, 'Fetch the challenge metadata.');
+    assert.equal(finished(events).status, 'completed');
+    const records = harness.chat.toolResults.filter((record) => record.name === 'web_fetch');
+    assert.equal(records.length, 5);
+
+    const allowed = payload(records[0]!.result);
+    assert.equal(allowed.ok, true);
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.contentType, 'application/json');
+    assert.match(String(allowed.body), /"count":2/);
+    assert.equal(allowed.truncated, false);
+    assert.equal((allowed.headers as Record<string, string>)['set-cookie'], undefined);
+    assert.equal(receivedToken, 'token-for-test');
+    assert.equal(challengeHits, 1);
+
+    const redirect = payload(records[1]!.result);
+    assert.equal(redirect.ok, true);
+    assert.equal(redirect.status, 302);
+    assert.equal((redirect.headers as Record<string, string>).location, '/challenges');
+    assert.equal(redirect.body, 'redirect');
+    assert.equal(challengeHits, 1, 'web_fetch must not follow redirects');
+
+    const outOfScope = payload(records[2]!.result);
+    assert.equal(outOfScope.ok, false);
+    assert.equal(outOfScope.errorCode, 'web_fetch_not_allowed');
+    assert.match(String(outOfScope.error), /TARGET_OUT_OF_SCOPE/);
+    assert.equal(payload(records[3]!.result).errorCode, 'invalid_arguments');
+    assert.equal(payload(records[4]!.result).errorCode, 'invalid_arguments');
+
+    const audited = ctx.screwChatSessions
+      .listToolCalls(session.id)
+      .filter((record) => record.toolName === 'web_fetch');
+    assert.deepEqual(audited[0]?.arguments.headers, { BENCHMARK_TOKEN: '[REDACTED]' });
+    assert.equal(JSON.stringify(audited).includes('token-for-test'), false);
+  } finally {
+    await ctx.fiber.dispose();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});
+
+test('operator file_read accepts session attachments and user-supplied local paths only', async () => {
+  const scripts: FakeChatScript[] = [{ assistantText: 'Read the allowed files.' }];
+  const harness = await setupOperator(scripts);
+  const { ctx } = harness;
+  try {
+    const session = ctx.screwOperator.createSession();
+    const artifactText = '0123456789abcdef';
+    const artifact = ctx.screwArtifacts.upload(
+      session.id,
+      'brief.txt',
+      'text/plain',
+      Buffer.from(artifactText),
+    );
+    const mentionedPath = join(harness.dir, 'mentioned.txt');
+    const messagePath = join(harness.dir, 'from-message.txt');
+    const deniedPath = join(harness.dir, 'denied.txt');
+    writeFileSync(mentionedPath, 'A\nB\nC\nD\n');
+    writeFileSync(messagePath, 'from stored message');
+    writeFileSync(deniedPath, 'do not read');
+    ctx.screwChatSessions.appendMessage(session.id, 'turn_prior', 'user', {
+      text: `For later, also inspect ${messagePath}`,
+    });
+    scripts[0]!.toolCalls = [
+      { name: 'file_read', arguments: { artifactId: artifact.id, offset: 4, limit: 6 } },
+      { name: 'file_read', arguments: { path: mentionedPath, offset: 0, limit: 3 } },
+      { name: 'file_read', arguments: { path: messagePath } },
+      { name: 'file_read', arguments: { path: deniedPath } },
+      { name: 'file_read', arguments: { artifactId: artifact.id, path: mentionedPath } },
+    ];
+
+    const events = await send(
+      ctx,
+      session.id,
+      `Please inspect ${mentionedPath} and prepare the next task.`,
+    );
+    assert.equal(finished(events).status, 'completed');
+    const records = harness.chat.toolResults.filter((record) => record.name === 'file_read');
+    assert.equal(records.length, 5);
+
+    const artifactSlice = payload(records[0]!.result);
+    assert.equal(artifactSlice.ok, true);
+    assert.equal(artifactSlice.source, 'artifact');
+    assert.equal(artifactSlice.artifactId, artifact.id);
+    assert.equal(artifactSlice.filename, 'brief.txt');
+    assert.equal(artifactSlice.content, artifactText.slice(4, 10));
+    assert.equal(artifactSlice.size, artifactText.length);
+    assert.equal(artifactSlice.offset, 4);
+    assert.equal(artifactSlice.bytesRead, 6);
+    assert.equal(artifactSlice.truncated, true);
+    assert.equal(artifactSlice.nextOffset, 10);
+    assert.equal(artifactSlice.encoding, 'utf-8');
+
+    const mentioned = payload(records[1]!.result);
+    assert.equal(mentioned.ok, true);
+    assert.equal(mentioned.source, 'path');
+    assert.equal(mentioned.content, 'A\nB');
+    assert.equal(mentioned.truncated, true);
+
+    const fromStoredMessage = payload(records[2]!.result);
+    assert.equal(fromStoredMessage.ok, true);
+    assert.equal(fromStoredMessage.content, 'from stored message');
+
+    const denied = payload(records[3]!.result);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.errorCode, 'file_read_not_allowed');
+    assert.equal(payload(records[4]!.result).errorCode, 'invalid_arguments');
   } finally {
     await ctx.fiber.dispose();
     rmSync(harness.dir, { recursive: true, force: true });

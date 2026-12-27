@@ -11,6 +11,7 @@ import { presentTask } from './web-presenters.js';
 export const AUTO_CONTINUE_PREFIX = '[自动续跑]';
 export const AUTO_CONTINUE_PROMPT =
   `${AUTO_CONTINUE_PREFIX} 继续推进当前会话的用户目标，不要请求用户确认。` +
+  '需要读取简报、附件或题目接口元数据时，直接用 file_read 或 web_fetch 读取，不要只为获取这些信息创建任务。' +
   '先调用 task_list 和 task_show 检查任务状态：继续处理暂停的任务（必要时补充意图或恢复任务），' +
   '处理有证据支撑的发现、生成报告并在完成时关闭任务，再处理下一个未完成任务或创建必要的后续任务。' +
   '不要把正在后台执行的任务当成已经完成；如果用户目标已经完成或目前只能等待外部条件，简要说明并结束本轮，不要虚构下一步。' +
