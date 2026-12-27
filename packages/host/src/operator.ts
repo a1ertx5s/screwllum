@@ -29,6 +29,7 @@ import { newId } from './ids.js';
 import { buildTaskReport, formatTaskReportMarkdown } from './reports.js';
 import { OPERATOR_TOOL_SPECS } from './operator-tools.js';
 import { buildOperatorSystemPrompt } from './operator-playbook.js';
+import { calendarDateInShanghai } from './web-authorization.js';
 import type {} from './contracts.js';
 
 export const DEFAULT_CHAT_BUDGET_ENVELOPE: ChatBudgetEnvelope = {
@@ -61,7 +62,7 @@ export interface OperatorServiceConfig {
   defaultApprovalMode?: ChatApprovalMode;
   defaultLoopMode?: ChatLoopMode;
   defaultMaxLoopIterations?: number;
-  /** Web profile: no local path import, no conversational engagement_create / task_run. */
+  /** Web profile: no local path import or task_run; engagement_create goes through business authorization. */
   webProfile?: boolean;
 }
 
@@ -454,9 +455,7 @@ export class OperatorService extends Service {
         prompt,
         systemPrompt: buildOperatorSystemPrompt() + artifactPrompt,
         tools: this.config.webProfile
-          ? OPERATOR_TOOL_SPECS.filter(
-              (tool) => tool.name !== 'engagement_create' && tool.name !== 'task_run',
-            )
+          ? OPERATOR_TOOL_SPECS.filter((tool) => tool.name !== 'task_run')
           : OPERATOR_TOOL_SPECS,
         cwd: this.config.sessionDir,
         sessionDir: this.config.sessionDir,
@@ -801,12 +800,6 @@ export class OperatorService extends Service {
     push: (event: ChatTurnEvent) => void,
   ): Promise<AgentToolResult> {
     if (this.config.webProfile) {
-      if (call.name === 'engagement_create') {
-        throw new OperatorToolError(
-          'policy_unsupported',
-          'Web sessions must register business authorization through POST /api/engagements',
-        );
-      }
       if (call.name === 'task_run') {
         throw new OperatorToolError(
           'policy_unsupported',
@@ -817,7 +810,7 @@ export class OperatorService extends Service {
     const args = call.arguments;
     switch (call.name) {
       case 'engagement_create':
-        return this.engagementCreate(session, args);
+        return this.engagementCreate(session, args, `${turnId}:${call.callId}`);
       case 'engagement_show':
         return this.engagementShow(session, args);
       case 'task_create':
@@ -855,8 +848,13 @@ export class OperatorService extends Service {
     }
   }
 
-  private engagementCreate(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
+  private engagementCreate(
+    session: ChatSessionRecord,
+    args: JsonObject,
+    callContext?: string,
+  ): AgentToolResult {
     if (session.status !== 'open') throw new OperatorToolError('session_archived', 'Session is not open');
+    if (this.config.webProfile) return this.webEngagementCreate(session, args, callContext);
     const explicitAllow = args.allow === undefined ? undefined : parseScopeRules(args.allow, 'allow');
     const target = optionalString(args, 'target');
     const fromTarget = target === undefined ? undefined : scopeFromTarget(target);
@@ -903,6 +901,73 @@ export class OperatorService extends Service {
     const engagement = this.host.screwEngagement.createEngagement(input);
     this.host.screwChatSessions.bindEngagement(session.id, engagement.id);
     return ok({ engagementId: engagement.id, engagement });
+  }
+
+  /**
+   * Web profile uses the same business authorization record the New Task form
+   * uses. The model may only name the target; ownership, scope wording, dates
+   * and policy are supplied by the host, and the session is bound after commit.
+   */
+  private webEngagementCreate(
+    session: ChatSessionRecord,
+    args: JsonObject,
+    callContext?: string,
+  ): AgentToolResult {
+    if (session.status !== 'open') throw new OperatorToolError('session_archived', 'Session is not open');
+    const target = optionalString(args, 'target');
+    const explicitAllow = args.allow === undefined ? undefined : parseScopeRules(args.allow, 'allow');
+    const resolvedTarget = target ?? explicitAllow?.[0]?.value;
+    if (resolvedTarget === undefined || resolvedTarget.trim() === '') {
+      throw new OperatorToolError('invalid_arguments', 'target is required to create a Web business engagement');
+    }
+    const now = new Date();
+    const today = calendarDateInShanghai(now);
+    const tomorrow = calendarDateInShanghai(new Date(now.getTime() + 86_400_000));
+    const toDate = (value: unknown, fallback: string): string => {
+      if (typeof value !== 'string' || value.trim() === '') return fallback;
+      const date = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+      if (date !== undefined) return date;
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? fallback : calendarDateInShanghai(parsed);
+    };
+    const allowedRisks =
+      args.allowedRisks === undefined ? ['passive', 'active'] : stringArray(args.allowedRisks, 'allowedRisks');
+    if (allowedRisks.includes('intrusive')) {
+      throw new OperatorToolError('policy_unsupported', 'Web 业务授权仅支持 passive 与 active 风险');
+    }
+    const deny = args.deny === undefined ? undefined : parseScopeRules(args.deny, 'deny');
+    const nameArg = optionalString(args, 'name');
+    let name = nameArg ?? '';
+    if (name === '') {
+      let host = resolvedTarget;
+      try { host = new URL(resolvedTarget).host; } catch { /* target may be a bare host */ }
+      name = `已授权目标 ${host}`;
+    }
+    const business = {
+      name: name.slice(0, 80),
+      owner: '操作员',
+      scope: `用户通过会话明确授权测试目标：${resolvedTarget}`.slice(0, 2000),
+      exclusions: (deny ?? []).map((rule) => `${rule.kind}:${rule.value}`.slice(0, 200)),
+      validFrom: toDate(args.notBefore, today),
+      validTo: toDate(args.notAfter, tomorrow),
+      policy: (allowedRisks.includes('active') ? 'confirm_write' : 'read_only') as
+        | 'confirm_write'
+        | 'read_only',
+      target: resolvedTarget,
+    };
+    const key = `operator-web-engagement:${callContext ?? newId('call')}`;
+    const webBatchB = this.host.get('screwWebBatchB') as {
+      createEngagement(input: typeof business, key: string): { body: { engagementId: string } };
+    } | undefined;
+    if (webBatchB === undefined) {
+      throw new OperatorToolError('policy_unsupported', 'Web business authorization service is not available');
+    }
+    const result = webBatchB.createEngagement(business, key);
+    const engagementId = result.body.engagementId;
+    if (!this.host.screwChatSessions.sessionHasEngagement(session.id, engagementId)) {
+      this.host.screwChatSessions.bindEngagement(session.id, engagementId);
+    }
+    return ok({ engagementId, engagement: result.body });
   }
 
   private engagementShow(session: ChatSessionRecord, args: JsonObject): AgentToolResult {
