@@ -141,11 +141,8 @@ pnpm dev
 ```bash
 pnpm run build
 home_dir="$(mktemp -d)"
-mkdir -m 700 "$home_dir/pi"
 node apps/server/dist/src/index.js --home "$home_dir" --port 3840
 ```
-
-当前后端在全新工作区缺少 `pi` 目录时可能返回 503。示例只在新建临时目录里预建 `pi`。如果遇到此问题，保持引导页面打开，待服务端目录可写后直接重试，见[后端问题记录](../docs/plans/frontend/phase-6.md#model-setup-503)。
 
 在前端目录另开终端执行 `pnpm dev:live`，访问 [联调工作台](http://127.0.0.1:5174/#/dash)。也可通过 `VITE_MOCK=false pnpm dev` 启用真实模式。开发代理默认指向 `http://127.0.0.1:3840/api`，自定义后端端口时通过 `VITE_API_BASE` 指定本机地址并包含 `/api`。构建后推荐同源托管，保持默认相对路径 `/api`。不要将密钥放入 Vite 环境变量。
 

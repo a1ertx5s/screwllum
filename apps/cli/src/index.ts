@@ -8,7 +8,7 @@ import { runChatCommand } from './chat.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 
 const HELP = `Screwllum — authorized security testing agent (M3)
 
