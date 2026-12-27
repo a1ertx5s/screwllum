@@ -201,10 +201,10 @@ runObjective(
 
 ## 实施记录
 
-- WP-1 Session 策略 + Host 自批准：`273e34b`
-- WP-2 少参数建任务 + 调度工具 + 自治提示词：`ffc80c6`
-- WP-3 Host 管理的 Operator Loop：`3318aeb`
-- WP-4 CLI 模式/测试/文档：`a76e28e`
+- WP-1 Session 策略 + Host 自批准：`7009e52`
+- WP-2 少参数建任务 + 调度工具 + 自治提示词：`b5b1756`
+- WP-3 Host 管理的 Operator Loop：`82bc9ea`
+- WP-4 CLI 模式/测试/文档：`5630395`
 - 安全加固：Worker/Operator 提示词与 Task 描述加入“不得搜索本机/其他会话”目标边界；
   自动化测试 72 个通过。
 - 真实授权 CTF smoke（2026-12-26，隔离 `SCREWLLUM_HOME=/tmp/screwllum-auto-lab-20261226`）：

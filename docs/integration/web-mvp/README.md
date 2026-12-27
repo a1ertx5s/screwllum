@@ -11,7 +11,7 @@
 - [前端适配交接文档（Batch C/D）](./frontend-adaptation-guide.md) ← 交给前端同学的总入口
 - [M5 · 5 个补齐 MUST 事件前端适配单](./frontend-must-events-adaptation.md) ← 新增 5 个事件的增量适配
 - [M5 真实验收记录（进行中）](./m5-acceptance-record.md)
-- [AI 对话 Markdown 排版（前端，f46ecb8）](../../plans/frontend/phase-6.md#chat-markdown)
+- [AI 对话 Markdown 排版（前端，09cc427）](../../plans/frontend/phase-6.md#chat-markdown)
 - [Web MVP 2 · 结果闭环范围（草案）](../../plans/web-mvp2-results-scope.md)
 
 ## 交付约定
