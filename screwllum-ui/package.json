@@ -16,7 +16,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "api:generate": "openapi-typescript ../docs/plans/frontend/api/full/openapi.yaml -o src/api/schema.d.ts",
-    "api:generate:mvp": "openapi-typescript ../docs/plans/frontend/api/openapi.model-setup.yaml -o src/api/mvp-schema.d.ts",
+    "api:generate:mvp": "openapi-typescript ../docs/plans/frontend/api/openapi.auto-continue.yaml -o src/api/mvp-schema.d.ts",
     "api:check": "pnpm api:generate --check && pnpm api:generate:mvp --check",
     "test": "vitest run",
     "test:live": "node --test --test-concurrency=2 tests/batch-*.mjs",

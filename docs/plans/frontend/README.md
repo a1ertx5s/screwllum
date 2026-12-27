@@ -2,9 +2,13 @@
 
 [独立前端](../../../screwllum-ui/README.md) · [第六阶段](phase-6.md) · [第五阶段](phase-5.md) · [4.2 页面还原](phase-4.2.md) · [4.1 动效记录](phase-4.md#41-阶段动效验收) · [第四阶段记录](phase-4.md) · [第三阶段记录](phase-3.md) · [HTML 原型](../../prototypes/task.html) · [第一阶段验收](phase-1.md) · [第二阶段验收](phase-2.md) · [Web API 接口清单](api/README.md) · [变更日志](CHANGELOG.md)
 
-**第六阶段 · 6.13 · 模型列表和 API Key**
+**第六阶段 · 6.14 · 会话自动续跑**
 
-首次使用时可直接填写 API Key、获取模型列表并勾选模型。后续在[模型服务商](http://127.0.0.1:3840/#/settings/providers)更换密钥。当前 [0.9.0-model-setup.1](api/openapi.model-setup.yaml) 共 93 个操作，含工作区 SSE 订阅。[体验模拟引导](http://127.0.0.1:5173/?setup=1#/setup) · [6.13 联调记录](phase-6.md#model-setup)
+[AI 会话](http://127.0.0.1:3840/#/sessions)底部的发送按钮左侧新增“自动续跑”。按会话保存开关，跨窗口同步，自动触发以紧凑提示显示。当前 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 共 95 个操作，含工作区 SSE 订阅。[接口说明](api/auto-continue-integration.md) · [6.14 联调记录](phase-6.md#auto-continue)
+
+**6.13 · 模型列表和 API Key**
+
+首次使用时可直接填写 API Key、获取模型列表并勾选模型。后续在[模型服务商](http://127.0.0.1:3840/#/settings/providers)更换密钥。本批 [0.9.0-model-setup.1](api/openapi.model-setup.yaml) 共 93 个操作，含工作区 SSE 订阅。[体验模拟引导](http://127.0.0.1:5173/?setup=1#/setup) · [6.13 联调记录](phase-6.md#model-setup)
 
 **已修复**　全新工作区缺少 `<home>/pi` 时首次保存返回 503。后端已在 `de70b9e` 中于写文件前创建父目录，并补了回归测试。[修复记录与验收](phase-6.md#model-setup-503)
 

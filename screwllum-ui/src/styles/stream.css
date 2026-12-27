@@ -163,3 +163,76 @@
     width: 28px;
   }
 }
+
+/* The session toggle stays next to Send, including when Send becomes Stop. */
+.composer-bar {
+  flex-wrap: wrap;
+  container-type: inline-size;
+  column-gap: 12px;
+}
+.composer-bar .composer-tools {
+  flex: 1 1 0;
+}
+.composer-bar .auto-continue {
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--muted);
+  transition: color 160ms;
+}
+.auto-continue:is(:hover, :focus-within, :has(:checked)) {
+  color: var(--blue);
+}
+.auto-continue[aria-busy='true'] input {
+  cursor: progress;
+}
+.auto-continue input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.continue-error {
+  order: 1;
+  flex-basis: 100%;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #ac4b27;
+}
+.composer-bar .continue-retry,
+.continue-error .link {
+  color: var(--blue);
+  white-space: nowrap;
+}
+.chat .continue-marker {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.continue-marker .lucide {
+  width: 15px;
+  height: 15px;
+  color: var(--blue);
+}
+.continue-marker time {
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 380px) {
+  .composer-bar .composer-tools small {
+    display: none;
+  }
+  .composer-bar .composer-tools {
+    gap: 2px;
+  }
+}
+@container (max-width: 265px) {
+  .composer-bar .composer-tools .icon {
+    width: 28px;
+  }
+  .composer-bar .auto-continue {
+    gap: 4px;
+  }
+}

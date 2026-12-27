@@ -186,6 +186,8 @@ async function connect() {
     const stream = (source = new EventSource(url))
     stream.onopen = () => {
       if (stream !== source) return
+      if (!restored && useStream.getState().lastSync)
+        void cache.invalidateQueries({ queryKey: ['auto-continue'] })
       useStream.setState((s) => ({
         status: 'online',
         retryIn: 0,

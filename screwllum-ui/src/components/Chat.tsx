@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useHistory } from '../api/history'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useDrafts, draftValue, addCitation, importLiveDraft, type Draft } from '../api/drafts'
+import { AutoContinue } from './AutoContinue'
 import { MessageMarkdown } from './MessageMarkdown'
 import { KnowledgePicker, RevisionDialog } from './Knowledge'
 import { useDocuments, useSettings } from '../api/workspace'
@@ -11,6 +12,7 @@ import { StreamWarning } from './StreamStatus'
 import { useStream } from '../api/events'
 import { readTurn, rememberTurn, refreshChat, turnKey } from '../api/turnEvents'
 import {
+  Repeat2,
   BookOpen,
   ArrowDown,
   Square,
@@ -103,6 +105,11 @@ export function Chat({
   const log = useRef<HTMLDivElement>(null)
   const messages = useHistory(sessionId, embedded ? taskId : undefined, filter, taskId)
   const items = messages.items
+  // Live replies have no replyTo. The trigger and response share the turn ID.
+  const autoTurns = new Set(
+    items.filter((m) => m.role === 'system' && m.text.startsWith('[自动续跑]')).map((m) => m.turnId),
+  )
+  const userTurns = new Set(items.filter((m) => m.role === 'user').map((m) => m.turnId))
   const visible = items.filter(
     (m) => embedded || filter === 'all' || m.taskId === (filter === 'session' ? null : taskId),
   )
@@ -290,8 +297,22 @@ export function Chat({
           </button>
         )}
         {visible.map((m) => {
+          if (m.role === 'system' && autoTurns.has(m.turnId))
+            return (
+              <div
+                key={m.messageId}
+                id={'message-' + m.messageId}
+                data-message={m.messageId}
+                className="message continue-marker"
+              >
+                <Repeat2 aria-hidden="true" />
+                {live?.userMessageId === m.messageId ? '自动续跑中' : '已触发自动续跑'}
+                <time dateTime={m.createdAt}>{clock(m.createdAt).slice(0, 5)}</time>
+              </div>
+            )
           const isUser = m.role === 'user'
           const streaming = m.state === 'streaming'
+          const automatic = autoTurns.has(m.turnId)
           const question = m.role === 'assistant' ? m.replyTo : null
           const attempt = question ? (attempts.get(question) ?? 0) + 1 : 0
           if (question) attempts.set(question, attempt)
@@ -396,13 +417,8 @@ export function Chat({
                   {(question || (!mockMode && m.role === 'assistant')) && (
                     <RetryReply
                       message={m}
-                      attempt={
-                        mockMode
-                          ? attempt
-                          : items.some((r) => r.role === 'user' && r.turnId === m.turnId)
-                            ? 1
-                            : 0
-                      }
+                      automatic={automatic}
+                      attempt={mockMode ? attempt : automatic || userTurns.has(m.turnId) ? 1 : 0}
                       disabled={uncertain || blocked || send.isPending}
                       onRetry={() => retryReply(m)}
                     />
@@ -625,8 +641,8 @@ export function Chat({
                 }
               }}
             />
-            <div className="apart">
-              <div className="row">
+            <div className={embedded ? 'apart' : 'row composer-bar'}>
+              <div className="row composer-tools">
                 <button
                   className="icon"
                   disabled={!mockMode}
@@ -659,9 +675,10 @@ export function Chat({
                 )}
                 <small className="row">
                   <Sparkles />
-                  {model ?? 'Pi Engine'}
+                  <span className="truncate">{model ?? 'Pi Engine'}</span>
                 </small>
               </div>
+              {!embedded && <AutoContinue sessionId={sessionId} />}
               {here ? (
                 <button
                   className="icon stop-turn"

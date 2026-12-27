@@ -1,5 +1,5 @@
 import { patch, pending } from './eventCache'
-import { refreshRoom, rememberTurn as rememberLive } from './liveEvents'
+import { autoContinueKey, refreshRoom, rememberTurn as rememberLive } from './liveEvents'
 import { web, mockMode, cache, unwrap, type S } from './client'
 
 type Message = S['Message']
@@ -67,6 +67,8 @@ export async function applyChatEvent(event: Frame) {
   if (!sessionId) return
   if (event.type === 'session.updated' || event.type === 'session.focus_changed') {
     if (event.type === 'session.updated' && event.payload.sessionId !== sessionId) return
+    if (event.type === 'session.updated')
+      void cache.invalidateQueries({ queryKey: autoContinueKey(sessionId) })
     await pending('session', sessionId)
     const detail = cache.getQueryData<S['SessionDetail']>(['session', sessionId])
     if (detail && detail.session.version >= event.payload.version) return

@@ -20,6 +20,7 @@ const routes = {
     '/setup/status',
     '/sessions',
     '/sessions/{sessionId}',
+    '/sessions/{sessionId}/auto-continue',
     '/sessions/{sessionId}/messages',
     '/sessions/{sessionId}/turns/{turnId}',
     '/sessions/{sessionId}/attachments',
@@ -99,6 +100,7 @@ const routes = {
   ],
   PATCH: ['/sessions/{sessionId}'],
   PUT: [
+    '/sessions/{sessionId}/auto-continue',
     '/tasks/{taskId}/config',
     '/evidence/{evidenceId}/bookmark',
     '/sessions/{sessionId}/attachments/{attachmentId}/tasks',

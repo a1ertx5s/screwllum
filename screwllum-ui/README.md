@@ -108,16 +108,16 @@ pnpm dev
 | `pnpm preview` | 在本地访问 dist 中的生产版本 |
 | `pnpm api:check` | 检查全量模拟和 MVP 两份生成类型是否与对应契约一致 |
 | `pnpm api:generate` | 根据全量模拟契约生成 src/api/schema.d.ts |
-| `pnpm api:generate:mvp` | 从含 93 个操作的完整契约生成真实模式类型到 src/api/mvp-schema.d.ts |
+| `pnpm api:generate:mvp` | 从含 95 个操作的完整契约生成真实模式类型到 src/api/mvp-schema.d.ts |
 | `pnpm dev:live` | 本地真实模式，默认前端 5174，后端 3840 |
 | `pnpm build:live` | 生成可由本地 Web API 服务直接托管的真实联调前端 |
-| `pnpm test:live` | 隔离工作区内启动真实后端、Vite 和 Chrome，验证 Batch A 至 D、M5 事件、M6 结果、操作与导出、完整契约、自动审批、首次初始化和模型密钥管理 |
+| `pnpm test:live` | 隔离工作区内启动真实后端、Vite 和 Chrome，验证 Batch A 至 D、M5 事件、M6 结果、操作与导出、完整契约、自动审批、首次初始化、模型密钥管理和会话续跑 |
 
-生成类型需要仓库内的 [全量模拟 OpenAPI](../docs/plans/frontend/api/full/openapi.yaml)和 [真实模式合并 OpenAPI](../docs/plans/frontend/api/openapi.model-setup.yaml)。前端可单独复制，保留 `src/api/schema.d.ts`、`src/api/mvp-schema.d.ts`、`pnpm-lock.yaml` 和 `pnpm-workspace.yaml` 即可按上述步骤安装和构建。不要手工修改生成的类型与 `public/mockServiceWorker.js`。
+生成类型需要仓库内的 [全量模拟 OpenAPI](../docs/plans/frontend/api/full/openapi.yaml)和 [真实模式合并 OpenAPI](../docs/plans/frontend/api/openapi.auto-continue.yaml)。前端可单独复制，保留 `src/api/schema.d.ts`、`src/api/mvp-schema.d.ts`、`pnpm-lock.yaml` 和 `pnpm-workspace.yaml` 即可按上述步骤安装和构建。不要手工修改生成的类型与 `public/mockServiceWorker.js`。
 
 ## 接口边界
 
-[6.5 共用界面](../docs/plans/frontend/phase-6.md#ui-parity)由同一组页面、聊天框、弹窗和动效组成。`pnpm dev` 和 `pnpm build` 使用 MSW。`pnpm dev:live` 和 `pnpm build:live` 使用真实接口。真实模式从 [0.9.0-model-setup.1](../docs/plans/frontend/api/openapi.model-setup.yaml) 生成类型，已对接 93 个操作。工作区共用一条 SSE 连接。真实模式下的保存、归档与恢复会写入当前服务的数据目录。
+[6.5 共用界面](../docs/plans/frontend/phase-6.md#ui-parity)由同一组页面、聊天框、弹窗和动效组成。`pnpm dev` 和 `pnpm build` 使用 MSW。`pnpm dev:live` 和 `pnpm build:live` 使用真实接口。真实模式从 [0.10.0-auto-continue.1](../docs/plans/frontend/api/openapi.auto-continue.yaml) 生成类型，已对接 95 个操作。工作区共用一条 SSE 连接。真实模式下的保存、归档与恢复会写入当前服务的数据目录。
 
 [系统设置](http://127.0.0.1:5174/#/settings)顶部的[全局自动审批](../docs/plans/frontend/phase-6.md#approval-mode)独立保存。确认开启会立即通过当前仍有效的待审批请求，也会影响后续 Web 和 CLI 请求。关闭后恢复会话策略，已有决定保持不变。
 
@@ -126,6 +126,7 @@ pnpm dev
 从 [AI 会话](http://127.0.0.1:5174/#/sessions) 新建会话、添加非敏感示例文件，再点“新建任务”。可在表单内登记授权、选择附件并调整初始预算。也可从 [任务中心](http://127.0.0.1:5174/#/tasks) 同时新建会话和无附件的任务。会话可以改名、置顶、归档和恢复。附件的“管理引用”支持同会话跨任务复用。任务详情可添加备注，已创建任务保留配置和授权快照。预览服务仍待补齐脱敏，请只使用非敏感文件。新任务默认保存为草稿。
 
 - [AI 对话 Markdown](../docs/plans/frontend/phase-6.md#chat-markdown)支持表格、引用、任务清单和代码高亮。代码块右上角可复制代码。消息中的图片仅显示说明。
+- [自动续跑](../docs/plans/frontend/phase-6.md#auto-continue)只在独立的 AI 会话输入框中出现，位于发送或停止按钮左侧。每个会话独立保存，切换收件任务不会改变开关。开启时若没有正在执行或收尾的任务，会排队一次自动回复。后续按任务状态触发，空闲时等待。关闭开关会取消待续跑和当前自动回复，保留手动回复与后台任务。
 - 在会话输入框选择发送目标，或输入 `@` 选择关联任务。顶部可只看会话级消息，选中任务后还可只看该任务。右侧上下文可切换任务、附件、授权和设置。任务详情中的 Pi 对话固定发给当前任务。可停止生成，并重试允许重试的回复。
 - 在任务列表或详情按服务端提供的操作开始、暂停、恢复或结束任务。点击 Pi、Planner 或 Worker 打开居中的只读对话。打开“更多任务操作”查看业务授权快照和详细预算。审批通过后已暂停的任务需要手动恢复。
 - 真实模式下，Pi 的关注标记随服务端变化。当前查看的任务、发送范围和草稿保持不变。点击任务详情的四张统计卡片或实时活动旁的“查看全部”，打开[任务数据](../docs/plans/frontend/phase-6.md#results)。刷新后仍可查阅执行记录。节点对话中可打开关联意图、事实、证据或发现。

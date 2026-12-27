@@ -1688,6 +1688,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{sessionId}/auto-continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取会话自动续跑开关
+         * @description 读取会话级自动续跑开关。该开关和 loopMode / maxLoopIterations 独立；Web 仍发送 single 回复，每轮由系统在任务暂停或结束时自动触发，不设自动轮数上限。开关变化会发出普通 session.updated 事件。
+         */
+        get: operations["getAutoContinue"];
+        /**
+         * 设置会话自动续跑开关
+         * @description 设置会话级自动续跑。关闭会取消尚未触发的续跑并中止当前自动回合，不中止用户发起的回合。开启后，若当前没有活动/收尾中的任务且有等待续跑的标记，会自动触发一轮 Operator；否则等待下一次任务暂停（不含用户手动暂停）或终态。无 If-Match / Idempotency-Key 要求；同值重复设置为 no-op。
+         */
+        put: operations["setAutoContinue"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5983,6 +6007,27 @@ export interface components {
         /** @description 模型列表接口的探测结果 */
         ModelDiscoveryResult: {
             models: components["schemas"]["ProviderModel"][];
+        };
+        /** @description 会话自动续跑开关。独立于 loopMode 与 maxLoopIterations；开启后没有自动轮数上限。 */
+        SessionAutoContinue: {
+            /**
+             * @description 会话编号
+             * @example ses-01
+             */
+            sessionId: string;
+            /**
+             * @description 是否开启自动续跑。开关按会话保存在服务端，重启后保留。
+             * @example false
+             */
+            enabled: boolean;
+        };
+        /** @description 设置会话自动续跑开关 */
+        SessionAutoContinueUpdate: {
+            /**
+             * @description true 开启；false 关闭。相同值的重复提交为 no-op，不会额外触发回合。
+             * @example true
+             */
+            enabled: boolean;
         };
     };
     responses: {
@@ -13110,6 +13155,87 @@ export interface operations {
             409: components["responses"]["IDEMPOTENCY_CONFLICT"];
             412: components["responses"]["VERSION_CONFLICT"];
             422: components["responses"]["VALIDATION_FAILED"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    getAutoContinue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 会话编号 */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "sessionId": "ses-01",
+                     *       "enabled": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SessionAutoContinue"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            503: components["responses"]["UNAVAILABLE"];
+        };
+    };
+    setAutoContinue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 会话编号 */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        /** @description 自动续跑开关 */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "enabled": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["SessionAutoContinueUpdate"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "X-Event-Cursor": components["headers"]["Cursor"];
+                    "X-Synced-At": components["headers"]["SyncedAt"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "sessionId": "ses-01",
+                     *       "enabled": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SessionAutoContinue"];
+                };
+            };
+            400: components["responses"]["BAD_REQUEST"];
+            404: components["responses"]["NOT_FOUND"];
+            422: components["responses"]["VALIDATION_FAILED__REFERENCE_INVALID"];
             503: components["responses"]["UNAVAILABLE"];
         };
     };

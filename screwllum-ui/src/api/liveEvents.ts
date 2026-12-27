@@ -12,6 +12,7 @@ export const isRunning = (turn?: Turn | null) =>
   turn?.status === 'queued' || turn?.status === 'streaming'
 export const turnKey = (room: string, id: string) => ['turn', room, id] as const
 export const roomKey = (room: string) => ['session', room] as const
+export const autoContinueKey = (room: string) => ['auto-continue', room] as const
 export const messageKey = (room: string) => ['live-messages', room] as const
 
 export function rememberTurn(turn: Turn) {
@@ -194,6 +195,8 @@ export async function applyLiveEvent(event: Frame) {
       return focusChanged(event)
     case 'session.updated': {
       if (event.sessionId !== event.payload.sessionId) return
+      // This setting is absent from Session, even when the room version is already current.
+      void cache.invalidateQueries({ queryKey: autoContinueKey(event.sessionId) })
       const key = roomKey(event.sessionId)
       const current = cache.getQueryData<Live['SessionDetail']>(key)
       // A bind emits focus_changed and session.updated at the same version.
@@ -230,7 +233,11 @@ export async function applyLiveEvent(event: Frame) {
       const scoped = ['session.task_bound', 'attachment.updated'].includes(event.type)
       await cache.invalidateQueries({
         predicate: ({ queryKey: [kind, id] }) => {
-          if (['preview', 'turnStep', 'live-node', 'turn', 'live-messages'].includes(String(kind)))
+          if (
+            ['preview', 'turnStep', 'live-node', 'turn', 'live-messages', 'auto-continue'].includes(
+              String(kind),
+            )
+          )
             return false
           if (['session', 'attachments'].includes(String(kind)))
             return id === event.sessionId || !event.sessionId

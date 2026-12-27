@@ -2,7 +2,7 @@
 
 [开发计划](README.md) · [变更日志](CHANGELOG.md) · [MVP 清单](api/README.md) · [Batch A 交接](../../integration/web-mvp/batch-a-startup.md) · [Batch B 交接](../../integration/web-mvp/batch-b-create.md)
 
-**当前进度为 [6.13](#model-setup)，已接入 [0.9.0-model-setup.1](api/openapi.model-setup.yaml) 的 93 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，6.13 增加模型探测和凭据写入。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
+**当前进度为 [6.14](#auto-continue)，已接入 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 的 95 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，[6.13](#model-setup) 增加模型探测和凭据写入，6.14 增加会话续跑的读取与保存。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
 
 ## 6.1 · Batch A 启动与只读查询
 
@@ -404,3 +404,21 @@ pnpm --dir screwllum-ui test:live
 4. 在同一个隔离工作区仅补建 `<home>/pi`（目录模式 `0700`），原页面直接重试。返回 200，`needsSetup=false`，模型文件模式为 `0600`。已验证真实 Pi 运行时能调用本地模拟模型。
 
 **修复与验收**　后端已在 [`de70b9e`](https://github.com/a1ertx5s/screwllum/commit/de70b9e) 中于[写模型配置文件](../../../packages/host/src/settings.ts)前递归创建父目录，并新增删除 `pi/` 后执行首次初始化的回归测试。`pnpm test` 149/149 通过。以上记录保留了修复前 `71d6102` 的实际复现过程。
+
+<a id="auto-continue"></a>
+
+## 6.14 · 会话自动续跑
+
+[接口说明](api/auto-continue-integration.md) · [合并契约](api/openapi.auto-continue.yaml) · [前端联调测试](../../../screwllum-ui/tests/batch-auto-continue.mjs)
+
+- 在 AI 会话输入框的发送按钮左侧切换“自动续跑”。回复过程中开关仍在停止按钮左侧。任务详情的嵌入式对话和归档只读页不提供切换操作。切换收件任务不影响会话设置或草稿。
+- SES-14、SES-15 通过 `GET /api/sessions/{sessionId}/auto-continue` 和同路径 `PUT` 读取与写入。请求体只传 `{ enabled }`，不加版本或幂等头。保存时开关先切到新状态并阻止重复操作，失败后重新读取，回执丢失时不重复提交。收到 `session.updated` 或连接恢复时，页面会重新查询开关。
+- 调度由服务端负责。开启后空闲会话会触发一次自动回合。有执行或收尾任务时等待。引擎暂停或任务结束时可再次触发，无自动轮数上限。主动暂停不会触发。页面沿用现有工作区事件流，无需定时发送消息。
+- `system` 角色且文本以 `[自动续跑]` 开头的消息显示为带时间的系统提示，保留原消息定位，不提供引用或重试。按 `turnId` 关联助手回复，沿用流式展示和工具步骤。停止回复只影响当前回合，关闭开关则清除待续跑并停止活动自动回合，手动回复和后台任务继续。
+
+### 6.14 验收
+
+- 桌面和窄屏检查开关位置、键盘操作、草稿保留、会话隔离、刷新恢复与任务侧栏。隔离服务中使用脚本化回复检查跨窗口同步、自动回合停止、后续手动停止、读取失败、保存失败和回执丢失。
+- 隔离测试中开启一次，页面先后收到三轮自动回复，浏览器未提交用户消息。手动停止第一轮后开关仍开启，主动暂停任务未触发新一轮，随后两次引擎暂停分别触发后续回复。
+- 真实接口的 95 个操作按方法与路径核对一致，含一条 SSE。类型检查、生成类型校验、两种构建和 68 项单测通过。更新只读请求清单后，分批补跑因并发负载超时或中断的用例，合计 78 项模拟浏览器测试及 28 组真实接口测试通过。
+- 本机 3840 在无活动任务、对话和报告作业时备份并校验数据库，按原配置启动并完成 v19 至 v20 迁移。升级前后 39 张业务表的原有字段数据一致，已有会话的开关均默认关闭。以 1440 和 390 像素宽度只读验证开关位置和实时连接，未在实际工作区触发自动回复。
