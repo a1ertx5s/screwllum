@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHarness } from './scripted-harness.js';
 import { findOpenApiContractPath, loadContract } from '../src/index.js';
@@ -48,6 +48,7 @@ test('fresh install setup: status -> atomic complete -> needsSetup false, replay
         },
       },
       defaults: { workers: 3, turns: 15, calls: 70 },
+      apiKey: 'onboard-secret',
     };
 
     const noKey = await api('/api/setup/complete', { method: 'POST', headers: { 'if-match': `"${before.body.settingsVersion}"` }, json: body });
@@ -66,8 +67,12 @@ test('fresh install setup: status -> atomic complete -> needsSetup false, replay
     });
     assert.equal(done.status, 200, JSON.stringify(done.body));
     assert.equal(done.body.providers.length, 1);
+    assert.equal(done.body.providers[0].credentialRef, 'pi:onboard-provider');
     assert.equal(done.body.allocation.assignment.worker, modelKey);
     assert.ok(done.body.version > before.body.settingsVersion);
+    const written = JSON.parse(readFileSync(h.workspace.path('models.json'), 'utf8'));
+    assert.equal(written.providers['onboard-provider'].apiKey, 'onboard-secret');
+    assert.equal(written.providers['onboard-provider'].models[0].id, 'onboard-model');
     const after = await api('/api/setup/status');
     assert.equal(after.body.needsSetup, false);
     assert.equal(after.body.availableModelCount, 1);

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 import type {} from './contracts.js';
@@ -114,6 +114,13 @@ interface PiProvider {
   apiKey?: unknown;
   name?: unknown;
   models?: unknown;
+}
+
+function protocolToPi(value: ProviderView['protocol']): string {
+  if (value === 'openai_responses') return 'openai-responses';
+  if (value === 'anthropic_messages') return 'anthropic-messages';
+  if (value === 'ollama') return 'ollama';
+  return 'openai-completions';
 }
 
 function protocolOf(value: unknown): ProviderView['protocol'] {
@@ -330,6 +337,33 @@ export class SettingsService extends Service {
     });
   }
 
+  setProviderCredential(
+    providerId: string,
+    apiKey: string,
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) {
+      throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    }
+    if (apiKey.trim() === '') {
+      throw webValidationFailed([{ field: 'apiKey', reason: 'API Key 不能为空' }]);
+    }
+    return this.mutateSettings(
+      `PUT /api/settings/providers/${providerId}/credential|${idempotencyKey}`,
+      webRequestHash({ expected, providerId, apiKey }),
+      expected,
+      false,
+      (next) => {
+        const provider = next.providers.find((item) => item.providerId === providerId);
+        if (provider === undefined) throw webNotFound(`Provider not found: ${providerId}`);
+        provider.credentialRef = `pi:${providerId}`;
+      },
+      { [providerId]: apiKey },
+    );
+  }
+
   setupStatusFrom(settings: SettingsView): {
     needsSetup: boolean; settingsVersion: number; defaultsVersion: number;
     providerCount: number; availableModelCount: number; defaults: SettingsView['defaults'];
@@ -361,7 +395,7 @@ export class SettingsService extends Service {
   }
 
   completeInitialSetup(
-    input: { provider: any; allocation: any; defaults: any; preferences?: any },
+    input: { provider: any; allocation: any; defaults: any; preferences?: any; apiKey?: string },
     ifMatch: unknown,
     idempotencyKey: string,
   ): SettingsView {
@@ -380,9 +414,14 @@ export class SettingsService extends Service {
         }
         const fields = this.validateProvider(input.provider).fields;
         if (fields.length > 0) throw webValidationFailed(fields);
+        const provider = structuredClone(input.provider);
+        if (input.apiKey !== undefined) {
+          if (input.apiKey.trim() === '') throw webValidationFailed([{ field: 'apiKey', reason: 'API Key 不能为空' }]);
+          provider.credentialRef = `pi:${provider.providerId}`;
+        }
         next.providers = [
-          ...next.providers.filter((provider) => provider.providerId !== input.provider.providerId),
-          structuredClone(input.provider),
+          ...next.providers.filter((existing) => existing.providerId !== provider.providerId),
+          provider,
         ];
         next.allocation = structuredClone(input.allocation);
         next.defaults = { ...input.defaults };
@@ -401,7 +440,132 @@ export class SettingsService extends Service {
           throw webValidationFailed([{ field: 'provider', reason: '至少需要一个启用的模型' }]);
         }
       },
+      input.apiKey === undefined
+        ? undefined
+        : { [input.provider.providerId]: input.apiKey },
     );
+  }
+
+  private writeModelsFile(settings: SettingsView, secrets?: Record<string, string | null>): void {
+    const path = this.config.modelsJsonPath;
+    if (path === undefined) return;
+    let doc: any = { providers: {} };
+    if (existsSync(path)) {
+      try {
+        doc = JSON.parse(readFileSync(path, 'utf8')) as any;
+      } catch {
+        doc = { providers: {} };
+      }
+    }
+    if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) doc = { providers: {} };
+    const oldProviders = doc.providers && typeof doc.providers === 'object' && !Array.isArray(doc.providers)
+      ? doc.providers as Record<string, any>
+      : {};
+    const providers: Record<string, any> = {};
+    for (const provider of settings.providers) {
+      const oldProvider = oldProviders[provider.providerId] && typeof oldProviders[provider.providerId] === 'object'
+        ? oldProviders[provider.providerId] as Record<string, any>
+        : {};
+      const oldModels = Array.isArray(oldProvider.models) ? oldProvider.models : [];
+      const models = provider.models.map((model) => {
+        const rawId = model.remoteName || model.modelId;
+        const old = oldModels.find((item: any) => item !== null && typeof item === 'object' &&
+          (item.id === rawId || item.id === model.modelId));
+        const base = old === undefined
+          ? { reasoning: false, input: ['text'], contextWindow: 128_000, maxTokens: 4096 }
+          : structuredClone(old);
+        return { ...base, id: rawId, name: model.name };
+      });
+      const raw: Record<string, any> = {
+        ...oldProvider,
+        baseUrl: provider.endpoint,
+        api: protocolToPi(provider.protocol),
+        name: provider.name,
+        models,
+      };
+      if (secrets !== undefined && Object.prototype.hasOwnProperty.call(secrets, provider.providerId)) {
+        const secret = secrets[provider.providerId];
+        if (secret === null) delete raw.apiKey;
+        else if (secret !== undefined) raw.apiKey = secret;
+      }
+      providers[provider.providerId] = raw;
+    }
+    doc.providers = providers;
+    const temporary = `${path}.tmp`;
+    writeFileSync(temporary, JSON.stringify(doc, null, 2), { mode: 0o600 });
+    renameSync(temporary, path);
+    try { chmodSync(path, 0o600); } catch { /* best effort on platforms without chmod */ }
+  }
+
+  async discoverModels(input: {
+    protocol: ProviderView['protocol'];
+    endpoint: string;
+    apiKey?: string;
+    providerId?: string;
+  }): Promise<{ models: ProviderView['models'] }> {
+    let url: URL;
+    try {
+      url = new URL(input.endpoint);
+    } catch {
+      throw webValidationFailed([{ field: 'endpoint', reason: '服务地址不是有效 URL' }]);
+    }
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+      throw webValidationFailed([{ field: 'endpoint', reason: '仅支持无账号、查询串和片段的 HTTP(S) 服务地址' }]);
+    }
+    if (!/\/models\/?$/.test(url.pathname)) url.pathname = `${url.pathname.replace(/\/+$/, '')}/models`;
+    let key = input.apiKey;
+    if ((key === undefined || key === '') && input.providerId !== undefined && this.config.modelsJsonPath !== undefined) {
+      try {
+        const doc = JSON.parse(readFileSync(this.config.modelsJsonPath, 'utf8')) as any;
+        const stored = doc?.providers?.[input.providerId]?.apiKey;
+        if (typeof stored === 'string' && stored !== '') key = stored;
+      } catch {
+        // Treat unreadable model files as having no stored credential.
+      }
+    }
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (input.protocol === 'anthropic_messages') {
+      if (key !== undefined && key !== '') headers['x-api-key'] = key;
+      headers['anthropic-version'] = '2023-06-01';
+    } else if (key !== undefined && key !== '') {
+      headers.authorization = `Bearer ${key}`;
+    }
+    let response: Response;
+    try {
+      response = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(10_000) });
+    } catch {
+      throw new WebApplicationError(502, 'UPSTREAM_UNAVAILABLE', '无法连接模型列表接口，请检查地址和网络', { retryable: true });
+    }
+    if (!response.ok) {
+      throw new WebApplicationError(502, 'UPSTREAM_ERROR', `模型列表接口返回 HTTP ${response.status}`, { retryable: true });
+    }
+    let parsed: any;
+    try {
+      parsed = await response.json();
+    } catch {
+      throw new WebApplicationError(502, 'UPSTREAM_ERROR', '模型列表接口返回的不是有效 JSON', { retryable: true });
+    }
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.data) ? parsed.data : Array.isArray(parsed?.models) ? parsed.models : [];
+    const byId = new Map<string, ProviderView['models'][number]>();
+    for (const item of list) {
+      if (item === null) continue;
+      const rawId = typeof item === 'string' ? item : item.id ?? item.model ?? item.name;
+      if (typeof rawId !== 'string' || rawId.trim() === '') continue;
+      const id = rawId.trim().slice(0, 128);
+      if (byId.has(id)) continue;
+      const rawName = typeof item === 'object' && item !== null && typeof item.name === 'string' && item.name.trim() !== ''
+        ? item.name.trim()
+        : typeof item === 'object' && item !== null && typeof item.display_name === 'string' && item.display_name.trim() !== ''
+          ? item.display_name.trim()
+          : id;
+      byId.set(id, {
+        modelId: id,
+        name: rawName.slice(0, 80),
+        remoteName: id,
+        enabled: true,
+      });
+    }
+    return { models: [...byId.values()].sort((a, b) => a.modelId.localeCompare(b.modelId)).slice(0, 500) };
   }
 
   private settingModelOptions(settings: SettingsView): Array<{
@@ -479,6 +643,7 @@ export class SettingsService extends Service {
     expected: number,
     bumpDefaults: boolean,
     apply: (next: SettingsView) => void,
+    secrets?: Record<string, string | null>,
   ): SettingsView {
     const idem = this.host.get('screwIdempotency') as {
       lookup(scope: string, hash: string): { kind: 'conflict' } | { kind: 'replay'; record: { response: unknown } } | { kind: 'miss' };
@@ -507,6 +672,7 @@ export class SettingsService extends Service {
       next.defaultsVersion = current.defaultsVersion + (bumpDefaults ? 1 : 0);
       next.updatedAt = new Date().toISOString();
       writeMeta(db, 'settings_snapshot_json', JSON.stringify(next));
+      this.writeModelsFile(next, secrets);
       idem.save({ scopeKey, requestHash, statusCode: 200, response: next });
       return next;
     });

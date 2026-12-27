@@ -2,6 +2,8 @@
 
 **版本 `0.8.0-onboarding.1`，契约见 [openapi.onboarding.yaml](openapi.onboarding.yaml)。**
 
+> 后续 `0.9.0-model-setup.1` 补了真实 API Key 保存和模型列表探测，见 [model-setup-integration.md](model-setup-integration.md)。
+
 本次只新增 2 个操作（`x-interface-id` 为 `SET-14` / `SET-15`），累计 91 个：
 
 | 方法 | 路径 | 用途 | 成功响应 |

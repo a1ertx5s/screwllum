@@ -40,6 +40,10 @@ export const WEB_APPROVAL_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/open
 export const WEB_ONBOARDING_CONTRACT_VERSION = '0.8.0-onboarding.1';
 export const WEB_ONBOARDING_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.onboarding.yaml';
 
+/** Additive setting: provider API key storage and model discovery. */
+export const WEB_MODEL_SETUP_CONTRACT_VERSION = '0.9.0-model-setup.1';
+export const WEB_MODEL_SETUP_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.model-setup.yaml';
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface OpenApiInfo {

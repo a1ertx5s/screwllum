@@ -178,7 +178,7 @@ export class WebApiService extends Service {
       join(dirname(findOpenApiContractPath()), 'openapi.approval.yaml'),
     ).validator;
     this.onboardingContract = loadContract(
-      join(dirname(findOpenApiContractPath()), 'openapi.onboarding.yaml'),
+      join(dirname(findOpenApiContractPath()), 'openapi.model-setup.yaml'),
     ).validator;
     this.app = Fastify({
       logger: this.config.logger,
@@ -635,6 +635,65 @@ export class WebApiService extends Service {
       const ifMatch = requireIfMatchHeader(request.headers['if-match']);
       const settings = this.host.screwSettings.completeInitialSetup(
         request.body as { provider: any; allocation: any; defaults: any; preferences?: any },
+        ifMatch,
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
+    });
+
+    this.app.post('/api/settings/providers/models', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      if (!this.isJsonRecord(request.body)) {
+        throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象');
+      }
+      const checked = this.onboardingContract.validateSchema('ModelDiscoveryRequest', request.body);
+      if (!checked.valid) {
+        throw new ApiProblem(
+          422,
+          'VALIDATION_FAILED',
+          '请求字段校验失败',
+          false,
+          checked.errors.slice(0, 8).map((issue) => ({
+            field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+            reason: issue.message,
+          })),
+        );
+      }
+      const result = await this.host.screwSettings.discoverModels(
+        request.body as {
+          protocol: 'openai_compatible' | 'openai_responses' | 'anthropic_messages' | 'ollama';
+          endpoint: string;
+          apiKey?: string;
+          providerId?: string;
+        },
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), result, 200);
+    });
+
+    this.app.put('/api/settings/providers/:providerId/credential', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const providerId = this.pathParam(request, 'providerId');
+      if (!this.isJsonRecord(request.body)) {
+        throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象');
+      }
+      const checked = this.onboardingContract.validateSchema('ProviderCredentialInput', request.body);
+      if (!checked.valid) {
+        throw new ApiProblem(
+          422,
+          'VALIDATION_FAILED',
+          '请求字段校验失败',
+          false,
+          checked.errors.slice(0, 8).map((issue) => ({
+            field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+            reason: issue.message,
+          })),
+        );
+      }
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.setProviderCredential(
+        providerId,
+        (request.body as unknown as { apiKey: string }).apiKey,
         ifMatch,
         key,
       );
