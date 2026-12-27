@@ -4,3 +4,16 @@ dist/
 .DS_Store
 .screwllum/
 coverage/
+
+# Local credentials, data directories, and runtime databases
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-shm
+*.db-wal

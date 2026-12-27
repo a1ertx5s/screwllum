@@ -49,7 +49,7 @@
 | Engagement | `eng_a10d18efd4b14092` ·「CTF 授权 · 示例靶场」· policy `confirm_write` · active |
 | Session | `session_48ea8608614c4a39` ·「CTF 验收 · 示例靶场」· version 7 |
 | Task | `task_711b216bdc404238` ·「CTF 靶场入口侦察（worker 验收 2）」· paused · revision 6 |
-| 授权范围 | 用户在本会话给出的 已授权的 CTF URL（host 限定；`allowed_risks: passive, active`） |
+| 授权范围 | 用户在本会话给出的已授权 CTF URL（host 限定；`allowed_risks: passive, active`） |
 | 执行结果 | intents 15（done 7 / exhausted 3 / failed 4 / cancelled 1）· facts 21 · evidence 70 · findings 3（candidate） · nodeRecords 42 |
 | 活动 / 审批 | activity 820 条 · approvals 112（approved 77 / expired 35） |
 | 预算快照 | turns limit 25 / used 16 / reserved 4；toolCalls limit 130 / used 71 / reserved 0 |
@@ -91,7 +91,7 @@ CTF Task 本身没有再次绑任务/切换 focus，所以该次续跑没有 `se
 
 ### 3.4 隔离 home：真实模型双 Task 并发 + `kill -9` 重启
 
-2026-12-27 11:57–12:00 CST。使用独立 home `/tmp/screwllum-m5-concurrency-example/home`、独立端口 3850 和同一真实网关模型 `local-gateway/auto/deepseek-v4.1-flash`；**没有改 3840 的 CTF home**。Session `session_e232e7875dc34105`，新授权 `eng_b3d7efcdfaa74fce`（policy `confirm_write`，同一个已授权 CTF URL）。
+2026-12-27 11:57–12:00 CST。使用独立 home `/tmp/screwllum-m5-concurrency-example/home`、独立端口 3850 和同一真实网关模型 `local-gateway/auto/deepseek-v4.1-flash`；**没有改主验收实例的 CTF home**。Session `session_e232e7875dc34105`，新授权 `eng_b3d7efcdfaa74fce`（policy `confirm_write`，同一个已授权 CTF URL）。
 
 **A/B：kill -9 时仍在 run，重启后继续**
 
@@ -122,7 +122,7 @@ A/B 都已 paused 后，把 3850 进程再次 `kill -9` 重启，等待 2 秒：
 - 4 个 task 的 session 共 292 帧：`activity.created` 112、`budget.updated` 54、`intent.updated` 15、`fact.created` 5，以及既有 task/node/approval 事件。292 帧逐条 `validateSchema('EventEnvelope', frame)` → **0 invalid**；所有 task 事件的 taskId、payload.taskId（有该字段的类型）、nodeId 一致，非 task 的只有 session.updated/focus_changed。
 - 两个并发 `GET /api/events?after=evt-f9c9f45e51f8-0` reader 从同一旧游标回放：各 292 帧、seq 1–292 连续、无重复，两路内容逐帧一致。未新开第二个 EventSource 类型。
 
-隔离 home 与日志保留在 `/tmp/screwllum-m5-concurrency-example`，可用于复核；它是验收临时数据，不是 3840 现场。
+隔离 home 与日志保留在 `/tmp/screwllum-m5-concurrency-example`，可用于复核；它是验收临时数据，不是主验收现场。
 
 ## 4. M5 剩余关闭项
 
