@@ -50,6 +50,8 @@ interface ScriptedChatScript {
   delayMs?: number;
   hang?: boolean;
   fail?: boolean;
+  /** Emit these deltas when the signal aborts, to test late-runtime-event fencing. */
+  afterAbortDeltas?: string[];
 }
 
 /**
@@ -75,6 +77,17 @@ class ScriptedChatRuntime extends Service implements ChatAgentRuntime {
     const script = this.scripts[this.index++] ?? { final: 'scripted completed' };
     this.calls.push(request);
     const runId = `scripted:${request.turnId}`;
+    if (script.afterAbortDeltas !== undefined) {
+      options.signal?.addEventListener(
+        'abort',
+        () => {
+          for (const text of script.afterAbortDeltas ?? []) {
+            options.onEvent?.({ type: 'assistant.delta', text });
+          }
+        },
+        { once: true },
+      );
+    }
     const sleep = (ms: number): Promise<void> =>
       new Promise((resolve) => {
         let timer: NodeJS.Timeout | undefined;
@@ -305,7 +318,7 @@ test('M3 persistent Web Turns stream, stop, retry and recover', async (t) => {
   const harness = await createHarness({
     chatScripts: [
       { deltas: ['你好，', '这是完整回复。'], final: '你好，这是完整回复。' },
-      { hang: true },
+      { hang: true, afterAbortDeltas: ['迟到的增量'] },
       { deltas: ['重试成功'], final: '重试成功' },
       { final: '第三轮回复' },
     ],
@@ -452,6 +465,14 @@ test('M3 persistent Web Turns stream, stop, retry and recover', async (t) => {
       assert.equal(stopped.body.retryable, true);
       assert.equal(stopped.body.reason, '已手动停止');
       assert.equal(stopped.body.version, streaming.body.version + 1);
+      const afterStop = await api(
+        `/api/sessions/${sessionId}/messages?scope=session&limit=100`,
+      );
+      const stoppedAssistant = (afterStop.body.items as Array<Record<string, any>>).find(
+        (item) => item.messageId === streaming.body.assistantMessageId,
+      );
+      assert.equal(stoppedAssistant?.state, 'stopped');
+      assert.equal(String(stoppedAssistant?.text).includes('迟到的增量'), false);
 
       const retried = await api(`/api/sessions/${sessionId}/turns/${activeTurnId}/retry`, {
         method: 'POST',

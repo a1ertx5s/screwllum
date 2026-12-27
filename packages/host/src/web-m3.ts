@@ -150,6 +150,23 @@ export class WebM3Service extends Service {
       const turn = this.getTurnRow(row.turn_id);
       if (turn !== undefined) this.emitTurn(turn, 'turn.finished', row.session_id);
     }
+    // Repair assistant messages left as streaming by an older build where a
+    // late delta could arrive after stopTurn() had already finalized the Turn.
+    db.prepare(
+      `UPDATE chat_messages
+       SET state = CASE (SELECT t.status FROM chat_turns t WHERE t.turn_id = chat_messages.turn_id)
+                      WHEN 'completed' THEN 'complete'
+                      WHEN 'stopped' THEN 'stopped'
+                      WHEN 'interrupted' THEN 'interrupted'
+                      ELSE 'failed'
+                    END,
+           version = version + 1
+       WHERE role = 'assistant' AND state = 'streaming' AND turn_id IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM chat_turns t
+           WHERE t.turn_id = chat_messages.turn_id AND t.status NOT IN ('queued','streaming')
+         )`,
+    ).run();
   }
 
   dispose(): void {
@@ -520,6 +537,11 @@ export class WebM3Service extends Service {
   private handleTurnEvent(turnId: string, event: ChatTurnEvent): void {
     const turn = this.getTurnRow(turnId);
     if (turn === undefined) return;
+    // stopTurn() finalizes the Turn immediately, then aborts the runtime. A
+    // model/runtime may still deliver an already-queued delta/message/tool
+    // event after abort; it must not flip the message back to streaming or
+    // append text to a stopped/interrupted/failed turn.
+    if (turn.status !== 'queued' && turn.status !== 'streaming') return;
     const db = this.host.screwStore.database;
     const now = new Date().toISOString();
     const assistant = this.getMessageRow(turn.assistant_message_id);
