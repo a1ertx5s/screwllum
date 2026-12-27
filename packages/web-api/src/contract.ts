@@ -20,6 +20,10 @@ const addFormats = (
 export const WEB_MVP_CONTRACT_VERSION = '0.3.0-mvp.1';
 export const WEB_MVP_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.yaml';
 
+/** Draft increment for the result-readability milestone (not frozen yet). */
+export const WEB_RESULTS_CONTRACT_VERSION = '0.4.0-results.1';
+export const WEB_RESULTS_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.results.yaml';
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface OpenApiInfo {

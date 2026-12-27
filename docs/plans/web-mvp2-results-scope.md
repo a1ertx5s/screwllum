@@ -187,7 +187,7 @@ report_jobs        (job_id PK, task_id, report_id, status, version, previous_ver
 - 复用 `0.3.0` 的 `Problem`、headers、cursor 编码、日期（Asia/Shanghai 自然日）与版本头约定；新增列表操作不带幂等键（GET）；FND-03 带 `Idempotency-Key` 与 `If-Match`，RPT-02 按 full 只要 `Idempotency-Key`（没有 `If-Match`，成功为 202）；其余 GET 不带这两个头。
 - 事件仍是 22 MUST + 8 RESERVED；`evidence.created` / `finding.updated` / `report.updated` **不提升**。新页面不依赖不存在的推送。
 - 新增 `Evidence`/`Finding`/`ReportSnapshot` 等 schema 先复制 full 的字段定义，再逐字段核对本稿 4.4/4.5 的实际取值来源；对不上就改取值或裁字段，不能填占位。
-- 契约文件位置建议：`docs/plans/frontend/api/openapi.results.yaml`（或前端确认的新路径），并新增一份 `results.md` 字段/错误表。**不动** `openapi.yaml`。
+- 契约文件已落在 [openapi.results.yaml](./frontend/api/openapi.results.yaml)，说明在 [results.md](./frontend/api/results.md)。**不动** `openapi.yaml`。
 
 ## 6. 实现顺序（可独立提交）
 
