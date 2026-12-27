@@ -39,6 +39,21 @@ export class BudgetService extends Service {
     this.repo = new BudgetRepository(host.screwStore.database);
   }
 
+  /** Keep the Web-facing BudgetUsage.version monotonic on every task budget change. */
+  private bumpTaskBudgetVersion(scope: BudgetScope): void {
+    if (scope.kind !== 'task') return;
+    this.host.screwStore.database
+      .prepare('UPDATE tasks SET budget_version = budget_version + 1 WHERE id = ?')
+      .run(scope.id);
+  }
+
+  private emitBudgetUpdated(scope: BudgetScope): void {
+    if (scope.kind !== 'task') return;
+    (this.host.get('screwWebM4') as
+      | { emitBudgetUpdated?: (taskId: string) => void }
+      | undefined)?.emitBudgetUpdated?.(scope.id);
+  }
+
   reserve(scopeInput: BudgetScope, amountInput: BudgetAmounts): BudgetReserveResult {
     const scope = requireScope(scopeInput);
     const amounts = normalizeBudgetAmounts(amountInput, { requireNonEmpty: true });
@@ -90,6 +105,8 @@ export class BudgetService extends Service {
         message: `Reserved budget ${reservation.id} for ${scope.kind}:${scope.id}.`,
         data: { reservationId: reservation.id, amounts },
       });
+      this.bumpTaskBudgetVersion(scope);
+      this.emitBudgetUpdated(scope);
       return { ok: true, reservation };
     });
   }
@@ -140,6 +157,8 @@ export class BudgetService extends Service {
         message: `Budget reservation ${id} settled.`,
         data: { reservationId: id, actual },
       });
+      this.bumpTaskBudgetVersion(reservation.scope);
+      this.emitBudgetUpdated(reservation.scope);
       return { ...reservation, status: 'settled', updatedAt: now };
     });
   }
@@ -180,6 +199,8 @@ export class BudgetService extends Service {
         message: `Budget reservation ${id} released.`,
         data: { reservationId: id },
       });
+      this.bumpTaskBudgetVersion(reservation.scope);
+      this.emitBudgetUpdated(reservation.scope);
       return { ...reservation, status: 'released', updatedAt: now };
     });
   }
@@ -251,6 +272,8 @@ export class BudgetService extends Service {
           })),
         },
       });
+      this.bumpTaskBudgetVersion(scope);
+      this.emitBudgetUpdated(scope);
       return after.map((account) => ({
         unit: account.unit,
         limit: account.limit,

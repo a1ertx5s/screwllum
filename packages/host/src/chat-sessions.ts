@@ -50,6 +50,17 @@ export class ChatSessionService extends Service {
   private readonly tasks: TaskRepository;
   private readonly taskBudgets: ChatTaskBudgetRepository;
 
+  private emitFocusChanged(session: ChatSessionRecord): void {
+    const events = this.host.get('screwEvents') as
+      | { append(input: { type: string; sessionId?: string | null; payload: JsonValue }): unknown }
+      | undefined;
+    events?.append({
+      type: 'session.focus_changed',
+      sessionId: session.id,
+      payload: { activeTaskId: session.activeTaskId, version: session.version },
+    });
+  }
+
   constructor(private readonly host: Context) {
     super(host, 'screwChatSessions');
     const db = host.screwStore.database;
@@ -250,6 +261,7 @@ export class ChatSessionService extends Service {
         new Date().toISOString(),
       );
       if (updated === undefined) throw new DomainValidationError('Chat session binding failed');
+      this.emitFocusChanged(updated);
       return updated;
     } catch (error) {
       if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
@@ -299,8 +311,11 @@ export class ChatSessionService extends Service {
     if (!this.sessions.listTaskIds(sessionId).includes(taskId)) {
       throw new DomainValidationError('Task does not belong to this chat session');
     }
+    if (session.activeTaskId === taskId) return session;
     this.sessions.setActiveTask(sessionId, taskId, new Date().toISOString());
-    return this.sessions.get(sessionId) as ChatSessionRecord;
+    const updated = this.sessions.get(sessionId) as ChatSessionRecord;
+    this.emitFocusChanged(updated);
+    return updated;
   }
 
   getTaskBudgetState(taskId: string): ChatBudgetState | undefined {

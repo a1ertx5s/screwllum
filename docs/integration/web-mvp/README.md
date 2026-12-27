@@ -22,6 +22,20 @@
 
 契约版本始终保持为 [0.3.0-mvp.1](../../plans/frontend/api/openapi.yaml)。如果联调需要修改字段、状态或语义，先更新契约并明确版本，再同步修改后端、前端和本文档，不静默改变行为。
 
+## MUST 事件覆盖（2026-12-27 补齐）
+
+22 个 MUST 事件现在都有实际发送点。本轮补齐的 5 个：
+
+| 事件 | 触发 |
+|---|---|
+| `intent.updated` | Planner 创建 intent、Worker claim、finish、fail / orphan 恢复 |
+| `fact.created` | Worker / Operator 成功 `record_fact` |
+| `budget.updated` | task 预算 reserve / settle / release / top-up（`budget_version` 递增） |
+| `activity.created` | 追加任务活动（`activity.created` 的 payload.eventId 与 SSE eventId 相同，便于去重） |
+| `session.focus_changed` | `bindTask` 或显式切换 activeTask 时（session.version 同时递增） |
+
+补的回归断言在 `packages/web-api/test/web-api-batch-cd.test.ts`，逐条通过冻结的 OpenAPI EventEnvelope schema 校验。
+
 ## 通用冒烟命令
 
 ```bash

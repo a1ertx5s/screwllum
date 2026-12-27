@@ -173,7 +173,7 @@ export class ChatSessionRepository {
          SET task_id = COALESCE(task_id, ?),
              active_task_id = ?,
              title = COALESCE(title, ?),
-             updated_at = ?, last_activity_at = ?
+             updated_at = ?, last_activity_at = ?, version = version + 1
          WHERE id = ? AND status = 'open'`,
       )
       .run(taskId, taskId, title, updatedAt, updatedAt, id);
@@ -200,7 +200,7 @@ export class ChatSessionRepository {
     this.db
       .prepare(
         `UPDATE chat_sessions
-         SET active_task_id = ?, updated_at = ?, last_activity_at = ?
+         SET active_task_id = ?, updated_at = ?, last_activity_at = ?, version = version + 1
          WHERE id = ? AND status = 'open'`,
       )
       .run(taskId, updatedAt, updatedAt, id);

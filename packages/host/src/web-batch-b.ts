@@ -827,7 +827,6 @@ export class WebBatchBService extends Service {
       for (const attachmentId of input.attachmentIds) {
         this.host.screwArtifacts.attachToTask(sessionId, attachmentId, taskId);
       }
-      tx.prepare('UPDATE chat_sessions SET version = version + 1 WHERE id = ?').run(sessionId);
       const sessionRow = this.host.screwChatSessions.getSession(sessionId);
       if (sessionRow === undefined) throw new Error('Session missing after task creation');
       const sessionView = presentSession(tx, sessionRow);

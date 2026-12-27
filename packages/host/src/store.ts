@@ -590,6 +590,28 @@ const MIGRATIONS: readonly Migration[] = [
  * repository objects over this connection and wrap multi-write operations in
  * `transaction()`. The database is never exposed to Agent Worker processes.
  */
+type WebActivityKind = 'task' | 'node' | 'approval' | 'intent' | 'evidence' | 'finding' | 'report' | 'note';
+
+function webActivityKind(kind: string): WebActivityKind {
+  if (kind.startsWith('intent.')) return 'intent';
+  if (kind.startsWith('approval.')) return 'approval';
+  if (kind.startsWith('evidence.')) return 'evidence';
+  if (kind.startsWith('finding.')) return 'finding';
+  if (kind.startsWith('report.')) return 'report';
+  if (kind.startsWith('task.') || kind === 'goal.achieved') return 'task';
+  if (
+    kind.startsWith('worker.') ||
+    kind.startsWith('run.') ||
+    kind.startsWith('agent.') ||
+    kind.startsWith('tool.') ||
+    kind.startsWith('wrapup.') ||
+    kind.startsWith('engine.')
+  ) {
+    return 'node';
+  }
+  return 'note';
+}
+
 export class StoreService extends Service {
   private readonly db: DatabaseSync;
   private readonly config: StorePluginConfig;
@@ -597,8 +619,8 @@ export class StoreService extends Service {
   private transactionDepth = 0;
   private afterCommitCallbacks: Array<() => void> = [];
 
-  constructor(ctx: Context, config: StorePluginConfig) {
-    super(ctx, 'screwStore');
+  constructor(private readonly host: Context, config: StorePluginConfig) {
+    super(host, 'screwStore');
     this.config = config;
 
     if (config.path !== ':memory:') {
@@ -718,7 +740,7 @@ export class StoreService extends Service {
         input.message,
         dataJson,
       );
-    return {
+    const record: ActivityRecord = {
       id: Number(result.lastInsertRowid),
       occurredAt,
       kind: input.kind,
@@ -727,6 +749,48 @@ export class StoreService extends Service {
       message: input.message,
       data,
     };
+    this.emitActivityCreated(record);
+    return record;
+  }
+
+  /**
+   * Web MUST event: activity.created. Only task-scoped activity that belongs to
+   * a chat session has the required taskId/sessionId envelope fields.
+   */
+  private emitActivityCreated(record: ActivityRecord): void {
+    if (record.taskId === null || record.taskId === '') return;
+    const events = this.host.get('screwEvents') as
+      | {
+          appendWithFactory(input: {
+            type: string;
+            sessionId?: string | null;
+            taskId?: string | null;
+            occurredAt?: string;
+            payload: (eventId: string) => JsonValue;
+          }): unknown;
+        }
+      | undefined;
+    if (events === undefined) return;
+    const session = this.db
+      .prepare('SELECT session_id FROM chat_session_tasks WHERE task_id = ? LIMIT 1')
+      .get(record.taskId) as { session_id: string } | undefined;
+    if (session === undefined) return;
+    const summary = record.message.trim() === '' ? '活动记录' : record.message.slice(0, 500);
+    events.appendWithFactory({
+      type: 'activity.created',
+      sessionId: session.session_id,
+      taskId: record.taskId,
+      occurredAt: record.occurredAt,
+      payload: (eventId) => ({
+        taskId: record.taskId,
+        eventId,
+        kind: webActivityKind(record.kind),
+        actor: record.actor.trim() === '' ? 'system' : record.actor,
+        summary,
+        occurredAt: record.occurredAt,
+        links: [],
+      }),
+    });
   }
 
   listActivity(limit = 50): ActivityRecord[] {

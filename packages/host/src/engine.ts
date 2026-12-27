@@ -355,15 +355,21 @@ export class EngineService extends Service {
             while (active.has(slot)) slot += 1;
             const workerId = `worker-${slot}`;
             const now = new Date().toISOString();
-            const claimed = this.host.screwStore.transaction(() =>
-              this.tasks.claimNextReadyIntent(
+            const claimed = this.host.screwStore.transaction(() => {
+              const found = this.tasks.claimNextReadyIntent(
                 taskId,
                 workerId,
                 newId('claim'),
                 now,
                 new Date(Date.now() + leaseMs).toISOString(),
-              ),
-            );
+              );
+              if (found !== undefined) {
+                (this.host.get('screwWebM4') as
+                  | { emitIntentUpdated?: (intentId: string, workerId?: string) => void }
+                  | undefined)?.emitIntentUpdated?.(found.intent.id, workerId);
+              }
+              return found;
+            });
             if (claimed === undefined) {
               // No ready Intent: return the turn reservation and let the
               // scheduler decide whether to run the Planner or wrap up.
@@ -769,8 +775,14 @@ export class EngineService extends Service {
   private async recoverOrphanedRunningIntents(taskId: string): Promise<void> {
     const running = this.tasks.listIntents(taskId).filter((intent) => intent.status === 'running');
     for (const intent of running) {
+      const claimedBy = this.host.screwStore.database
+        .prepare('SELECT claimed_by FROM intents WHERE id = ?')
+        .get(intent.id) as { claimed_by: string | null } | undefined;
       const failed = this.tasks.failRunningIntent(intent.id, new Date().toISOString());
       if (failed !== undefined) {
+        (this.host.get('screwWebM4') as
+          | { emitIntentUpdated?: (intentId: string, workerId?: string) => void }
+          | undefined)?.emitIntentUpdated?.(failed.id, claimedBy?.claimed_by ?? undefined);
         this.host.screwStore.appendActivity({
           kind: 'intent.orphaned',
           actor: 'engine',
@@ -976,6 +988,11 @@ export class EngineService extends Service {
       effectiveAction,
       new Date().toISOString(),
     );
+    if (finished !== undefined) {
+      (this.host.get('screwWebM4') as
+        | { emitIntentUpdated?: (intentId: string, workerId?: string) => void }
+        | undefined)?.emitIntentUpdated?.(finished.id, workerId);
+    }
     this.host.screwStore.appendActivity({
       kind: 'worker.finished',
       actor: 'engine',

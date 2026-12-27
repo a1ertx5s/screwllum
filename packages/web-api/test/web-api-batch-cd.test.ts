@@ -760,6 +760,42 @@ test('M4 task lifecycle, execution projection and approvals', async (t) => {
           );
         }
       }
+      const intentEvents = events.filter((event) => event.type === 'intent.updated');
+      assert.ok(intentEvents.length >= 3);
+      for (const event of intentEvents) assertSchema(validator, 'EventEnvelope', event);
+      assert.deepEqual(
+        intentEvents.map((event) => (event.payload as { version: number }).version),
+        [1, 2, 3],
+      );
+      assert.equal((intentEvents.at(-1)?.payload as { status: string }).status, 'done');
+      assert.equal(intentEvents[0]?.nodeId, 'node-planner');
+      assert.equal(intentEvents[1]?.nodeId, 'node-worker-1');
+      assert.ok(
+        intentEvents.every(
+          (event) => event.nodeId === (event.payload as { nodeId: string }).nodeId,
+        ),
+      );
+      const factEvents = events.filter((event) => event.type === 'fact.created');
+      assert.equal(factEvents.length, 1);
+      assertSchema(validator, 'EventEnvelope', factEvents[0]);
+      assert.equal(factEvents[0]?.nodeId, 'node-worker-1');
+      assert.equal((factEvents[0]?.payload as { taskId: string }).taskId, taskId);
+      assert.equal((factEvents[0]?.payload as { confidence: string }).confidence, 'inferred');
+      const budgetEvents = events.filter((event) => event.type === 'budget.updated');
+      assert.ok(budgetEvents.length > 0);
+      for (const event of budgetEvents) assertSchema(validator, 'EventEnvelope', event);
+      const budgetVersions = budgetEvents.map(
+        (event) => (event.payload as { version: number }).version,
+      );
+      assert.equal(
+        budgetVersions.every((value, index) => index === 0 || value > budgetVersions[index - 1]),
+        true,
+      );
+      const activityEvents = events.filter((event) => event.type === 'activity.created');
+      assert.ok(activityEvents.length > 0);
+      for (const event of activityEvents) assertSchema(validator, 'EventEnvelope', event);
+      assert.equal(activityEvents[0]?.eventId, (activityEvents[0]?.payload as { eventId: string }).eventId);
+      assert.equal((activityEvents[0]?.payload as { taskId: string }).taskId, taskId);
     });
 
     await t.test('resume continues, pause stops scheduling, end reaches cancelled with a 202', async () => {
@@ -941,6 +977,51 @@ test('M4 task lifecycle, execution projection and approvals', async (t) => {
       assert.equal(view.body.result.actor, null);
       const expiredList = await api(`/api/approvals?taskId=${task.taskId}&status=expired`);
       assert.equal(expiredList.body.total, 1);
+    });
+
+    await t.test('session.focus_changed reflects task binding and focus switches', async () => {
+      const focusSession = await createSession(harness, 'cd-m4-focus-session');
+      const before = await api(`/api/sessions/${focusSession}`);
+      const beforeVersion = before.body.session.version;
+      const beforeSeq = ctx.screwEvents.headSeq();
+      const first = await createTask(harness, focusSession, 'cd-m4-focus-task-1');
+      const afterFirst = await api(`/api/sessions/${focusSession}`);
+      assert.equal(afterFirst.body.session.activeTaskId, first.taskId);
+      assert.equal(afterFirst.body.session.version, beforeVersion + 1);
+      const bound = ctx.screwEvents
+        .readAfter(beforeSeq)
+        .filter((event) => event.type === 'session.focus_changed');
+      assert.equal(bound.length, 1);
+      assertSchema(validator, 'EventEnvelope', bound[0]);
+      assert.deepEqual(bound[0]?.payload, {
+        activeTaskId: first.taskId,
+        version: afterFirst.body.session.version,
+      });
+
+      const second = await createTask(harness, focusSession, 'cd-m4-focus-task-2');
+      const afterSecond = await api(`/api/sessions/${focusSession}`);
+      const secondSeq = ctx.screwEvents.headSeq();
+      const switched = ctx.screwChatSessions.setActiveTask(focusSession, first.taskId);
+      assert.equal(switched.activeTaskId, first.taskId);
+      assert.equal(switched.version, afterSecond.body.session.version + 1);
+      const switchEvent = ctx.screwEvents
+        .readAfter(secondSeq)
+        .find((event) => event.type === 'session.focus_changed');
+      assertSchema(validator, 'EventEnvelope', switchEvent as never);
+      assert.deepEqual(switchEvent?.payload, {
+        activeTaskId: first.taskId,
+        version: switched.version,
+      });
+      // Setting the same active task is a no-op: no extra version/event.
+      const seqBeforeNoop = ctx.screwEvents.headSeq();
+      const same = ctx.screwChatSessions.setActiveTask(focusSession, first.taskId);
+      assert.equal(same.version, switched.version);
+      assert.equal(
+        ctx.screwEvents.readAfter(seqBeforeNoop).filter((event) => event.type === 'session.focus_changed')
+          .length,
+        0,
+      );
+      assert.equal(second.taskId === first.taskId, false);
     });
   } finally {
     await harness.close();

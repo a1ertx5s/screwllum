@@ -785,13 +785,157 @@ export class WebM4Service extends Service {
       activeWorkers: active.count,
       usedTurns: turns?.used_value ?? 0,
       usedCalls: calls?.used_value ?? 0,
-      version: Math.max(1, (row?.revision ?? 0) + 1),
+      version: Math.max(1, row?.budget_version ?? 1),
       allocatedTurns,
       allocatedToolCalls: allocatedCalls,
       reservedTurns: turns?.reserved_value ?? 0,
       reservedCalls: calls?.reserved_value ?? 0,
       topups: taskBudget?.topups ?? 0,
     };
+  }
+
+  private currentRound(taskId: string): number {
+    const row = this.host.screwStore.database
+      .prepare('SELECT planner_round FROM task_runtime WHERE task_id = ?')
+      .get(taskId) as { planner_round: number } | undefined;
+    return Math.max(1, row?.planner_round ?? 1);
+  }
+
+  /** Session that owns this task, or undefined for a task outside chat sessions. */
+  private sessionIdForTask(taskId: string): string | undefined {
+    const row = this.host.screwStore.database
+      .prepare('SELECT session_id FROM chat_session_tasks WHERE task_id = ? LIMIT 1')
+      .get(taskId) as { session_id: string } | undefined;
+    return row?.session_id;
+  }
+
+  /**
+   * Web MUST event: intent.updated. Called right after the durable intent
+   * transition by the Engagement service (create/operator) and the engine
+   * (claim/finish/fail). nodeId follows the Worker that currently owns it.
+   */
+  emitIntentUpdated(intentId: string, workerId?: string): void {
+    const db = this.host.screwStore.database;
+    const row = db
+      .prepare(
+        `SELECT i.id AS id, i.task_id AS task_id, i.summary AS summary, i.status AS status,
+                i.revision AS revision, i.updated_at AS updated_at,
+                i.claimed_by AS claimed_by, t.title AS task_title
+         FROM intents i JOIN tasks t ON t.id = i.task_id
+         WHERE i.id = ?`,
+      )
+      .get(intentId) as
+      | {
+          id: string;
+          task_id: string;
+          summary: string;
+          status: string;
+          revision: number | null;
+          updated_at: string;
+          claimed_by: string | null;
+          task_title: string;
+        }
+      | undefined;
+    if (row === undefined) return;
+    const sessionId = this.sessionIdForTask(row.task_id);
+    if (sessionId === undefined) return;
+    const rawNode = workerId ?? row.claimed_by ?? 'planner';
+    const nodeId = rawNode.startsWith('node-') ? rawNode : `node-${rawNode}`;
+    this.host.screwEvents.append({
+      type: 'intent.updated',
+      sessionId,
+      taskId: row.task_id,
+      nodeId,
+      payload: {
+        intentId: row.id,
+        taskId: row.task_id,
+        nodeId,
+        round: this.currentRound(row.task_id),
+        title: row.task_title.slice(0, 60),
+        summary: row.summary.slice(0, 500),
+        links: [],
+        version: Math.max(1, (row.revision ?? 0) + 1),
+        updatedAt: row.updated_at,
+        status: row.status,
+        reason: null,
+        dependsOn: [],
+      } as unknown as JsonValue,
+    });
+  }
+
+  /** Web MUST event: fact.created. */
+  emitFactCreated(factId: string): void {
+    const db = this.host.screwStore.database;
+    const row = db
+      .prepare(
+        `SELECT f.id AS id, f.task_id AS task_id, f.source AS source,
+                f.confidence AS confidence, f.summary AS summary,
+                f.evidence_refs_json AS evidence_refs_json, f.created_at AS created_at,
+                i.claimed_by AS claimed_by, t.title AS task_title
+         FROM facts f JOIN tasks t ON t.id = f.task_id
+         LEFT JOIN intents i ON i.id = f.intent_id
+         WHERE f.id = ?`,
+      )
+      .get(factId) as
+      | {
+          id: string;
+          task_id: string;
+          source: string;
+          confidence: string;
+          summary: string;
+          evidence_refs_json: string | null;
+          created_at: string;
+          claimed_by: string | null;
+          task_title: string;
+        }
+      | undefined;
+    if (row === undefined) return;
+    const sessionId = this.sessionIdForTask(row.task_id);
+    if (sessionId === undefined) return;
+    let evidenceIds: string[] = [];
+    try {
+      const parsed = JSON.parse(row.evidence_refs_json ?? '[]') as unknown;
+      if (Array.isArray(parsed)) {
+        evidenceIds = parsed.filter((item): item is string => typeof item === 'string');
+      }
+    } catch {
+      evidenceIds = [];
+    }
+    const nodeId = row.claimed_by === null ? 'node-planner' : `node-${row.claimed_by}`;
+    this.host.screwEvents.append({
+      type: 'fact.created',
+      sessionId,
+      taskId: row.task_id,
+      nodeId,
+      payload: {
+        factId: row.id,
+        taskId: row.task_id,
+        nodeId,
+        round: this.currentRound(row.task_id),
+        title: row.task_title.slice(0, 60),
+        summary: row.summary.slice(0, 500),
+        links: [],
+        version: 1,
+        updatedAt: row.created_at,
+        source: row.source,
+        confidence: row.confidence,
+        evidenceIds,
+      } as unknown as JsonValue,
+    });
+  }
+
+  /** Web MUST event: budget.updated. The version is bumped by BudgetService. */
+  emitBudgetUpdated(taskId: string): void {
+    const row = this.getTaskRow(taskId);
+    if (row === undefined) return;
+    const sessionId = this.sessionIdForTask(taskId);
+    if (sessionId === undefined) return;
+    this.host.screwEvents.append({
+      type: 'budget.updated',
+      sessionId,
+      taskId,
+      payload: this.budgetUsage(taskId) as unknown as JsonValue,
+    });
   }
 
   getExecution(taskId: string): Record<string, unknown> {

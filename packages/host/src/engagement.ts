@@ -415,6 +415,9 @@ export class EngagementService extends Service {
         message: `Intent ${intent.id} created.`,
         data: { intentId: intent.id, initialState },
       });
+      (this.host.get('screwWebM4') as
+        | { emitIntentUpdated?: (intentId: string, workerId?: string) => void }
+        | undefined)?.emitIntentUpdated?.(intent.id);
       return intent;
     });
   }
@@ -443,6 +446,9 @@ export class EngagementService extends Service {
         message: `Intent ${id}: ${current.status} -> ${nextStatus} (${action}).`,
         data: { intentId: id, from: current.status, to: nextStatus, action },
       });
+      (this.host.get('screwWebM4') as
+        | { emitIntentUpdated?: (intentId: string, workerId?: string) => void }
+        | undefined)?.emitIntentUpdated?.(updated.id);
       return updated;
     });
   }
@@ -567,6 +573,9 @@ export class EngagementService extends Service {
           confidence: fact.confidence,
         },
       });
+      (this.host.get('screwWebM4') as
+        | { emitFactCreated?: (factId: string) => void }
+        | undefined)?.emitFactCreated?.(fact.id);
       return fact;
     });
   }
