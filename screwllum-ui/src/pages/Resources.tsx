@@ -1,5 +1,7 @@
 import { useState, useRef, useLayoutEffect } from 'react'
 import { Link } from 'react-router-dom'
+import { recentLimit } from '../api/liveExecution'
+import { Timestamp } from '../components/Catalog'
 import { NodeConversation } from '../components/NodeConversation'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -50,7 +52,8 @@ type Row = {
   evidence?: S['Evidence']
   finding?: S['Finding']
 }
-// Task cards, the timeline and the open detail dialog share these three pages.
+// In live mode these disabled queries only observe the bounded SSE records.
+// There are no corresponding GET routes in the MVP.
 export function useExecutionRecords(taskId: string) {
   const params = { path: { taskId }, query: { limit: 100 } }
   const intents = useQuery({
@@ -71,6 +74,11 @@ export function useExecutionRecords(taskId: string) {
   return { intents, facts, activity }
 }
 type Records = ReturnType<typeof useExecutionRecords>
+export function canInspect(records: Records, key: DataKey) {
+  if (mockMode) return true
+  if (key === 'library' || key === 'issues') return false
+  return !!records[key].data?.items.length
+}
 
 function liveRows(key: keyof Records, records: Records, nodes: S['Node'][]): Row[] {
   switch (key) {
@@ -95,7 +103,7 @@ function liveRows(key: keyof Records, records: Records, nodes: S['Node'][]): Row
         id: r.eventId,
         title: r.summary,
         label: r.actor,
-        nodeId: nodes.find((n) => n.label === r.actor)?.nodeId,
+        nodeId: mockMode ? nodes.find((n) => n.label === r.actor)?.nodeId : undefined,
         summary: r.actor + ' · ' + r.summary,
         time: r.occurredAt,
         links: r.links,
@@ -178,7 +186,13 @@ export function TaskData({
   const query = archive ? archived : records[tab]
   const rows = archive ? (archived.data ?? []) : liveRows(tab, records, data.nodes)
   const title = categories.find((c) => c[0] === tab)![1]
-  const counts = { ...data, library: data.evidence, issues: data.findings }
+  const counts = {
+    intents: mockMode ? data.intents : (records.intents.data?.items.length ?? 0),
+    facts: mockMode ? data.facts : (records.facts.data?.items.length ?? 0),
+    activity: mockMode ? data.activity : (records.activity.data?.items.length ?? 0),
+    library: data.evidence,
+    issues: data.findings,
+  }
   const name = (r: Row) => data.nodes.find((n) => n.nodeId === r.nodeId)?.label
   const items = rows.filter(
     (r) =>
@@ -218,10 +232,11 @@ export function TaskData({
         el.scrollTop = button.offsetTop
     }
   }, [tab, !!query.data, process])
-  const toggle = (
+  const targetNode = mockMode ? (selectedNode ?? agent?.nodeId ?? 'planner') : agent?.nodeId
+  const toggle = (process || targetNode) && (
     <button
       className="btn soft"
-      onClick={() => (process ? inspect(false) : openNode(selectedNode ?? agent?.nodeId ?? 'planner'))}
+      onClick={() => (process ? inspect(false) : targetNode && openNode(targetNode))}
     >
       {process ? (
         <>
@@ -241,27 +256,30 @@ export function TaskData({
       title={process ? '节点执行过程' : '任务数据'}
       subtitle={data.task.name}
       tools={
-        mockMode ? (
+        mockMode || !process ? (
           toggle
         ) : (
-          <div className="row node-filters">
-            <select aria-label="筛选轮次" value={round} onChange={(e) => setRound(e.target.value)}>
-              <option value="">全部轮次</option>
-              {[...new Set(data.nodes.map((n) => n.round))].map((r) => (
-                <option key={r} value={r}>
-                  第 {r} 轮
-                </option>
-              ))}
-            </select>
-            <input
-              type="search"
-              className="field"
-              placeholder="搜索执行摘要"
-              aria-label="搜索执行摘要"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          <>
+            <div className="row node-filters">
+              <select aria-label="筛选轮次" value={round} onChange={(e) => setRound(e.target.value)}>
+                <option value="">全部轮次</option>
+                {[...new Set(data.nodes.map((n) => n.round))].map((r) => (
+                  <option key={r} value={r}>
+                    第 {r} 轮
+                  </option>
+                ))}
+              </select>
+              <input
+                type="search"
+                className="field"
+                placeholder="搜索执行摘要"
+                aria-label="搜索执行摘要"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            {!node && toggle}
+          </>
         )
       }
       close={close}
@@ -288,14 +306,27 @@ export function TaskData({
       )}
       <div hidden={process} className="inspector">
         <SwitchGroup label="任务数据分类">
-          {categories.map(([key, label, Icon]) => (
-            <button className="row" key={key} aria-pressed={key === tab} onClick={() => switchTab(key)}>
-              <Icon />
-              {label}
-              <span className="badge gray">{counts[key]}</span>
-            </button>
-          ))}
+          {categories
+            .filter(([key]) => mockMode || key in records)
+            .map(([key, label, Icon]) => (
+              <button
+                className="row"
+                key={key}
+                disabled={!canInspect(records, key)}
+                aria-pressed={key === tab}
+                onClick={() => switchTab(key)}
+              >
+                <Icon />
+                {label}
+                <span className="badge gray">{counts[key]}</span>
+              </button>
+            ))}
         </SwitchGroup>
+        {!mockMode && (
+          <small className="recent-note">
+            仅显示本页接收的实时记录，每类最多 {recentLimit} 条。刷新后从新事件开始。
+          </small>
+        )}
         <div className={'record-split ' + (detail ? 'show-detail' : '')}>
           <aside className="record-index">
             <div className="row">
@@ -332,7 +363,7 @@ export function TaskData({
                     }}
                   >
                     <span className="apart">
-                      <strong>{r.title}</strong>
+                      <strong>{mockMode || tab === 'activity' ? r.title : r.summary || r.title}</strong>
                       <span
                         className={
                           'badge ' +
@@ -355,7 +386,7 @@ export function TaskData({
                   {r.evidence && <Bookmark entry={r.evidence} />}
                 </div>
               ))}
-              {!query.data && !process ? (
+              {mockMode && !query.data && !process ? (
                 <QueryState query={query} />
               ) : !items.length ? (
                 <p className="state">暂无匹配记录</p>
@@ -380,7 +411,11 @@ export function TaskData({
               <div className="stack">
                 <small>
                   {active.id}　·　{active.round ? '第 ' + active.round + ' 轮　·　' : ''}
-                  {active.time.slice(0, 19).replace('T', ' ')}
+                  {mockMode ? (
+                    active.time.slice(0, 19).replace('T', ' ')
+                  ) : (
+                    <Timestamp value={active.time} />
+                  )}
                 </small>
                 {active.evidence ? (
                   <EvidenceBody entry={active.evidence} embedded />
@@ -437,6 +472,12 @@ export function TaskData({
                   <div>
                     <h3>关联记录</h3>
                     {active.links.map((r) => {
+                      if (!mockMode && r.type !== 'approval')
+                        return (
+                          <p key={r.id}>
+                            {r.type === 'evidence' ? '证据编号' : r.label} · {r.id}
+                          </p>
+                        )
                       if (r.type === 'report' || r.type === 'approval') {
                         const to = r.type === 'report' ? '/reports/' + taskId : '/reviews/' + r.id
                         return (
@@ -466,7 +507,7 @@ export function TaskData({
                 )}
               </div>
             ) : (
-              <p className="state">{query.data ? '没有可显示的记录' : '正在加载…'}</p>
+              <p className="state">{query.data || !mockMode ? '没有可显示的记录' : '正在加载…'}</p>
             )}
           </section>
         </div>

@@ -35,7 +35,7 @@ import { Chat } from '../components/Chat'
 import { useStream } from '../api/events'
 import { refreshExecution } from '../api/executionEvents'
 import { nodeStatus } from '../components/NodeConversation'
-import { TaskData, useExecutionRecords, type DataKey } from './Resources'
+import { canInspect, TaskData, useExecutionRecords, type DataKey } from './Resources'
 
 const sections = {
   intents: '已完成意图',
@@ -399,8 +399,16 @@ export function TaskDetail() {
             {cards.map(([key, Icon, color]) => (
               <button
                 key={key}
-                disabled={!mockMode}
-                title={mockMode ? undefined : '当前服务仅提供统计数据'}
+                disabled={!canInspect(records, key)}
+                title={
+                  mockMode
+                    ? undefined
+                    : key === 'intents' || key === 'facts'
+                      ? canInspect(records, key)
+                        ? '查看本页接收的实时记录'
+                        : '本页尚未收到实时记录'
+                      : '当前服务仅提供统计数据'
+                }
                 onClick={() => set(key)}
               >
                 <span className="row">
@@ -538,8 +546,12 @@ export function TaskDetail() {
                     <option key={a}>{a}</option>
                   ))}
                 </select>
-                <button className="link" disabled={!mockMode} onClick={() => set('activity')}>
-                  查看全部
+                <button
+                  className="link"
+                  disabled={!canInspect(records, 'activity')}
+                  onClick={() => set('activity')}
+                >
+                  {mockMode ? '查看全部' : '查看近期'}
                   <ChevronRight />
                 </button>
               </div>
@@ -548,7 +560,7 @@ export function TaskDetail() {
               .filter((a) => !actor || actor === a.actor)
               .slice(0, 5)
               .map((a) => {
-                const source = data.nodes.find((n) => n.label === a.actor)
+                const source = mockMode ? data.nodes.find((n) => n.label === a.actor) : undefined
                 return (
                   <div key={a.eventId} className="row feed">
                     <small>{clock(a.occurredAt)}</small>
@@ -570,7 +582,7 @@ export function TaskDetail() {
                   </div>
                 )
               })}
-            {activity.data?.total === 0 && <p className="state">任务开始后将显示活动</p>}
+            {mockMode && activity.data?.total === 0 && <p className="state">任务开始后将显示活动</p>}
             {mockMode && !activity.data && <QueryState query={activity} />}
             {!mockMode && !activity.data?.items.length && (
               <div className="row feed">

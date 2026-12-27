@@ -1,5 +1,7 @@
 import type { InfiniteData } from '@tanstack/react-query'
-import { cache, type Live, type S } from './client'
+import { cache, type Live } from './client'
+import { pending, patch } from './eventCache'
+import { budgetChanged, nodeChanged, recordChanged } from './liveExecution'
 
 type Turn = Live['Turn']
 type Messages = InfiniteData<Live['MessagePage']>
@@ -99,13 +101,27 @@ async function applyMessage(event: MessageEvent) {
   }
 }
 
-function nodeChanged(node: Live['Node']) {
-  const key = ['execution', node.taskId]
-  const view = cache.getQueryData<Live['Execution']>(key)
-  const old = view?.nodes.find((n) => n.nodeId === node.nodeId && n.round === node.round)
-  if (!view || !old) return cache.invalidateQueries({ queryKey: key })
-  if (old.version < node.version)
-    cache.setQueryData(key, { ...view, nodes: view.nodes.map((n) => (n === old ? node : n)) })
+async function focusChanged(event: Live['SessionFocusChangedEvent']) {
+  const { sessionId, payload } = event
+  if (!sessionId || event.taskId !== null || event.nodeId !== null) return
+  const key = ['session', sessionId]
+  await pending(...key)
+  const detail = cache.getQueryData<Live['SessionDetail']>(key)
+  if (detail && detail.session.version >= payload.version) return
+  if (detail && payload.version === detail.session.version + 1) {
+    // Pi focus is independent of the route, composer recipient and active turn.
+    patch(key, {
+      ...detail,
+      session: {
+        ...detail.session,
+        activeTaskId: payload.activeTaskId,
+        version: payload.version,
+      },
+    })
+  } else {
+    await cache.invalidateQueries({ queryKey: key, exact: true })
+  }
+  await cache.invalidateQueries({ queryKey: ['rooms'] })
 }
 
 function recordAdded(record: Live['NodeRecord']) {
@@ -164,21 +180,29 @@ export async function applyLiveEvent(event: Frame) {
       )
         recordAdded(event.payload)
       return
+    case 'session.focus_changed':
+      return focusChanged(event)
+    case 'session.updated': {
+      if (event.sessionId !== event.payload.sessionId) return
+      const key = roomKey(event.sessionId)
+      const current = cache.getQueryData<Live['SessionDetail']>(key)
+      // A bind emits focus_changed and session.updated at the same version.
+      // The separate session.task_bound event refreshes membership and attachments.
+      if (current && current.session.version >= event.payload.version) return
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: key, exact: true }),
+        ...['rooms', 'dashboard', 'notifications', 'settings'].map((kind) =>
+          cache.invalidateQueries({ queryKey: [kind] }),
+        ),
+      ])
+      return
+    }
     case 'budget.updated':
+      return budgetChanged(event)
     case 'intent.updated':
     case 'fact.created':
-      await cache.invalidateQueries({ queryKey: ['execution', event.taskId] })
-      return
     case 'activity.created':
-      cache.setQueryData<S['ActivityPage']>(['activity', event.taskId], (prev) => {
-        const items = [
-          event.payload,
-          ...(prev?.items ?? []).filter((a) => a.eventId !== event.payload.eventId),
-        ].slice(0, 100)
-        return { items, total: items.length, nextCursor: null }
-      })
-      await cache.invalidateQueries({ queryKey: ['execution', event.taskId] })
-      return
+      return recordChanged(event)
     case 'task.updated':
       cache.setQueryData<Live['TaskDetail']>(['task', event.taskId], (d) =>
         d && d.task.version < event.payload.version ? { ...d, task: event.payload } : d,

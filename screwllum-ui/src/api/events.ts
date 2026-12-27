@@ -1,4 +1,5 @@
 import { applyLiveEvent } from './liveEvents'
+import { clearRecentRecords } from './liveExecution'
 import { applyBusinessEvent, useBusinessFeed } from './businessEvents'
 import { create } from 'zustand'
 import { web, mockMode, apiBase, cache, ApiError, type S, type Live } from './client'
@@ -153,6 +154,7 @@ async function loadSnapshot(run: number) {
     await cache.cancelQueries()
     if (run !== generation) return
     cache.removeQueries({ predicate: (q) => q.getObserversCount() === 0 })
+    if (!mockMode) clearRecentRecords()
     useBusinessFeed.setState({ items: [] })
   }
   cache.setQueryData(['dashboard'], snapshot.data)
