@@ -360,7 +360,7 @@ export class WorkspaceService extends Service {
       tasks,
       evidence: evidence.count,
       findings,
-      documents: 0,
+      documents: (() => { try { return (db.prepare('SELECT COUNT(*) AS count FROM knowledge_documents WHERE archived = 0').get() as { count: number }).count; } catch { return 0; } })(),
       pendingApprovals: pending.count,
       todos: pending.count + candidates.count + (db.prepare('SELECT * FROM engagements').all() as Array<Record<string, unknown>>).filter((row) => presentBusinessEngagement(db, row as never, new Date(asOf)).status === 'expiring').length,
       recentTasks: recentTaskRows.map((row) => presentTask(db, row)),

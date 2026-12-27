@@ -744,6 +744,41 @@ const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 19,
+    name: 'knowledge_base',
+    sql: `
+      CREATE TABLE knowledge_categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        name_norm TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX knowledge_categories_name_idx ON knowledge_categories (name_norm);
+      CREATE TABLE knowledge_documents (
+        id TEXT PRIMARY KEY,
+        version INTEGER NOT NULL DEFAULT 1,
+        current_revision INTEGER NOT NULL DEFAULT 1,
+        archived INTEGER NOT NULL DEFAULT 0,
+        starred INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE knowledge_revisions (
+        document_id TEXT NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        category_id TEXT NOT NULL,
+        tags_json TEXT NOT NULL,
+        body TEXT,
+        sources_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        restored_from INTEGER,
+        PRIMARY KEY (document_id, revision)
+      );
+      CREATE INDEX knowledge_revisions_doc_idx ON knowledge_revisions (document_id, revision DESC);
+    `,
+  },
 ];
 
 /**

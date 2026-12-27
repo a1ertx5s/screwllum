@@ -1301,6 +1301,319 @@ export class WebResultsService extends Service {
       bytes: Buffer.from(row.snapshot_json, 'utf8'),
     };
   }
+  // ---------------------------------------------------------------- Knowledge (KB-01..13)
+
+  private knowledgeTags(text: string): string[] {
+    return JSON.parse(text) as string[];
+  }
+
+  private knowledgeDocRow(id: string): any | undefined {
+    return this.db().prepare('SELECT * FROM knowledge_documents WHERE id = ?').get(id) as any;
+  }
+
+  private knowledgeRevisionRow(id: string, revision: number): any | undefined {
+    return this.db()
+      .prepare('SELECT * FROM knowledge_revisions WHERE document_id = ? AND revision = ?')
+      .get(id, revision) as any;
+  }
+
+  private knowledgeRevisionView(row: any): any {
+    return {
+      documentId: row.document_id,
+      revision: row.revision,
+      title: row.title,
+      categoryId: row.category_id,
+      tags: JSON.parse(row.tags_json),
+      body: row.body,
+      sources: JSON.parse(row.sources_json),
+      createdAt: row.created_at,
+      restoredFrom: row.restored_from ?? null,
+    };
+  }
+
+  private knowledgeDocumentView(row: any): any {
+    const current = this.knowledgeRevisionRow(row.id, row.current_revision);
+    if (current === undefined) throw new Error(`Knowledge current revision missing: ${row.id}`);
+    const sources = JSON.parse(current.sources_json) as Array<{ taskId?: string }>;
+    return {
+      documentId: row.id,
+      version: row.version,
+      current: this.knowledgeRevisionView(current),
+      archived: row.archived === 1,
+      starred: row.starred === 1,
+      referencedBy: [...new Set(sources.map((item) => item.taskId).filter((x): x is string => typeof x === 'string'))],
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private knowledgeRequire(id: string): any {
+    const row = this.knowledgeDocRow(id);
+    if (row === undefined) throw webNotFound(`Document not found: ${id}`);
+    return row;
+  }
+
+  private knowledgeValidateInput(input: any): void {
+    const category = this.db().prepare('SELECT id FROM knowledge_categories WHERE id = ?').get(input.categoryId);
+    if (category === undefined) throw webReferenceInvalid('categoryId', `分类不存在：${input.categoryId}`);
+    for (const source of input.sources ?? []) {
+      const table = source.type === 'evidence' ? 'evidence' : 'findings';
+      const row = this.db().prepare(`SELECT task_id FROM ${table} WHERE id = ?`).get(source.id) as { task_id?: string } | undefined;
+      if (row === undefined || row.task_id !== source.taskId) {
+        throw webReferenceInvalid('sources', `来源不存在或不属于该任务：${source.id}`);
+      }
+    }
+  }
+
+  private knowledgeEmit(row: any): void {
+    this.host.screwEvents.append({
+      type: 'knowledge.updated',
+      payload: {
+        documentId: row.id,
+        revision: row.current_revision,
+        version: row.version,
+        archived: row.archived === 1,
+      } as unknown as JsonValue,
+    });
+  }
+
+  listKnowledgeCategories(): any[] {
+    return (this.db().prepare(
+      `SELECT c.id, c.name,
+        (SELECT count(*) FROM knowledge_documents d JOIN knowledge_revisions r
+          ON r.document_id = d.id AND r.revision = d.current_revision
+          WHERE d.archived = 0 AND r.category_id = c.id) AS count
+       FROM knowledge_categories c ORDER BY c.rowid ASC`,
+    ).all() as any[]).map((row) => ({ categoryId: row.id, name: row.name, count: row.count }));
+  }
+
+  createKnowledgeCategory(input: { name: string }, key: string): any {
+    return this.idempotent(
+      `POST /api/knowledge/categories|${key}`,
+      webRequestHash({ name: input.name.trim() }),
+      () => {
+        const name = input.name.trim();
+        if (name === '') throw webValidationFailed([{ field: 'name', reason: '分类名称不能为空' }]);
+        const db = this.db();
+        const existing = db.prepare('SELECT id FROM knowledge_categories WHERE name_norm = ?').get(name.toLowerCase());
+        if (existing !== undefined) {
+          throw new WebApplicationError(409, 'STATE_CHANGED', '已存在同名分类');
+        }
+        const id = newId('kcat');
+        db.prepare('INSERT INTO knowledge_categories (id, name, name_norm, created_at) VALUES (?, ?, ?, ?)')
+          .run(id, name, name.toLowerCase(), new Date().toISOString());
+        return { statusCode: 201, body: { categoryId: id, name, count: 0 } };
+      },
+    ).body;
+  }
+
+  listKnowledgeDocuments(query: Query): { items: any[]; total: number } {
+    const db = this.db();
+    const rows = db.prepare('SELECT * FROM knowledge_documents ORDER BY updated_at DESC, id ASC').all() as any[];
+    let views = rows.map((row) => this.knowledgeDocumentView(row));
+    const needle = typeof query.query === 'string' ? query.query.trim().toLowerCase() : '';
+    if (needle !== '') {
+      views = views.filter((view) => JSON.stringify([
+        view.documentId, view.current.title, view.current.body, view.current.tags, view.current.sources,
+      ]).toLowerCase().includes(needle));
+    }
+    if (typeof query.categoryId === 'string') views = views.filter((view) => view.current.categoryId === query.categoryId);
+    if (typeof query.taskId === 'string') views = views.filter((view) => view.referencedBy.includes(query.taskId));
+    if (typeof query.findingId === 'string') views = views.filter((view) => view.current.sources.some((s: any) => s.type === 'finding' && s.id === query.findingId));
+    if (typeof query.evidenceId === 'string') views = views.filter((view) => view.current.sources.some((s: any) => s.type === 'evidence' && s.id === query.evidenceId));
+    if (typeof query.starred === 'boolean') views = views.filter((view) => view.starred === query.starred);
+    if (typeof query.tag === 'string') views = views.filter((view) => view.current.tags.includes(query.tag));
+    const archived = typeof query.archived === 'boolean' ? query.archived : false;
+    views = views.filter((view) => view.archived === archived);
+    const total = views.length;
+    const limit = Math.max(1, Math.min(100, Math.trunc(query.limit as number ?? 20)));
+    const offset = Math.max(0, Math.trunc(query.offset as number ?? 0));
+    return { items: views.slice(offset, offset + limit), total };
+  }
+
+  createKnowledgeDocument(input: any, key: string): any {
+    return this.idempotent(
+      `POST /api/knowledge/documents|${key}`,
+      webRequestHash(input),
+      () => {
+        this.knowledgeValidateInput(input);
+        const db = this.db();
+        const id = newId('kdoc');
+        const now = new Date().toISOString();
+        db.prepare(`INSERT INTO knowledge_documents
+          (id, version, current_revision, archived, starred, created_at, updated_at)
+          VALUES (?, 1, 1, 0, 0, ?, ?)`).run(id, now, now);
+        db.prepare(`INSERT INTO knowledge_revisions
+          (document_id, revision, title, category_id, tags_json, body, sources_json, created_at, restored_from)
+          VALUES (?, 1, ?, ?, ?, ?, ?, ?, NULL)`).run(
+          id, input.title, input.categoryId, JSON.stringify(input.tags), input.body, JSON.stringify(input.sources), now,
+        );
+        const row = this.knowledgeDocRow(id);
+        this.knowledgeEmit(row);
+        return { statusCode: 201, body: this.knowledgeDocumentView(row) };
+      },
+    ).body;
+  }
+
+  getKnowledgeDocument(id: string): any {
+    return this.knowledgeDocumentView(this.knowledgeRequire(id));
+  }
+
+  editKnowledgeDocument(id: string, input: any, ifMatch: unknown, key: string): any {
+    const expected = parseIfMatch(ifMatch);
+    return this.idempotent(
+      `PUT /api/knowledge/documents/${id}|${key}`,
+      webRequestHash({ ifMatch: expected, input }),
+      () => {
+        const row = this.knowledgeRequire(id);
+        if (row.version !== expected) throw new WebApplicationError(412, 'VERSION_CONFLICT', '文档版本已变化，请重新读取', { extras: { currentVersion: row.version } });
+        if (row.archived === 1) throw new WebApplicationError(409, 'STATE_CHANGED', '归档文档需先恢复后再编辑');
+        this.knowledgeValidateInput(input);
+        const db = this.db();
+        const now = new Date().toISOString();
+        const nextRevision = row.current_revision + 1;
+        db.prepare(`INSERT INTO knowledge_revisions
+          (document_id, revision, title, category_id, tags_json, body, sources_json, created_at, restored_from)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`).run(
+          id, nextRevision, input.title, input.categoryId, JSON.stringify(input.tags), input.body, JSON.stringify(input.sources), now,
+        );
+        db.prepare('UPDATE knowledge_documents SET current_revision = ?, version = version + 1, updated_at = ? WHERE id = ?')
+          .run(nextRevision, now, id);
+        const updated = this.knowledgeDocRow(id);
+        this.knowledgeEmit(updated);
+        return { statusCode: 200, body: this.knowledgeDocumentView(updated) };
+      },
+    ).body;
+  }
+
+  listKnowledgeRevisions(id: string, limit: number, offset: number): { items: any[]; total: number } {
+    const db = this.db();
+    this.knowledgeRequire(id);
+    const total = (db.prepare('SELECT COUNT(*) AS count FROM knowledge_revisions WHERE document_id = ?').get(id) as { count: number }).count;
+    const rows = db.prepare(
+      'SELECT * FROM knowledge_revisions WHERE document_id = ? ORDER BY revision DESC LIMIT ? OFFSET ?',
+    ).all(id, limit, offset) as any[];
+    return { items: rows.map((row) => this.knowledgeRevisionView(row)), total };
+  }
+
+  getKnowledgeRevision(id: string, revision: number): any {
+    this.knowledgeRequire(id);
+    const row = this.knowledgeRevisionRow(id, revision);
+    if (row === undefined) throw webNotFound(`Revision not found: ${id} v${revision}`);
+    if (row.body === null) throw new WebApplicationError(410, 'SOURCE_GONE', '该修订正文已不可用');
+    return this.knowledgeRevisionView(row);
+  }
+
+  restoreKnowledgeRevision(id: string, revision: number, ifMatch: unknown, key: string): any {
+    const expected = parseIfMatch(ifMatch);
+    return this.idempotent(
+      `POST /api/knowledge/documents/${id}/revisions/${revision}/restore|${key}`,
+      webRequestHash({ ifMatch: expected, revision }),
+      () => {
+        const row = this.knowledgeRequire(id);
+        if (row.version !== expected) throw new WebApplicationError(412, 'VERSION_CONFLICT', '文档版本已变化，请重新读取', { extras: { currentVersion: row.version } });
+        if (row.archived === 1) throw new WebApplicationError(409, 'STATE_CHANGED', '归档文档需先恢复后再恢复历史');
+        const target = this.knowledgeRevisionRow(id, revision);
+        if (target === undefined) throw webNotFound(`Revision not found: ${id} v${revision}`);
+        if (target.body === null) throw new WebApplicationError(410, 'SOURCE_GONE', '该修订正文已不可用');
+        if (revision === row.current_revision) throw new WebApplicationError(409, 'STATE_CHANGED', '当前修订无需恢复');
+        const db = this.db();
+        const now = new Date().toISOString();
+        const nextRevision = row.current_revision + 1;
+        db.prepare(`INSERT INTO knowledge_revisions
+          (document_id, revision, title, category_id, tags_json, body, sources_json, created_at, restored_from)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          id, nextRevision, target.title, target.category_id, target.tags_json, target.body, target.sources_json, now, revision,
+        );
+        db.prepare('UPDATE knowledge_documents SET current_revision = ?, version = version + 1, updated_at = ? WHERE id = ?')
+          .run(nextRevision, now, id);
+        const updated = this.knowledgeDocRow(id);
+        this.knowledgeEmit(updated);
+        return { statusCode: 200, body: this.knowledgeDocumentView(updated) };
+      },
+    ).body;
+  }
+
+  setKnowledgeDocumentFlag(
+    id: string,
+    field: 'archived' | 'starred',
+    value: boolean,
+    ifMatch: unknown,
+    key: string,
+    action: string,
+  ): any {
+    const expected = parseIfMatch(ifMatch);
+    return this.idempotent(
+      `${action} /api/knowledge/documents/${id}/${field === 'archived' ? 'archive' : 'bookmark'}|${key}`,
+      webRequestHash({ ifMatch: expected, value }),
+      () => {
+        const row = this.knowledgeRequire(id);
+        if (row.version !== expected) throw new WebApplicationError(412, 'VERSION_CONFLICT', '文档版本已变化，请重新读取', { extras: { currentVersion: row.version } });
+        const db = this.db();
+        const now = new Date().toISOString();
+        db.prepare(`UPDATE knowledge_documents SET ${field} = ?, version = version + 1, updated_at = ? WHERE id = ?`)
+          .run(value ? 1 : 0, now, id);
+        const updated = this.knowledgeDocRow(id);
+        this.knowledgeEmit(updated);
+        return { statusCode: 200, body: this.knowledgeDocumentView(updated) };
+      },
+    ).body;
+  }
+
+  importKnowledgeDraft(
+    filename: string,
+    mediaType: string,
+    bytes: Buffer,
+    key: string,
+  ): any {
+    return this.idempotent(
+      `POST /api/knowledge/import|${key}`,
+      webRequestHash({ filename, mediaType, sha256: createHash('sha256').update(bytes).digest('hex') }),
+      () => {
+        const lower = filename.toLowerCase();
+        if (!(lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt'))) {
+          throw new WebApplicationError(415, 'UNSUPPORTED_MEDIA', '只支持 UTF-8 的 Markdown 或 TXT 文件');
+        }
+        if (bytes.length === 0 || bytes.length > 1024 * 1024) {
+          if (bytes.length > 1024 * 1024) throw new WebApplicationError(413, 'FILE_TOO_LARGE', '文件不能超过 1 MiB');
+          throw webValidationFailed([{ field: 'file', reason: '文件不能为空' }]);
+        }
+        let text: string;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          throw new WebApplicationError(415, 'UNSUPPORTED_MEDIA', '文件不是有效的 UTF-8 文本');
+        }
+        if (text.includes('\u0000')) throw new WebApplicationError(415, 'UNSUPPORTED_MEDIA', '文件不是有效的文本');
+        const lines = text.replaceAll('\r\n', '\n').split('\n');
+        let title = lines[0]?.match(/^#\s+(.+?)\s*$/)?.[1]?.trim() ?? '';
+        let body = text;
+        if (title !== '') {
+          lines.shift();
+          body = lines.join('\n').replace(/^\n+/, '');
+        } else {
+          title = filename.replace(/\.[^.]+$/, '').trim();
+        }
+        if (title === '') title = '新文档';
+        if (title.length > 120) title = `${title.slice(0, 117)}...`;
+        if (body.trim() === '') throw webValidationFailed([{ field: 'file', reason: 'Markdown 正文不能为空' }]);
+        if (body.length > 40000) throw webValidationFailed([{ field: 'file', reason: '正文不能超过 40000 字符' }]);
+        return { statusCode: 200, body: { title, body, warnings: [] } };
+      },
+    ).body;
+  }
+
+
+  readKnowledgeRevisionFile(id: string, revision: number): { name: string; mediaType: string; bytes: Buffer } {
+    const row = this.getKnowledgeRevision(id, revision);
+    const heading = `# ${row.title}\n`;
+    const body = row.body.startsWith(heading) ? row.body : `${heading}\n${row.body}`;
+    return {
+      name: `${id}-v${revision}.md`,
+      mediaType: 'text/markdown; charset=utf-8',
+      bytes: Buffer.from(body, 'utf8'),
+    };
+  }
+
 }
 
 export const WebResultsPlugin: Plugin.Object<undefined> = {

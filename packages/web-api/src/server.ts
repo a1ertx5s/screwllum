@@ -693,6 +693,165 @@ export class WebApiService extends Service {
       });
     });
 
+    this.app.get('/api/knowledge/categories', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const snapshot = this.snapshot(() => this.host.screwWebResults.listKnowledgeCategories());
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/knowledge/categories', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const input = this.validateCompleteBody<{ name: string }>('CategoryInput', request.body);
+      const key = this.idempotencyKey(request);
+      const category = this.host.screwWebResults.createKnowledgeCategory(input, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), category, 201);
+    });
+
+    this.app.get('/api/knowledge/documents', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'categoryId', 'taskId', 'findingId', 'evidenceId', 'starred', 'tag', 'archived', 'limit', 'cursor',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const categoryId = parseOptionalString(raw.categoryId, 'categoryId', 128);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const findingId = parseOptionalString(raw.findingId, 'findingId', 128);
+      const evidenceId = parseOptionalString(raw.evidenceId, 'evidenceId', 128);
+      const starred = parseOptionalBoolean(raw.starred, 'starred');
+      const tag = parseOptionalString(raw.tag, 'tag', 70);
+      const archived = parseOptionalBoolean(raw.archived, 'archived');
+      const limit = parseLimit(raw.limit);
+      const scope = `documents|query=${text ?? ''}|category=${categoryId ?? ''}|task=${taskId ?? ''}|finding=${findingId ?? ''}|evidence=${evidenceId ?? ''}|starred=${String(starred)}|tag=${tag ?? ''}|archived=${String(archived)}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() => this.host.screwWebResults.listKnowledgeDocuments({
+        ...(text === undefined ? {} : { query: text }),
+        ...(categoryId === undefined ? {} : { categoryId }),
+        ...(taskId === undefined ? {} : { taskId }),
+        ...(findingId === undefined ? {} : { findingId }),
+        ...(evidenceId === undefined ? {} : { evidenceId }),
+        ...(starred === undefined ? {} : { starred }),
+        ...(tag === undefined ? {} : { tag }),
+        ...(archived === undefined ? {} : { archived }),
+        limit,
+        offset,
+      }));
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.post('/api/knowledge/documents', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const input = this.validateCompleteBody<any>('DocumentInput', request.body);
+      const key = this.idempotencyKey(request);
+      const document = this.host.screwWebResults.createKnowledgeDocument(input, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), document, 201);
+    });
+
+    this.app.get('/api/knowledge/documents/:documentId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const documentId = this.pathParam(request, 'documentId');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.getKnowledgeDocument(documentId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.put('/api/knowledge/documents/:documentId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const documentId = this.pathParam(request, 'documentId');
+      const input = this.validateCompleteBody<any>('DocumentInput', request.body);
+      const key = this.idempotencyKey(request);
+      const document = this.host.screwWebResults.editKnowledgeDocument(
+        documentId, input, request.headers['if-match'], key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), document, 200);
+    });
+
+    this.app.get('/api/knowledge/documents/:documentId/revisions', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['limit', 'cursor']);
+      const documentId = this.pathParam(request, 'documentId');
+      const limit = parseLimit(raw.limit);
+      const scope = `revisions|${documentId}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.listKnowledgeRevisions(documentId, limit, offset),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.get('/api/knowledge/documents/:documentId/revisions/:revision', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const documentId = this.pathParam(request, 'documentId');
+      const revision = requirePositiveInt(this.pathParam(request, 'revision'), 'revision');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.getKnowledgeRevision(documentId, revision));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/knowledge/documents/:documentId/revisions/:revision/restore', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const documentId = this.pathParam(request, 'documentId');
+      const revision = requirePositiveInt(this.pathParam(request, 'revision'), 'revision');
+      const key = this.idempotencyKey(request);
+      const document = this.host.screwWebResults.restoreKnowledgeRevision(
+        documentId, revision, request.headers['if-match'], key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), document, 200);
+    });
+
+    this.app.put('/api/knowledge/documents/:documentId/archive', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const documentId = this.pathParam(request, 'documentId');
+      const input = this.validateCompleteBody<{ archived: boolean }>('ArchiveFlag', request.body);
+      const key = this.idempotencyKey(request);
+      const document = this.host.screwWebResults.setKnowledgeDocumentFlag(
+        documentId, 'archived', input.archived, request.headers['if-match'], key, 'PUT',
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), document, 200);
+    });
+
+    this.app.put('/api/knowledge/documents/:documentId/bookmark', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const documentId = this.pathParam(request, 'documentId');
+      const input = this.validateCompleteBody<{ starred: boolean }>('Bookmark', request.body);
+      const key = this.idempotencyKey(request);
+      const document = this.host.screwWebResults.setKnowledgeDocumentFlag(
+        documentId, 'starred', input.starred, request.headers['if-match'], key, 'PUT',
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), document, 200);
+    });
+
+    this.app.get('/api/knowledge/documents/:documentId/revisions/:revision/file', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const documentId = this.pathParam(request, 'documentId');
+      const revision = requirePositiveInt(this.pathParam(request, 'revision'), 'revision');
+      const file = this.host.screwWebResults.readKnowledgeRevisionFile(documentId, revision);
+      this.sendDownload(reply, file);
+    });
+
+    this.app.post('/api/knowledge/import', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const key = this.idempotencyKey(request);
+      if (!request.isMultipart()) throw new ApiProblem(415, 'UNSUPPORTED_MEDIA', '请求必须为 multipart/form-data');
+      let file: { filename: string; mediaType: string; bytes: Uint8Array } | undefined;
+      let count = 0;
+      for await (const part of request.parts()) {
+        if (part.type === 'field') throw new ApiProblem(422, 'VALIDATION_FAILED', '只允许单个 file 字段');
+        count += 1;
+        if (part.fieldname !== 'file' || count > 1) throw new ApiProblem(422, 'VALIDATION_FAILED', '只允许上传一个 file 文件');
+        const bytes = await part.toBuffer();
+        file = { filename: part.filename ?? '', mediaType: part.mimetype, bytes };
+      }
+      if (file === undefined) throw new ApiProblem(422, 'VALIDATION_FAILED', '缺少 file 文件');
+      const draft = this.host.screwWebResults.importKnowledgeDraft(
+        basename(file.filename.replaceAll('\\', '/')), file.mediaType, Buffer.from(file.bytes), key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), draft, 200);
+    });
+
     this.app.get('/api/notifications', async (request, reply) => {
       const query = assertAllowedQuery(request.query, ['unread', 'kind', 'limit', 'cursor']);
       const unread = parseOptionalBoolean(query.unread, 'unread');
