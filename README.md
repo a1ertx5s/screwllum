@@ -124,6 +124,7 @@ pnpm --dir screwllum-ui api:check
 
 - [架构与运行时](docs/architecture.md) · [部署与运维](docs/deployment.md)
 - [OpenAPI 契约](docs/plans/frontend/api/openapi.auto-continue.yaml) · [模型配置接口](docs/plans/frontend/api/model-setup-integration.md) · [前端变更日志](docs/plans/frontend/CHANGELOG.md)
+- [TSecBench 无人值守命令行容器](docs/tsecbench/README.md)
 - [Screwllum v0.1.1](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.1) 对应 Web API 草案 `0.10.0-auto-continue.1`，共 95 个操作。应用和接口契约各自维护版本号。
 
 ## 许可证
