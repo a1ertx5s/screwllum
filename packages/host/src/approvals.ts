@@ -79,12 +79,19 @@ export class ApprovalService extends Service {
     });
     enrichApprovalForWeb(this.host.screwStore.database, record.id);
     this.emitApproval(record.id, 'approval.requested');
-    if (this.chatSessions.getByTaskId(input.taskId)?.approvalMode === 'self-approve') {
+    const settings = this.host.get('screwSettings') as
+      | { autoApproveEnabled?: () => boolean }
+      | undefined;
+    const sessionAuto = this.chatSessions.getByTaskId(input.taskId)?.approvalMode === 'self-approve';
+    const globalAuto = settings?.autoApproveEnabled?.() === true;
+    if (sessionAuto || globalAuto) {
       return this.decide(
         record.id,
         'approved',
-        'self-approve-mode',
-        'auto-approved by autonomous session policy',
+        globalAuto ? 'settings-auto-approve' : 'self-approve-mode',
+        globalAuto
+          ? 'auto-approved by the global approval setting'
+          : 'auto-approved by autonomous session policy',
       );
     }
     return record;

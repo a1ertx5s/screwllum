@@ -218,6 +218,34 @@ export class SettingsService extends Service {
     this.config = config;
   }
 
+  /** Global switch exposed by the dedicated settings endpoint. */
+  autoApproveEnabled(): boolean {
+    return readMeta(this.host.screwStore.database, 'auto_approve_enabled') === '1';
+  }
+
+  setAutoApprove(enabled: boolean): { autoApprove: boolean } {
+    const db = this.host.screwStore.database;
+    writeMeta(db, 'auto_approve_enabled', enabled ? '1' : '0');
+    if (enabled) {
+      const approvals = this.host.get('screwApprovals') as
+        | {
+            list(taskId?: string, status?: string): Array<{ id: string }>;
+            approve(id: string, by: string, reason?: string): unknown;
+          }
+        | undefined;
+      if (approvals !== undefined) {
+        for (const approval of approvals.list(undefined, 'pending')) {
+          try {
+            approvals.approve(approval.id, 'settings-auto-approve', 'global auto-approval setting enabled');
+          } catch {
+            // An expired or concurrently decided approval is no longer pending.
+          }
+        }
+      }
+    }
+    return { autoApprove: enabled };
+  }
+
   snapshot(now: string = new Date().toISOString()): SettingsView {
     const persisted = readMeta(this.host.screwStore.database, 'settings_snapshot_json');
     if (persisted !== undefined) return JSON.parse(persisted) as SettingsView;

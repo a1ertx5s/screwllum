@@ -32,6 +32,10 @@ export const WEB_OPS_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.o
 export const WEB_COMPLETE_CONTRACT_VERSION = '0.6.0-complete.1';
 export const WEB_COMPLETE_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.complete.yaml';
 
+/** Additive setting: global auto-approval switch (Web and CLI). */
+export const WEB_APPROVAL_CONTRACT_VERSION = '0.7.0-approval.1';
+export const WEB_APPROVAL_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.approval.yaml';
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface OpenApiInfo {

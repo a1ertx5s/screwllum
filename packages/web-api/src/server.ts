@@ -146,6 +146,7 @@ export class WebApiService extends Service {
   private readonly resultsContract: ContractValidator;
   private readonly opsContract: ContractValidator;
   private readonly completeContract: ContractValidator;
+  private readonly approvalContract: ContractValidator;
   private readonly streams = new Set<AbortController>();
   private started = false;
   private urlValue = '';
@@ -171,6 +172,9 @@ export class WebApiService extends Service {
     ).validator;
     this.completeContract = loadContract(
       join(dirname(findOpenApiContractPath()), 'openapi.complete.yaml'),
+    ).validator;
+    this.approvalContract = loadContract(
+      join(dirname(findOpenApiContractPath()), 'openapi.approval.yaml'),
     ).validator;
     this.app = Fastify({
       logger: this.config.logger,
@@ -850,6 +854,37 @@ export class WebApiService extends Service {
         basename(file.filename.replaceAll('\\', '/')), file.mediaType, Buffer.from(file.bytes), key,
       );
       this.sendJson(reply, this.currentSnapshotMeta(), draft, 200);
+    });
+
+    this.app.get('/api/settings/approval-mode', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const snapshot = this.snapshot(() => ({
+        autoApprove: this.host.screwSettings.autoApproveEnabled(),
+      }));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.put('/api/settings/approval-mode', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      if (!this.isJsonRecord(request.body)) {
+        throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象');
+      }
+      const result = this.approvalContract.validateSchema('ApprovalSetting', request.body);
+      if (!result.valid) {
+        throw new ApiProblem(
+          422,
+          'VALIDATION_FAILED',
+          '请求字段校验失败',
+          false,
+          result.errors.slice(0, 8).map((issue) => ({
+            field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+            reason: issue.message,
+          })),
+        );
+      }
+      const input = request.body as unknown as { autoApprove: boolean };
+      const settings = this.host.screwSettings.setAutoApprove(input.autoApprove);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
     });
 
     this.app.get('/api/notifications', async (request, reply) => {
