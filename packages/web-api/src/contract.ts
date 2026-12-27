@@ -36,6 +36,10 @@ export const WEB_COMPLETE_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/open
 export const WEB_APPROVAL_CONTRACT_VERSION = '0.7.0-approval.1';
 export const WEB_APPROVAL_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.approval.yaml';
 
+/** Additive setting: first-run model configuration onboarding. */
+export const WEB_ONBOARDING_CONTRACT_VERSION = '0.8.0-onboarding.1';
+export const WEB_ONBOARDING_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.onboarding.yaml';
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface OpenApiInfo {

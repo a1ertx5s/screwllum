@@ -330,6 +330,80 @@ export class SettingsService extends Service {
     });
   }
 
+  setupStatusFrom(settings: SettingsView): {
+    needsSetup: boolean; settingsVersion: number; defaultsVersion: number;
+    providerCount: number; availableModelCount: number; defaults: SettingsView['defaults'];
+    steps: Array<{ key: 'provider' | 'allocation'; title: string; done: boolean }>;
+  } {
+    const options = this.settingModelOptions(settings);
+    const available = new Set(options.filter((item) => item.available).map((item) => item.key));
+    const slots = settings.allocation.mode === 'shared'
+      ? (['shared'] as const)
+      : (['pi', 'planner', 'worker'] as const);
+    const allocationDone = slots.every((slot) => available.has(settings.allocation.assignment[slot]));
+    const providerDone = settings.providers.some((provider) => provider.enabled);
+    return {
+      needsSetup: !allocationDone,
+      settingsVersion: settings.version,
+      defaultsVersion: settings.defaultsVersion,
+      providerCount: settings.providers.length,
+      availableModelCount: options.filter((item) => item.available).length,
+      defaults: { ...settings.defaults },
+      steps: [
+        { key: 'provider', title: '配置模型服务商', done: providerDone },
+        { key: 'allocation', title: '分配任务模型', done: allocationDone },
+      ],
+    };
+  }
+
+  setupStatus(): ReturnType<SettingsService['setupStatusFrom']> {
+    return this.setupStatusFrom(this.snapshot());
+  }
+
+  completeInitialSetup(
+    input: { provider: any; allocation: any; defaults: any; preferences?: any },
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) {
+      throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    }
+    return this.mutateSettings(
+      `POST /api/setup/complete|${idempotencyKey}`,
+      webRequestHash({ expected, input }),
+      expected,
+      true,
+      (next) => {
+        if (!this.setupStatusFrom(next).needsSetup) {
+          throw new WebApplicationError(409, 'STATE_CHANGED', '初始化已完成，请使用系统设置修改配置');
+        }
+        const fields = this.validateProvider(input.provider).fields;
+        if (fields.length > 0) throw webValidationFailed(fields);
+        next.providers = [
+          ...next.providers.filter((provider) => provider.providerId !== input.provider.providerId),
+          structuredClone(input.provider),
+        ];
+        next.allocation = structuredClone(input.allocation);
+        next.defaults = { ...input.defaults };
+        if (input.preferences !== undefined) next.preferences = structuredClone(input.preferences);
+        const options = this.settingModelOptions(next);
+        const available = new Set(options.filter((item) => item.available).map((item) => item.key));
+        const assignment = next.allocation.assignment as unknown as Record<string, string>;
+        const missing = Object.entries(assignment)
+          .filter(([, key]) => !available.has(key))
+          .map(([slot, key]) => ({
+            field: `allocation.assignment.${slot}`,
+            reason: `模型不可用：${key}`,
+          }));
+        if (missing.length > 0) throw webValidationFailed(missing);
+        if (options.filter((item) => item.available).length === 0) {
+          throw webValidationFailed([{ field: 'provider', reason: '至少需要一个启用的模型' }]);
+        }
+      },
+    );
+  }
+
   private settingModelOptions(settings: SettingsView): Array<{
     providerId: string; modelId: string; key: string; label: string; available: boolean; reason: string | null;
   }> {

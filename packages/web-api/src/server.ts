@@ -147,6 +147,7 @@ export class WebApiService extends Service {
   private readonly opsContract: ContractValidator;
   private readonly completeContract: ContractValidator;
   private readonly approvalContract: ContractValidator;
+  private readonly onboardingContract: ContractValidator;
   private readonly streams = new Set<AbortController>();
   private started = false;
   private urlValue = '';
@@ -175,6 +176,9 @@ export class WebApiService extends Service {
     ).validator;
     this.approvalContract = loadContract(
       join(dirname(findOpenApiContractPath()), 'openapi.approval.yaml'),
+    ).validator;
+    this.onboardingContract = loadContract(
+      join(dirname(findOpenApiContractPath()), 'openapi.onboarding.yaml'),
     ).validator;
     this.app = Fastify({
       logger: this.config.logger,
@@ -601,6 +605,40 @@ export class WebApiService extends Service {
         total: snapshot.data.total,
         nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
       });
+    });
+
+    this.app.get('/api/setup/status', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const snapshot = this.snapshot(() => this.host.screwSettings.setupStatus());
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/setup/complete', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      if (!this.isJsonRecord(request.body)) {
+        throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象');
+      }
+      const checked = this.onboardingContract.validateSchema('SetupCompletion', request.body);
+      if (!checked.valid) {
+        throw new ApiProblem(
+          422,
+          'VALIDATION_FAILED',
+          '请求字段校验失败',
+          false,
+          checked.errors.slice(0, 8).map((issue) => ({
+            field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+            reason: issue.message,
+          })),
+        );
+      }
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.completeInitialSetup(
+        request.body as { provider: any; allocation: any; defaults: any; preferences?: any },
+        ifMatch,
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
     });
 
     this.app.get('/api/settings', async (request, reply) => {
