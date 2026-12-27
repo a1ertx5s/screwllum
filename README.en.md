@@ -124,6 +124,7 @@ Browser tests require Chrome. Run `pnpm --dir screwllum-ui test:e2e` for the dem
 
 - [Architecture and runtime](docs/architecture.md) · [Deployment and operations](docs/deployment.md)
 - [OpenAPI contract](docs/plans/frontend/api/openapi.auto-continue.yaml) · [Model configuration API](docs/plans/frontend/api/model-setup-integration.md) · [Frontend changelog](docs/plans/frontend/CHANGELOG.md)
+- [TSecBench unattended CLI container](docs/tsecbench/README.md)
 - [Screwllum v0.1.1](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.1) uses draft Web API `0.10.0-auto-continue.1` with 95 operations. The application and API contract have independent version numbers.
 
 ## License
