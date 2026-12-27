@@ -10,6 +10,7 @@
 - [Batch D — 任务执行、节点与审批](./batch-d-execution-approval.md)
 - [前端适配交接文档（Batch C/D）](./frontend-adaptation-guide.md) ← 交给前端同学的总入口
 - [M5 · 5 个补齐 MUST 事件前端适配单](./frontend-must-events-adaptation.md) ← 新增 5 个事件的增量适配
+- [M5 真实验收记录（进行中）](./m5-acceptance-record.md)
 
 ## 交付约定
 

@@ -2,6 +2,7 @@
 
 > 面向已接入 live SSE 的前端同学。
 > 后端提交：`dfd47f1 feat(web): emit remaining five MUST events`。
+> 前端落地：`e63d31b feat(ui): adapt live mode to five MUST events`（2026-12-27，已实现本单）。
 > 契约仍是 **`0.3.0-mvp.1`**：没有新增路由、字段或 SSE 协议。
 
 ## 1. 结论先行
@@ -18,13 +19,15 @@ activity.created
 
 至此 22 个 MUST 事件全部有实际发送点。`screwllum-ui/src/api/events.ts` 已经监听了这 5 个 type，不需要新建 EventSource。
 
-当前 live 消费端 `src/api/liveEvents.ts` 的行为：
+`e63d31b` 的 live 消费端（`src/api/liveEvents.ts` + `src/api/liveExecution.ts`）：
 
-| 事件 | 现有 live 处理 | 适配结论 |
+| 事件 | 现在 live 处理 | 状态 |
 |---|---|---|
-| `intent.updated` / `fact.created` / `budget.updated` | invalidate `['execution', taskId]` | 可用；建议按第 4 节做版本合并和合并刷新 |
-| `activity.created` | 写入 `['activity', taskId]` 缓存并 invalidate execution | 可用；事件量可能很大，见 4.4 |
-| `session.focus_changed` | **没有显式 case，落进 default 大范围 invalidate** | 建议补一个显式 case，见 4.1 |
+| `intent.updated` / `fact.created` / `budget.updated` | 按版本把记录/预算合入 execution 缓存，100 ms 合并刷新 | 已实现；见 4.4 |
+| `activity.created` | 按 `eventId` 写本地有界 activity 列表，不额外 GET | 已实现 |
+| `session.focus_changed` | 显式 case；只合 `activeTaskId` / `version`，同版本忽略 | 已实现 |
+
+回归测试：`screwllum-ui/tests/live-execution.test.ts`（单测）与 `screwllum-ui/tests/batch-m5.mjs`（live 联调）。
 
 所有事件均为既有 `EventEnvelope`：`eventId / type / occurredAt / sessionId / taskId / turnId / nodeId / payload`。5 个事件的 `turnId` 都是 `null`；不要拿 turn 过滤。
 
@@ -55,7 +58,7 @@ activity.created
 - `version` 是 **session 资源版本**，不是 Task 版本。为此 `bindTask` / `setActiveTask` 现在会 `session.version + 1`；原来 `web-batch-b` 中 task 创建后的额外 `version = version + 1` 已移入 `bindTask`，净增次数不变（创建任务仍是 +1）。
 - payload 只有这两个字段。不要用整个 payload 替换 `SessionDetail.session`；只合入 `activeTaskId` 和 `version`。若本地 `detail.session.version >= payload.version`，直接忽略。
 
-建议在 `applyLiveEvent` 的 `default` 前补：
+`e63d31b` 已在 `applyLiveEvent` 的 `default` 前补：
 
 ```ts
 case 'session.focus_changed':
@@ -99,7 +102,7 @@ case 'session.focus_changed':
 - `version` 为 `intent.revision + 1`。新建（ready）是 1，claim 后 2，finish/fail 后 3。按 `intentId + version` 做 upsert；出现跳号或旧版本，一律重取，不要凭空补状态。
 - `event.nodeId === payload.nodeId` 才应用。创建时是 `node-planner`，claim / finish 时是 `node-worker-N`。
 - 当前实现里 `reason` 恒为 `null`、`dependsOn` 恒为 `[]`、`links` 恒为 `[]`（MVP 内部模型没有这些字段）；`title` 取任务名，`round` 取 `task_runtime.planner_round`。不要用这些字段做依赖图。
-- 当前 live UI 只 invalidate `['execution', taskId]`，execution 的 `intents` 计数会更新。**live 的 `useExecutionRecords` 仍是 `enabled: mockMode`**（见 `src/pages/Resources.tsx`），而且冻结契约没有 `/tasks/{taskId}/intents` 列表接口；所以 live 下意图列表显示不出来不是本次事件没来。若要做实时列表，只能用事件 payload 在客户端维护有界记录。
+- `e63d31b` 起 live UI 用事件 payload 在客户端维护意图记录（最多 100 条），并在 execution 里更新 `intents` 计数。**`useExecutionRecords` 的 HTTP 查询仍是 `enabled: mockMode`**（见 `src/pages/Resources.tsx`），而且冻结契约没有 `/tasks/{taskId}/intents` 列表接口；live 列表刷新后会丢失，只能等新事件重新累积，这是当前 MVP 边界。
 
 ### 3.3 `fact.created`
 
@@ -149,7 +152,7 @@ payload 与 `Execution.budget` 完全同形（`BudgetUsage`）：
 - 应用规则：`next.version <= old.version` 丢弃；`next.version === old.version + 1` 可直接替换 `Execution.budget`；跳号或没有旧值就 invalidate `['execution', taskId]`。
 - `limits.workers` 来自 task config；`allocatedTurns / allocatedToolCalls` 取账号限额与 chat task budget 的较大值；`topups` 来自 `chat_task_budgets`。
 - `activeWorkers` 是发事件那一刻 `task_nodes` 里 running 的 worker 数。它**不会**因为单独的节点状态变化再发一次 `budget.updated`；如果你用它显示“当前并发”，在处理 `execution.node_updated` 时自行按 nodes 计数，或重取 execution。不要假设每个 node 变化都有一帧 budget。
-- 这个事件在真实长跑里会比较密（每次工具预算 reserve/settle 都来），建议与 `activity.created` 一起做刷新合并，见 4.4。
+- 这个事件在真实长跑里会比较密（每次工具预算 reserve/settle 都来），`e63d31b` 已与 `activity.created` 一起做刷新合并，见 4.4。
 
 ### 3.5 `activity.created`
 
@@ -173,14 +176,14 @@ payload 与 `Execution.budget` 完全同形（`BudgetUsage`）：
   - `worker.* / run.* / agent.* / tool.* / wrapup.* / engine.*` → `node`；
   - 其余（如 `budget.*`、`fact.recorded`）→ `note`。
 - `summary` 来自活动 message，超过 500 字符会截断；`actor` 来自原活动；`links` 目前恒为 `[]`（无可用关联引用，不要做跳转）。
-- 现有 `activity.created` 分支（写入 `['activity', taskId]` 并 invalidate execution）是正确的。`useExecutionRecords` 的 activity 查询在 live 同样是 disabled；这个 `setQueryData` 仍然能让活动列表在已有缓存时显示出来，刷新页面后从空开始是当前 MVP 现状。
-- **量会很大。** 以真实 CTF 任务 `task_711b216bdc404238` 为例：activity 共 741 条（160 `agent.activity`、106 `tool.requested`、106 `approval.requested`、92 `budget.reserved`、81 `budget.settled`、70 `tool.executed` …）。现在这些都会变成 `activity.created` 帧。
+- `e63d31b` 的 `activity.created` 分支写入本地 `['activity', taskId]` 有界列表（按 `eventId` 去重），不额外 GET。`useExecutionRecords` 的 activity 查询在 live 同样是 disabled；刷新页面后从空开始是当前 MVP 现状。
+- **量会很大。** 2026-12-27 对真实 CTF 任务 `task_711b216bdc404238` 的一次快照是 741 条 activity（160 `agent.activity`、106 `tool.requested`、106 `approval.requested`、92 `budget.reserved`、81 `budget.settled`、70 `tool.executed` …；之后该任务继续运行到 820 条）。现在这些都会变成 `activity.created` 帧。
 
-## 4. 建议的 live 消费方式
+## 4. live 消费规则（`e63d31b` 已按此实现）
 
-### 4.1 补 `session.focus_changed` 显式 case（优先）
+### 4.1 `session.focus_changed` 显式 case（已实现）
 
-见 3.1 的代码片段。否则当前代码会走 `applyLiveEvent` 的 default：虽然能刷新，但 `invalidateQueries` 会扫一大片 query，而且每次 `POST /api/tasks` 都会触发。
+见 3.1 的代码片段。`e63d31b` 已在 `applyLiveEvent` 增加显式 case；旧代码走 default 会大范围 invalidate。
 
 ### 4.2 版本只用于同一资源
 
@@ -192,16 +195,15 @@ payload 与 `Execution.budget` 完全同形（`BudgetUsage`）：
 
 沿用 `src/api/events.ts` 的现有工作空间流与 `EventCursor` 去重。断线重连/`Last-Event-ID` 会把事件重放回来，`payload.eventId` / `intentId` / `factId` 要幂等。
 
-### 4.4 合并刷新（强烈建议）
+### 4.4 合并刷新（已实现）
 
-当前 `applyLiveEvent` 每条 `budget.updated / intent.updated / fact.created` 都 `await cache.invalidateQueries({ queryKey: ['execution', taskId] })`，每条 `activity.created` 也会再 invalidate 一次。一条长任务的上述事件可能上百条（741 activity + 约 180 次预算变更），会发很多重复 GET。
+`dfd47f1` 时 `applyLiveEvent` 每条 `budget.updated / intent.updated / fact.created` 都 `await cache.invalidateQueries({ queryKey: ['execution', taskId] })`，一条长任务可能上百条，会发很多重复 GET。`e63d31b` 在 `liveExecution.ts` 中改为 100 ms 合并、只刷活跃 query、等正在进行的快照请求收尾后再核对。
 
-建议：
+实现后的实测（`batch-m5.mjs`）：
 
-- 在同一个 microtask / `requestAnimationFrame` 里收集事件，对同一个 `['execution', taskId]` 只 invalidate 一次；
-- 只刷当前可见的 query（比如列表页不必刷 `['execution', id]`）；
-- `activity.created` 只改本地列表，不弹 toast；`budget.updated` 不要逐条提示；
-- 不需要每个事件都 `await` 一条网络请求。
+- 24 条 activity、12 帧 budget.updated（加 intent/fact）→ 任务启动到暂停共 **4 次** execution 读取；
+- 随后追加 120 条 activity → execution **额外 0 次** GET，本地列表保留最新 100 条；
+- 离线期间追加的一条 activity 在重连后只显示一次（`eventId` 去重）。
 
 ### 4.5 live 列表范围
 
