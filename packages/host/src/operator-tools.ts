@@ -137,6 +137,77 @@ export const OPERATOR_TOOL_SPECS: AgentToolSpec[] = [
     },
   },
   {
+    name: 'file_read',
+    label: 'Read session file',
+    description:
+      'Read text from a file attached to this chat session (artifactId) or from a local file path explicitly provided by the user in the conversation (path). Read-only; supports byte offset and limit for large files. Never use this to scan the host, environment, credentials, other sessions, or unrelated files.',
+    parameters: {
+      type: 'object',
+      properties: {
+        artifactId: {
+          type: 'string',
+          description: 'Session attachment id returned by artifact_list or upload.',
+        },
+        path: {
+          type: 'string',
+          description: 'Local file path explicitly provided by the user in this conversation.',
+        },
+        offset: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Zero-based byte offset; default 0.',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 262144,
+          description: 'Maximum bytes to return; default 65536.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'web_fetch',
+    label: 'Fetch web resource',
+    description:
+      'Read-only HTTP GET or HEAD against a target authorized by a session-bound Engagement. Use for challenge listings, API metadata, documentation or other public information needed for planning, not for state-changing requests. Supports custom headers for authenticated APIs. Redirects are not followed. Returns status, headers and a bounded UTF-8 body.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          description: 'HTTP or HTTPS URL to read. Credentials in the URL are not allowed.',
+        },
+        method: {
+          type: 'string',
+          enum: ['GET', 'HEAD'],
+          description: 'Read-only HTTP method; default GET.',
+        },
+        engagementId: {
+          type: 'string',
+          description:
+            'Optional session-bound Engagement authorizing this host. Defaults to the active Task Engagement or the only Engagement bound to the session.',
+        },
+        headers: {
+          type: 'object',
+          description:
+            'Optional request headers such as Authorization or BENCHMARK_TOKEN. Header values are redacted from the tool-call audit log.',
+          additionalProperties: { type: 'string', maxLength: 4096 },
+          maxProperties: 32,
+        },
+        maxBytes: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 524288,
+          description: 'Maximum response body bytes to return; default 131072.',
+        },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'task_start',
     label: 'Start task',
     description: 'Transition the bound Task from draft to active.',
