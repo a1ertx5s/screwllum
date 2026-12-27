@@ -39,6 +39,33 @@ docker build --platform linux/amd64 \
 
 在 `amd64` 主机上可以省略 `--platform`。
 
+### 导出平台上传用的单镜像包
+
+TSecBench 上传流程会用 `skopeo oci-archive:<tar>` 读取镜像包，并且不指定镜像标签。因此保存时只能保留一个镜像标签，同时要关闭 BuildKit 默认附加的 provenance/SBOM attestation：
+
+```bash
+docker buildx build --platform linux/amd64 \
+  --provenance=false --sbom=false --load \
+  -f Dockerfile.tsecbench \
+  -t screwllum-tsecbench:0.1.1-amd64-max .
+
+docker save screwllum-tsecbench:0.1.1-amd64-max \
+  | gzip -c > screwllum-tsecbench-linux-amd64-max-budget.tar.gz
+```
+
+不要在一次 `docker save` 中传入多个标签。否则 OCI `index.json` 会有多个镜像引用，Skopeo 在初始化源时会报：
+
+```text
+more than one image in oci, choose an image
+```
+
+可用 Skopeo 验证导出包（不指定标签应能直接读取）：
+
+```bash
+gunzip -c screwllum-tsecbench-linux-amd64-max-budget.tar.gz > /tmp/tsecbench-image.tar
+skopeo inspect oci-archive:/tmp/tsecbench-image.tar > /dev/null
+```
+
 ## 运行
 
 镜像启动时会：
