@@ -1,0 +1,410 @@
+# Screwllum 部署与使用指南
+
+[项目 README](../README.md) · [当前实现架构](architecture.md) · [前端说明](../screwllum-ui/README.md)
+
+本文面向第一次在本机或私有服务器上部署 Screwllum 的使用者，覆盖安装、首次配置、数据位置、后台运行、备份升级和常见问题。
+
+Screwllum 当前是**单用户、本地运行**的应用：没有内置账号体系，也没有公网服务所需的认证和租户隔离。正常使用时，服务只监听本机回环地址。
+
+## 1. 系统要求
+
+| 项目 | 要求 |
+| --- | --- |
+| 操作系统 | macOS 或 Linux |
+| Node.js | `>=22.19` |
+| pnpm | `10.32.1` |
+| 浏览器 | 支持 ES2022、EventSource 的现代浏览器 |
+| 需要测试功能时 | Chrome 或 Chromium（仅浏览器端到端测试） |
+| 容器 | 不需要 Docker，当前不提供官方容器镜像 |
+
+先确认版本：
+
+```bash
+node --version    # 应为 v22.19.0 或更新
+pnpm --version    # 应为 10.32.1
+```
+
+如果 Node.js 已安装但没有 pnpm，可通过 Corepack 激活项目锁定的版本：
+
+```bash
+corepack enable
+corepack prepare pnpm@10.32.1 --activate
+```
+
+## 2. 安装与构建
+
+从仓库根目录执行。前端 `screwllum-ui` 有独立的 `pnpm-lock.yaml`，所以需要单独安装它的依赖。
+
+```bash
+git clone https://github.com/a1ertx5s/screwllum.git
+cd screwllum
+
+# 后端和共享包
+pnpm install --frozen-lockfile
+
+# 前端独立 workspace
+pnpm --dir screwllum-ui install --frozen-lockfile
+
+# 构建后端
+pnpm build
+
+# 构建真实 API 模式前端，产物在 screwllum-ui/dist
+pnpm --dir screwllum-ui build:live
+```
+
+确认产物存在：
+
+```bash
+test -f apps/server/dist/src/index.js && echo "backend ok"
+test -f screwllum-ui/dist/index.html && echo "frontend ok"
+```
+
+说明：
+
+- `pnpm build` 构建后端 TypeScript；启动 Web 服务前必须先执行。
+- `pnpm --dir screwllum-ui build` 默认会生成使用 MSW 模拟接口的前端，**不是**供真实后端托管的版本。
+- 供 `apps/server` 托管时使用 `build:live`。前端静态资源不需要单独的文件服务器。
+- 当前安装不需要模型密钥，模型配置在首次打开页面后完成。
+
+可选安装检查：
+
+```bash
+pnpm test                              # 后端测试
+pnpm --dir screwllum-ui typecheck
+pnpm --dir screwllum-ui test           # 前端单元测试
+pnpm --dir screwllum-ui api:check
+```
+
+## 3. 启动 Web 服务
+
+### 3.1 选择数据目录
+
+推荐使用固定的绝对路径。以下示例使用 `$HOME/.screwllum`：
+
+```bash
+export SCREWLLUM_HOME="$HOME/.screwllum"
+mkdir -p "$SCREWLLUM_HOME"
+chmod 700 "$SCREWLLUM_HOME"
+```
+
+数据目录包含 SQLite 数据库、模型密钥和测试证据，请只允许运行服务的系统用户访问。启动时即使不手动创建目录，服务也会创建数据库，但提前建立并设置权限更清晰。
+
+### 3.2 前台启动
+
+**在仓库根目录执行**：
+
+```bash
+node apps/server/dist/src/index.js \
+  --home "$SCREWLLUM_HOME" \
+  --port 3840
+```
+
+看到类似下面的输出表示启动成功：
+
+```text
+Screwllum Web API listening on http://127.0.0.1:3840 (... loopback only)
+```
+
+同一个 Node 进程同时提供：
+
+- 后端 `/api/**` 和 SSE 事件流；
+- SQLite 与任务/模型运行时；
+- `/`、`/assets/**` 等前端页面资源，来自 `screwllum-ui/dist`。
+
+浏览器打开 <http://127.0.0.1:3840>。按 `Ctrl+C` 停止服务。
+
+### 3.3 启动参数
+
+| 参数 | 环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--home <dir>` | `SCREWLLUM_HOME` | `~/.screwllum` | 数据目录。数据库与 `pi/models.json` 都在其中 |
+| `--host <host>` | `SCREWLLUM_WEB_HOST` | `127.0.0.1` | **只接受** `127.0.0.1`、`::1`、`localhost` |
+| `--port <n>` | 无 | `3840` | HTTP 端口；没有 `SCREWLLUM_WEB_PORT` |
+| `--static-dir <dir>` | `SCREWLLUM_STATIC_DIR` | `<当前目录>/screwllum-ui/dist` | 前端构建产物目录 |
+| `--model <provider>/<model>` | `SCREWLLUM_MODEL` | 未设置 | 可选的显式模型覆盖；通常由首次引导或系统设置决定 |
+
+查看帮助：
+
+```bash
+node apps/server/dist/src/index.js --help
+```
+
+后端的这些选项来自启动参数或进程环境变量，不会从仓库中的 `.env` 文件自动读取。
+
+如果不在仓库根目录启动，默认静态目录会找不到。请显式传入：
+
+```bash
+node /opt/screwllum/apps/server/dist/src/index.js \
+  --home /var/lib/screwllum \
+  --port 3840 \
+  --static-dir /opt/screwllum/screwllum-ui/dist
+```
+
+## 4. 首次初始化
+
+首次打开的浏览器若发现当前工作区没有可用的模型分配，会进入全屏初始化页。引导按工作区的设置判断，不使用浏览器的“首次访问”状态，因此换浏览器或刷新不会跳过它。
+
+### 4.1 配置模型服务商
+
+填写：
+
+- **服务商名称**：仅用于本地展示，例如“我的模型网关”；
+- **协议**：`openai_compatible`、`openai_responses`、`anthropic_messages` 或 `ollama`；
+- **接口地址**：例如 `https://api.example.com/v1`；
+- **API Key**：服务端请求模型时使用；无需认证的本地网关可以留空。
+
+点击**获取模型列表**后，后端会请求该服务的模型列表接口：
+
+- 地址通常填写到 `/v1`，后端会请求 `<地址>/models`；
+- 如果地址已经以 `/models` 结尾，则直接使用该地址；
+- 模型探测请求不会保存服务商或密钥；
+- 上游没有实现模型列表接口时，可以手动添加模型编号；
+- 只填写你信任的服务地址：探测请求会将你填写的 API Key 发送到该地址。
+
+模型列表会用于接下来的分配步骤。若获取失败，表单会保留名称、地址和 Key；修正后可以重试，也可以改为手动添加模型。
+
+### 4.2 分配模型与预算
+
+选择：
+
+- **统一模型**：所有角色使用同一个模型；
+- **按模块分配**：分别为 Pi Engine、Planner、Worker 选择模型。
+
+随后核对默认预算。新工作区默认：
+
+```text
+workers = 3
+turns   = 15
+calls   = 70
+```
+
+完成初始化后，服务端会确认设置已经生效，再进入工作台。API Key 只在初始化这一次写操作中发送，成功后页面不会保留明文。后续修改模型、分配、默认预算或替换 Key，请进入**系统设置**。
+
+### 4.3 验证
+
+可以用只读接口确认服务正常：
+
+```bash
+curl -s http://127.0.0.1:3840/api/setup/status
+```
+
+初始化完成后应包含 `"needsSetup": false`。之后新建一个会话，发送一条简单消息并确认收到回复；这可以验证模型服务、密钥和接口地址都已生效。
+
+## 5. 数据目录与模型配置
+
+`--home` 目录的结构：
+
+```text
+<home>/
+├── screwllum.db          # SQLite 主数据库
+├── screwllum.db-wal      # WAL 日志（运行时存在）
+├── screwllum.db-shm      # 共享内存文件（运行时存在）
+├── pi/
+│   ├── models.json       # 服务商连接信息、模型与 API Key（0600）
+│   ├── auth.json
+│   └── models-store.json
+├── evidence/             # 按 SHA-256 命名的证据正文
+├── artifacts/            # 上传附件正文
+├── chat/                 # Pi 会话 JSONL
+├── reports/              # 报告文件
+└── backups/              # 自行创建的备份
+```
+
+- **SQLite**：任务、会话、消息、审批、授权、证据元数据、发现、报告版本、知识库、设置和通知已读状态等业务数据。
+- **`pi/models.json`**：模型服务商地址、协议、模型列表和 API Key。它是 Pi 运行时实际读取的文件；Web 设置保存凭据后会同步更新，文件权限为 `0600`。
+- **模型分配、默认预算、偏好**等设置保存在数据库中，并由 Web 设置接口维护。
+- **`evidence/`、`artifacts/`、`chat/`、`reports/`**：数据库只保存索引/元数据，正文或较大文件放在这些目录。
+
+关键区别：
+
+- `GET /api/settings` 只返回 `credentialRef` 等引用信息，不返回密钥；
+- 密钥在 `<home>/pi/models.json` 中是**本机明文**，并不是由操作系统密钥链或 KMS 加密；
+- 当前设置页支持替换密钥，但没有单独的“删除密钥”接口。不再使用某个上游凭据时，请在其服务方吊销它，并限制数据目录权限。
+
+## 6. 后台运行
+
+服务支持 `SIGINT` 和 `SIGTERM` 优雅退出。生产或长期使用时，建议用 systemd 管理，而不是依赖终端窗口。
+
+下面是一个示例单元文件。请按实际安装位置修改 `User`、`WorkingDirectory`、`ExecStart` 中的 Node 路径和 `--home`；仓库不要放在临时目录。
+
+```ini
+[Unit]
+Description=Screwllum local Web workspace
+After=network.target
+
+[Service]
+Type=simple
+User=screwllum
+Group=screwllum
+WorkingDirectory=/opt/screwllum
+ExecStart=/usr/bin/node /opt/screwllum/apps/server/dist/src/index.js --home /var/lib/screwllum --port 3840
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+准备工作：
+
+- 让运行用户拥有 `/var/lib/screwllum`，权限设为 `0700`；
+- 让运行用户能够读取 `/opt/screwllum` 和前端构建产物；
+- 如果 `WorkingDirectory` 不是仓库根目录，请在 `ExecStart` 中增加 `--static-dir /opt/screwllum/screwllum-ui/dist`；
+- 使用绝对路径启动 Node 和入口文件。
+
+启用：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now screwllum
+sudo systemctl status screwllum --no-pager
+```
+
+查看日志和停止/启动：
+
+```bash
+sudo journalctl -u screwllum -f
+sudo systemctl stop screwllum
+sudo systemctl start screwllum
+```
+
+重启服务会中断正在进行的模型回复。执行升级或恢复前，请先在页面确认没有正在运行的任务或对话。
+
+## 7. 备份、恢复与升级
+
+### 7.1 备份
+
+服务运行时，SQLite 会同时使用 `screwllum.db`、`-wal` 和 `-shm`，因此**不要只复制 `.db` 文件**。首选做法是停止服务后备份整个数据目录：
+
+```bash
+sudo systemctl stop screwllum
+tar -C /var/lib -czf "$HOME/screwllum-backup-$(date +%F).tar.gz" screwllum
+sudo systemctl start screwllum
+```
+
+tar 包包含数据库、模型密钥、证据、附件和报告，备份文件应按敏感数据保护。若只希望获得 SQLite 的一致快照，可以在服务运行时使用 SQLite 的一致性备份命令，但仍需另外备份 `pi/`、`evidence/` 等文件才能完整恢复：
+
+```bash
+sqlite3 /var/lib/screwllum/screwllum.db \
+  ".backup '/安全位置/screwllum.db'"
+```
+
+离线恢复：
+
+```bash
+sudo systemctl stop screwllum
+sudo mv /var/lib/screwllum /var/lib/screwllum.before-restore
+sudo tar -C /var/lib -xzf "$HOME/screwllum-backup-YYYY-MM-DD.tar.gz"
+sudo chown -R screwllum:screwllum /var/lib/screwllum
+sudo chmod 700 /var/lib/screwllum
+sudo systemctl start screwllum
+```
+
+恢复后确认文件归属、目录权限和启动日志。旧的 `models.json` 与数据库必须一起恢复；只恢复其中一个会丢失模型分配或密钥。
+
+### 7.2 升级代码
+
+升级前先备份完整数据目录，然后停止服务并按锁定版本重装、重建：
+
+```bash
+sudo systemctl stop screwllum
+cd /opt/screwllum
+git pull --ff-only
+pnpm install --frozen-lockfile
+pnpm --dir screwllum-ui install --frozen-lockfile
+pnpm build
+pnpm --dir screwllum-ui build:live
+sudo systemctl start screwllum
+```
+
+启动时会执行数据库迁移。当前没有独立的自动降级流程；如果数据库迁移后需要回退代码，应同时恢复升级前的完整数据目录。
+
+如果升级了 Node.js 或 pnpm 版本，先确认没有低于本文档要求的版本，再重新运行安装和构建。
+
+## 8. 安全边界
+
+在对外开放一个 Screwllum 实例之前，请确认以下事项：
+
+1. **没有登录和鉴权。** Web API 假定只有一个可信操作员；没有用户、角色、会话或 CSRF 边界。服务强制只绑定回环地址，不要把 `--host` 改成对外地址。通过 SSH 转发到本机使用：
+
+   ```bash
+   ssh -N -L 3840:127.0.0.1:3840 user@your-server
+   ```
+
+   然后在自己电脑打开 <http://127.0.0.1:3840>。不要用局域网共享或公网反向代理直接暴露 3840。
+
+2. **API Key 是本地明文。** `pi/models.json` 权限为 `0600`，但获得该文件或备份的人可以读到 Key。使用独立的测试凭据，限制数据目录和备份权限，不要放入生产凭据。
+
+3. **运行工具没有 OS 沙箱。** Pi Bash 工具不按授权域名或目标 argv 做强制过滤，也没有命令白名单、网络出口隔离或系统调用沙箱。授权范围、风险、审批和预算检查仍会执行，但它们不是进程隔离。只应在可信、隔离的 CTF/实验靶场中使用；优先保留人工审批。
+
+4. **全局自动审批不等于放开所有限制。** 系统设置中的全局自动审批会立即通过满足现有授权、风险、预算等条件的审批请求，并适用于之后的请求；它不会扩大授权范围，也不会改变风险等级。开启后仍可能运行高风险的 Bash 等工具，默认应保持关闭。
+
+5. **智能体输出需要复核。** Finding 可以由模型提出，验证记录和报告也可能包含错误。不要把智能体发现直接当作人工渗透结论、法律授权或可公开披露的报告。请保存原始授权、证据和人工决策。
+
+6. **数据目录可能包含敏感信息。** 证据、附件、聊天记录和报告可能包含目标数据、认证信息或个人信息；删除/分享前请检查和脱敏。`backups/` 也遵循同样的保护要求。
+
+## 9. 常见问题
+
+### 页面返回 404 或只有 API
+
+未构建真实模式前端、构建了错误模式，或启动时工作目录不对。重新执行：
+
+```bash
+pnpm --dir screwllum-ui build:live
+node apps/server/dist/src/index.js --home "$SCREWLLUM_HOME" --port 3840
+```
+
+如果必须在其他目录启动，传入 `--static-dir` 指向 `screwllum-ui/dist` 的绝对路径。
+
+### 页面看起来一直在用示例数据
+
+可能构建了模拟模式前端。`pnpm --dir screwllum-ui build` 默认使用 MSW；供真实服务托管时改用 `pnpm --dir screwllum-ui build:live` 并重启服务。
+
+### 端口被占用
+
+```bash
+lsof -nP -iTCP:3840 -sTCP:LISTEN
+```
+
+停止占用端口的进程，或改用其他端口，例如 `--port 3910`。同一数据目录不要同时启动两个 Screwllum 进程；需要并行尝试时请使用不同的 `--home`。
+
+### 启动时报 Node/SQLite 相关错误
+
+确认 Node.js 不低于 `22.19.0`，并确认使用的是项目要求的 Node 和 pnpm 版本。升级 Node 后需要重新安装依赖并重建。
+
+### 获取模型列表失败
+
+检查协议、接口地址和 Key。常见情况：
+
+- 地址写成完整的 `.../models` 或只写到 `/v1` 时路径拼错；本版会在未以 `/models` 结尾的地址后追加 `/models`；
+- 上游返回 401/403：Key 错误、过期或权限不足；
+- 上游没有模型列表接口：在初始化页手动添加模型编号；
+- 上游不可达或超时：确认服务端能访问该地址。错误提示会保留当前表单，不会保存未成功的结果。
+
+### 初始化后仍显示引导页
+
+刷新页面并重新读取状态。`GET /api/setup/status` 的 `needsSetup` 只有在当前分配中存在可用模型时才会变为 `false`。检查：
+
+- 服务商至少有一个启用的模型；
+- 模型分配使用的是可用的服务商/模型；
+- 当前数据目录确实是启动参数中的 `--home`；
+- 如果另一个浏览器或其他操作已经完成初始化，按提示回到设置或刷新，而不是重复提交。
+
+### 会话没有回复或提示未配置模型
+
+进入**系统设置**确认模型服务商存在、Key 已配置、模型已启用，并且分配有效。启动参数或 `SCREWLLUM_MODEL` 指定了不存在的模型时，去掉该覆盖后重启，让运行时使用设置中的分配。然后确认服务能够访问模型接口地址。
+
+### 修改模型后旧对话仍然报错
+
+设置保存后会同步到 Pi 运行时的模型配置，新发起的模型调用可以使用新配置；已有会话的历史内容不会被修改。如刚升级了代码，请重启服务；如果仍然失败，检查系统设置是否保存成功、模型编号是否被上游接受，以及上游服务是否在线。
+
+### 服务重启后任务/对话状态
+
+已完成的数据、设置和审批记录保存在数据目录中。正在进行的模型回复会被中断，页面刷新后可以继续查看历史；重启前请避免让重要任务和对话处于执行中。遇到问题时先保留数据目录和日志，不要直接删除数据库。
+
+## 10. 停止与清理
+
+- 停止前台进程：`Ctrl+C`；使用 systemd 时：`sudo systemctl stop screwllum`。
+- 彻底删除前确认已经导出需要的报告和证据。数据目录一旦删除不可恢复。
+- 卸载代码目录不会自动删除数据目录；`~/.screwllum` 或你指定的 `--home` 需要单独处理。
+- 清理旧凭据时，先在模型服务商处吊销它；仅删除本地文件并不等于凭据失效。

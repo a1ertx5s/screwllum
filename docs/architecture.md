@@ -1,12 +1,15 @@
 # Screwllum 当前实现架构
 
-> 状态：As-built（2026-12-26，版本 `0.0.0-m3`，包含多 Task Session / 本地 Artifact）
+> 状态：As-built（2026-12-26 基础架构；2026-12-27 增补 Web 工作区）
 > 目的：给后续开发者的**主入口文档**，以当前代码行为为准。历史设计讨论见
 > [design.md](design.md)，专题方案见 [docs/plans](plans/)。
 >
 > 当前实现已包含：确定性 CLI、会话级自治 Operator（`screwllum chat`）、Pi 原生工具
-> gateway、并行 Worker、审批/自批准、预算、Evidence/Facts、Finding 验证和报告。
-> 仍未包含 WebUI、后台 daemon、真实 token/wall-clock 计量和 Bash 沙箱。
+> gateway、并行 Worker、审批/自批准、预算、Evidence/Facts、Finding 验证和报告，以及
+> Web 工作区（Fastify API 与 React 前端，当前契约 `0.9.0-model-setup.1`，93 个操作）。
+> 本文件主要记录 CLI 与共享运行时；Web 部署见 [deployment.md](deployment.md)，联调与验收见
+> [第六阶段记录](plans/frontend/phase-6.md)。仍未包含后台 daemon、真实 token/wall-clock 计量
+> 和 Bash 沙箱。
 
 ## 1. 先理解这五条原则
 
