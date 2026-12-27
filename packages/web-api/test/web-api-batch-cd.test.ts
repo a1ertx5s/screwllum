@@ -853,6 +853,12 @@ test('M4 task lifecycle, execution projection and approvals', async (t) => {
       assert.equal(approval.result, null);
       assert.equal(typeof approval.serverTime, 'string');
       assert.equal(approval.sessionId, approvalSessionId);
+      const waitingExecution = await api(`/api/tasks/${taskWithSession.taskId}/execution`);
+      const waitingNode = waitingExecution.body.nodes.find(
+        (node: { nodeId: string }) => node.nodeId === 'node-worker-1',
+      );
+      assert.equal(waitingNode?.status, 'waiting');
+      assert.equal(waitingNode?.approvalId, approval.approvalId);
 
       const detail = await api(`/api/approvals/${approval.approvalId}`);
       assert.equal(detail.status, 200);
@@ -887,6 +893,12 @@ test('M4 task lifecycle, execution projection and approvals', async (t) => {
       assert.equal(decided.body.result.source, 'operator');
       assert.equal(decided.body.result.actor, 'operator');
       assert.equal(decided.body.result.note, '核对完成');
+      const runningExecution = await api(`/api/tasks/${taskWithSession.taskId}/execution`);
+      const runningNode = runningExecution.body.nodes.find(
+        (node: { nodeId: string }) => node.nodeId === 'node-worker-1',
+      );
+      assert.equal(runningNode?.status, 'running');
+      assert.equal(runningNode?.approvalId, null);
 
       const closed = await api(`/api/approvals/${approval.approvalId}/decision`, {
         method: 'POST',

@@ -979,12 +979,7 @@ export class WebM4Service extends Service {
       count += 1;
       const row = this.approvalRow(item.id);
       if (row !== undefined) {
-        db.prepare(
-          `UPDATE task_nodes
-           SET status = 'failed', wait_reason = '审批已过期', approval_id = NULL,
-               version = version + 1, updated_at = ?
-           WHERE task_id = ? AND approval_id = ?`,
-        ).run(now.toISOString(), row.task_id, item.id);
+        this.settleNodeAfterApproval(row.task_id, item.id, now.toISOString());
         this.emitApproval(item.id);
         this.emitNodesForTask(row.task_id);
       }
@@ -1004,6 +999,57 @@ export class WebM4Service extends Service {
         nodeId: row.node_id,
         payload: nodeView(row) as unknown as JsonValue,
       });
+    }
+  }
+
+  /**
+   * Move a node out of its "waiting for approval" state after one decision.
+   * A Worker may issue several parallel tool calls, so if its node still has
+   * another pending approval keep it waiting and point at the next request;
+   * otherwise it is actively running again. Never mark a node completed here:
+   * only onWorkerFinished() knows the Worker run really ended.
+   */
+  private settleNodeAfterApproval(taskId: string, approvalId: string, now: string): void {
+    const db = this.host.screwStore.database;
+    const approval = this.approvalRow(approvalId);
+    if (approval === undefined) return;
+    let nodeId: string | null = approval.node_id;
+    if (approval.intent_id !== null) {
+      const claimed = db
+        .prepare('SELECT claimed_by FROM intents WHERE id = ?')
+        .get(approval.intent_id) as { claimed_by: string | null } | undefined;
+      if (claimed?.claimed_by !== null && claimed?.claimed_by !== undefined) {
+        nodeId = `node-${claimed.claimed_by}`;
+      }
+    }
+    if (nodeId === null || nodeId === '') return;
+    const node = db
+      .prepare('SELECT * FROM task_nodes WHERE task_id = ? AND node_id = ?')
+      .get(taskId, nodeId) as NodeRow | undefined;
+    if (node === undefined) return;
+    if (node.approval_id !== null && node.approval_id !== approvalId) {
+      // This node is still linked to a different pending approval.
+      return;
+    }
+    const next = db
+      .prepare(
+        "SELECT id FROM approvals WHERE task_id = ? AND node_id = ? AND status = 'pending' ORDER BY requested_at ASC, id ASC LIMIT 1",
+      )
+      .get(taskId, nodeId) as { id: string } | undefined;
+    if (next !== undefined) {
+      db.prepare(
+        `UPDATE task_nodes
+         SET status = 'waiting', wait_reason = '等待审批', approval_id = ?,
+             version = version + 1, updated_at = ?
+         WHERE task_id = ? AND node_id = ?`,
+      ).run(next.id, now, taskId, nodeId);
+    } else {
+      db.prepare(
+        `UPDATE task_nodes
+         SET status = 'running', wait_reason = NULL, approval_id = NULL,
+             version = version + 1, updated_at = ?
+         WHERE task_id = ? AND node_id = ?`,
+      ).run(now, taskId, nodeId);
     }
   }
 
@@ -1042,12 +1088,7 @@ export class WebM4Service extends Service {
            WHERE id = ? AND status = 'pending' AND version = ?`,
         ).run(decision, now, note ?? null, approvalId, expected);
         const updated = presentApproval(db, this.approvalRow(approvalId) as WebApprovalRow) as WebApprovalView;
-        db.prepare(
-          `UPDATE task_nodes
-           SET status = ?, wait_reason = NULL, approval_id = NULL,
-               version = version + 1, updated_at = ?
-           WHERE task_id = ? AND approval_id = ?`,
-        ).run(decision === 'approved' ? 'completed' : 'failed', now, row.task_id, approvalId);
+        this.settleNodeAfterApproval(row.task_id, approvalId, now);
         this.emitApproval(approvalId);
         this.emitNodesForTask(row.task_id);
         return { statusCode: 200, body: updated };

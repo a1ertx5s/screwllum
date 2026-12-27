@@ -86,6 +86,27 @@ function taskContext(
 }
 
 function defaultNodeId(db: DatabaseSync, row: WebApprovalRow): string {
+  // The approval belongs to the Worker that is currently claiming its intent.
+  // This is more reliable than looking for an arbitrary "running" worker when
+  // all three Workers are waiting in parallel.
+  if (row.intent_id !== null) {
+    const claimed = db
+      .prepare('SELECT claimed_by FROM intents WHERE id = ?')
+      .get(row.intent_id) as { claimed_by: string | null } | undefined;
+    const claimedNode =
+      claimed?.claimed_by === null || claimed?.claimed_by === undefined
+        ? undefined
+        : `node-${claimed.claimed_by}`;
+    if (
+      claimedNode !== undefined &&
+      db.prepare('SELECT 1 AS one FROM task_nodes WHERE task_id = ? AND node_id = ?').get(
+        row.task_id,
+        claimedNode,
+      ) !== undefined
+    ) {
+      return claimedNode;
+    }
+  }
   if (row.node_id !== null && row.node_id.trim() !== '') return row.node_id;
   const running = db
     .prepare(
