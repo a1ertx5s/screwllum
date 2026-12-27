@@ -98,6 +98,9 @@ export function timeline({ task, nodes }: S['Execution']) {
         'progress',
         '本轮已分配 ' + workers.length + ' 项工作，分别由 ' + workers.join('、') + ' 负责。',
       )
+    // Emit all assignments before any results. Results can appear later when a
+    // demo crosses the approval threshold; appending them here keeps already
+    // published sequence numbers stable across incremental SSE updates.
     for (const [i, worker] of workers.entries()) {
       const assignment = nodes[i + 2].assignment
       const direction = [
@@ -133,6 +136,9 @@ export function timeline({ task, nodes }: S['Execution']) {
         seeded ? progress : '已收到任务，正在' + assignment + '。',
         ...(main ? [sources[i]] : []),
       )
+    }
+    for (const [i, worker] of workers.entries()) {
+      const assignment = nodes[i + 2].assignment
       if (approval?.initiator === worker || (demo && task.progress < 72)) continue
       const returned = seeded
         ? before([10, 4, 2][i])
