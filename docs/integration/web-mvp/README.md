@@ -11,6 +11,7 @@
 - [前端适配交接文档（Batch C/D）](./frontend-adaptation-guide.md) ← 交给前端同学的总入口
 - [M5 · 5 个补齐 MUST 事件前端适配单](./frontend-must-events-adaptation.md) ← 新增 5 个事件的增量适配
 - [M5 真实验收记录（进行中）](./m5-acceptance-record.md)
+- [AI 对话 Markdown 排版（前端，f46ecb8）](../../plans/frontend/phase-6.md#chat-markdown)
 
 ## 交付约定
 
@@ -37,6 +38,10 @@
 | `session.focus_changed` | `bindTask` 或显式切换 activeTask 时（session.version 同时递增） |
 
 补的回归断言在 `packages/web-api/test/web-api-batch-cd.test.ts`，逐条通过冻结的 OpenAPI EventEnvelope schema 校验；前端逐事件适配项见 [frontend-must-events-adaptation.md](./frontend-must-events-adaptation.md)。
+
+## 前端 Markdown 排版（2026-12-27）
+
+前端已把会话 / 任务内 Pi 的 `assistant.message.text`、`assistant.delta.text` 以及只读节点的 `summary` 按 GFM Markdown 渲染并支持代码高亮、表格和复制。**后端无需改动**：这些字段一直是保留换行的原样字符串，契约仍是 `0.3.0-mvp.1`。细节与验收见 [phase-6 · 6.7](../../plans/frontend/phase-6.md#chat-markdown)。
 
 ## 通用冒烟命令
 

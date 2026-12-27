@@ -1,7 +1,7 @@
 # Web MVP M5 真实验收记录（进行中）
 
 > 最后更新：2026-12-27 11:45 CST。本文是验收台账，**未打勾的项不是通过**。
-> 基线提交：后端 `dfd47f1`（5 个 MUST 事件）、前端 `e63d31b`（live 适配）、文档 `23f7d70`。
+> 基线提交：后端 `dfd47f1`（5 个 MUST 事件）、前端 `e63d31b`（live 适配）、文档 `23f7d70`；后续前端 Markdown 排版为 `f46ecb8`。
 > 契约版本始终是 `0.3.0-mvp.1`，本轮没有新增路由或字段。
 
 ## 1. 目前结论
@@ -9,7 +9,7 @@
 - M1–M4 的 30 个 Web 操作与 22 个 MUST 事件都已有实现。
 - 脚本化（FakePi）自动化覆盖已绿：
   - 后端 `pnpm test`：112/112；
-  - 前端 `typecheck`、60 项单测、7 组 live 联调（含 M5）；
+  - 前端 `typecheck`、63 项单测、8 组 live 联调（含 M5，及后续 Markdown 组的回归）；
   - Batch C/D 冒烟 `pnpm run web:smoke:batch-cd` 通过。
 - 真实模型 + 真实授权 CTF Task 在 `dfd47f1` 的 3840 服务重启后继续跑了（03:00:27Z 起）：真实发出了 `intent.updated` 16 帧、`fact.created` 4 帧、`budget.updated` 30 帧、`activity.created` 131 帧；181 帧都用冻结 `EventEnvelope` 校验通过（0 invalid）。这补上了 4 个 task-scoped 新事件的真实模型证据。
 - `session.focus_changed` 用真实 HTTP 新建草稿会话生成并被校验（`session_dd3abf4d27834843` → `task_76b9749f1fb340ca`，seq 1498，version 2）；它是真服务实测，但不是模型相关，不启动 Task。
@@ -22,14 +22,16 @@
 | 冻结契约/30 操作/22 MUST 清单 | 通过 | `pnpm test` 的 contract 测试（frozen Web API contract exposes…） |
 | 5 个新事件投影与 schema | 通过 | `packages/web-api/test/web-api-batch-cd.test.ts`：intent 1→2→3、fact.created、budget version 递增、activity.created、focus_changed |
 | 后端全量 | 112/112 | `pnpm test`，2026-12-27 |
-| 前端类型/单测 | 通过 | `pnpm --dir screwllum-ui typecheck`；`pnpm --dir screwllum-ui test`：60/60 |
-| 前端 live 联调 | 7/7 | `pnpm --dir screwllum-ui test:live`，含 `batch-m5.mjs` |
+| 前端类型/单测 | 通过 | `pnpm --dir screwllum-ui typecheck`；`pnpm --dir screwllum-ui test`：63/63 |
+| 前端 live 联调 | 8/8 | `pnpm --dir screwllum-ui test:live`，含 `batch-m5.mjs` 与 Markdown 的 batch-c 组 |
 | M5 前端刷新合并 | 通过 | 24 activity + 12 budget 帧 → 4 次 execution GET；再追加 120 activity → 额外 0 次 GET |
 | 脚本化 C/D 冒烟 | PASS | `pnpm run web:smoke:batch-cd` |
 | 真实模型 + 服务重启后的 Task 续跑 | 通过 | 03:00:27Z 起，新代码发 4 种 task-scoped 新事件 181 帧；schema 校验 0 invalid |
 | 真 HTTP focus 绑定 | 通过 | 新建会话 + 草稿 Task，seq 1498 `session.focus_changed`，payload version 2；随后同版本 `session.updated` |
 
 说明：上述数字是 2026-12-27 本次复核时的结果；新增文档本身不会改变测试统计。
+
+后续 `f46ecb8 feat(ui): render AI replies as Markdown` 只改前端：把 Pi 回复、历史回复和只读节点消息的 `text` / `summary` 按 GFM 排版（代码高亮、表格、复制等），未改后端、字段或 SSE。复测 `typecheck`、63 单测、8 组 live 通过；详见 [phase-6 · 6.7](../../plans/frontend/phase-6.md#chat-markdown)。
 
 ## 3. 历史现场证据
 
