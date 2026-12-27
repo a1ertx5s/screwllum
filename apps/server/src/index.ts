@@ -12,6 +12,12 @@ export interface WebServerOptions {
   port?: number;
   staticDir?: string;
   model?: string;
+  /**
+   * Permit a wildcard listen address for a container. The host-side port
+   * publish is still responsible for keeping the unauthenticated service
+   * private.
+   */
+  allowNonLoopback?: boolean;
 }
 
 export interface RunningWebServer {
@@ -20,10 +26,18 @@ export interface RunningWebServer {
   close(): Promise<void>;
 }
 
-function loopbackHost(value: string): string {
-  if (value === '127.0.0.1' || value === '::1' || value === 'localhost') return value;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
+
+function bindHost(value: string, allowNonLoopback: boolean): string {
+  if (LOOPBACK_HOSTS.has(value)) return value;
+  if (allowNonLoopback && (value === '0.0.0.0' || value === '::')) return value;
+  if (allowNonLoopback) {
+    throw new Error(
+      `The Web MVP has no authentication; --allow-non-loopback only permits wildcard container binds (0.0.0.0 or ::), got: ${value}`,
+    );
+  }
   throw new Error(
-    `The Web MVP has no authentication and only supports loopback hosts, got: ${value}`,
+    `The Web MVP has no authentication and only supports loopback hosts. For a container, pass --host 0.0.0.0 with --allow-non-loopback; got: ${value}`,
   );
 }
 
@@ -35,7 +49,10 @@ function defaultStaticDir(): string | undefined {
 /** Start the real Web profile for tests and the CLI entry point. */
 export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
   const home = resolve(options.home ?? process.env.SCREWLLUM_HOME ?? join(homedir(), '.screwllum'));
-  const host = loopbackHost(options.host ?? process.env.SCREWLLUM_WEB_HOST ?? '127.0.0.1');
+  const host = bindHost(
+    options.host ?? process.env.SCREWLLUM_WEB_HOST ?? '127.0.0.1',
+    options.allowNonLoopback === true,
+  );
   const port = options.port ?? 3840;
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error(`Invalid port: ${port}`);
   const staticDir = options.staticDir ?? process.env.SCREWLLUM_STATIC_DIR ?? defaultStaticDir();
@@ -82,9 +99,10 @@ function parseArgs(argv: string[]): ParsedArgs {
     else if (arg === '--port') options.port = Number(value());
     else if (arg === '--static-dir') options.staticDir = value();
     else if (arg === '--model') options.model = value();
+    else if (arg === '--allow-non-loopback') options.allowNonLoopback = true;
     else if (arg === '--help' || arg === '-h') {
       process.stdout.write(
-        'Usage: node dist/src/index.js [--home dir] [--host loopback] [--port n] [--static-dir dir] [--model provider/model]\n',
+        'Usage: node dist/src/index.js [--home dir] [--host loopback] [--port n] [--static-dir dir] [--model provider/model] [--allow-non-loopback]\n',
       );
       process.exit(0);
     } else {
@@ -98,8 +116,14 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const server = await startWebServer(options);
   process.stdout.write(
-    `Screwllum Web API listening on ${server.url} (contract 0.3.0-mvp.1 + 0.4.0-results.1 + 0.5.0-ops.1 + 0.6.0-complete.1 + 0.7.0-approval.1 + 0.8.0-onboarding.1 + 0.9.0-model-setup.1 draft, loopback only)\n`,
+    `Screwllum Web API listening on ${server.url} (contract 0.3.0-mvp.1 + 0.4.0-results.1 + 0.5.0-ops.1 + 0.6.0-complete.1 + 0.7.0-approval.1 + 0.8.0-onboarding.1 + 0.9.0-model-setup.1 draft)\n`,
   );
+  const hostname = new URL(server.url).hostname.replace(/^\[|\]$/g, '');
+  if (!LOOPBACK_HOSTS.has(hostname)) {
+    process.stderr.write(
+      'Warning: the Web API has no authentication and is listening on a non-loopback address. Keep its published port restricted to loopback.\n',
+    );
+  }
   await new Promise<void>((resolvePromise) => {
     let stopping = false;
     const stop = (): void => {

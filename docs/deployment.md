@@ -2,22 +2,22 @@
 
 [项目 README](../README.md) · [当前实现架构](architecture.md) · [前端说明](../screwllum-ui/README.md)
 
-本文面向第一次在本机或私有服务器上部署 Screwllum 的使用者，覆盖安装、首次配置、数据位置、后台运行、备份升级和常见问题。
+本文面向第一次在 Docker 或本机 Node.js 环境部署 Screwllum 的使用者，覆盖容器部署、安装、首次配置、数据位置、后台运行、备份升级和常见问题。
 
-Screwllum 当前是**单用户、本地运行**的应用：没有内置账号体系，也没有公网服务所需的认证和租户隔离。正常使用时，服务只监听本机回环地址。
+Screwllum 当前是**单用户、本地运行**的应用：没有内置账号体系，也没有公网服务所需的认证和租户隔离。本机方式只监听回环地址；Docker Compose 方式只把端口发布到宿主机的回环地址。容器内部需要监听通配地址才能通过 Docker 端口映射访问，这不需要你进入容器，也不会自动把服务暴露到局域网。
 
 ## 1. 系统要求
 
 | 项目 | 要求 |
 | --- | --- |
-| 操作系统 | macOS 或 Linux |
-| Node.js | `>=22.19` |
-| pnpm | `10.32.1` |
+| 操作系统 | Docker 方式由 Docker Engine 支持；本机方式支持 macOS 或 Linux |
+| Docker | Docker 方式：Docker Engine 与 Docker Compose v2；当前 Release 提供本地构建，不依赖预构建镜像 |
+| Node.js | 本机方式：`>=22.19`；Docker 方式不需要 |
+| pnpm | 本机方式：`10.32.1`；Docker 方式不需要 |
 | 浏览器 | 支持 ES2022、EventSource 的现代浏览器 |
 | 需要测试功能时 | Chrome 或 Chromium（仅浏览器端到端测试） |
-| 容器 | 不需要 Docker，当前不提供官方容器镜像 |
 
-先确认版本：
+使用本机方式时先确认版本：
 
 ```bash
 node --version    # 应为 v22.19.0 或更新
@@ -31,7 +31,98 @@ corepack enable
 corepack prepare pnpm@10.32.1 --activate
 ```
 
-## 2. 安装与构建
+## 2. Docker Compose 部署
+
+仓库提供 [Dockerfile](../Dockerfile)、[docker-compose.yml](../docker-compose.yml) 和 [.dockerignore](../.dockerignore)。Compose 会从当前源码构建本地镜像 `screwllum:0.1.0`；后端 API 与前端由同一个容器进程提供。Docker 会把容器端口转发到宿主机，因此你直接在宿主浏览器访问，不需要进入容器。
+
+### 2.1 启动与访问
+
+确认 Docker 可用：
+
+```bash
+docker --version
+docker compose version
+```
+
+在仓库根目录启动：
+
+```bash
+git clone https://github.com/a1ertx5s/screwllum.git
+cd screwllum
+docker compose up -d --build
+```
+
+默认映射为宿主机 `127.0.0.1:3840 → 容器 3840`。等待容器健康后打开 <http://127.0.0.1:3840>，首次访问按[第 5 节](#5-首次初始化)配置模型。
+
+```bash
+docker compose ps                   # 容器和健康状态
+docker compose logs -f screwllum    # 查看日志
+docker compose down                 # 停止并移除容器，保留数据卷
+docker compose up -d                # 再次启动
+```
+
+- 如果宿主机 3840 已被占用，可改用其他宿主机端口：
+
+  ```bash
+  SCREWLLUM_PORT=3910 docker compose up -d
+  ```
+
+  然后打开 <http://127.0.0.1:3910>。容器内端口仍为 3840。
+- 容器已经在镜像内显式允许绑定 `0.0.0.0`，这是 Docker 端口映射所必需的；**宿主机侧只绑定 `127.0.0.1`**。不要把 `docker-compose.yml` 的端口改成 `"3840:3840"`，否则没有登录鉴权的 Web 服务会直接监听所有宿主机网卡。
+- 服务运行在容器内，`docker compose down` 后数据仍在命名卷中；`docker compose down -v` 才会删除数据卷。迁移或删除前请先按[第 2.2 节](#22-数据卷与备份)备份。
+
+### 2.2 数据卷与备份
+
+Compose 默认把命名卷 `screwllum-data` 挂载到容器内的 `/data`，用于保存 SQLite 数据库、`pi/models.json`、证据、附件、聊天记录和报告。这个路径等同于本机方式的 `<home>` 目录。
+
+停止服务后备份整个卷：
+
+```bash
+docker compose stop
+docker run --rm --user root \
+  -v screwllum-data:/data:ro \
+  -v "$PWD":/backup \
+  screwllum:0.1.0 \
+  tar -czf /backup/screwllum-data-$(date +%F).tar.gz -C /data .
+docker compose start
+```
+
+如果以 `SCREWLLUM_VOLUME` 使用了其他卷名，请替换命令中的 `screwllum-data`。上面的备份容器以 root 读取卷，因此生成的 tar 文件在部分 Linux 主机上可能属于 root；必要时执行 `sudo chown "$(id -u):$(id -g)" screwllum-data-*.tar.gz`。备份包含明文模型密钥和可能的敏感证据，请限制访问权限。
+
+需要恢复时，先停止并替换数据卷（会删除当前卷数据）：
+
+```bash
+docker compose down
+docker volume rm screwllum-data
+docker run --rm --user root \
+  -v screwllum-data:/data \
+  -v "$PWD":/backup \
+  screwllum:0.1.0 \
+  tar -xzf /backup/screwllum-data-YYYY-MM-DD.tar.gz -C /data
+docker compose up -d
+```
+
+恢复前确认当前卷数据已不再需要，并确认使用了正确的卷名。镜像运行用户是 `node`，恢复出来的文件归属和权限由备份内容决定。
+
+### 2.3 升级代码
+
+升级前先备份。Compose 会保留 `/data` 卷，重新构建并替换容器：
+
+```bash
+git pull --ff-only
+docker compose up -d --build
+```
+
+启动时会自动执行数据库迁移。当前没有独立的自动降级流程；如果数据库迁移后需要回退代码，请同时恢复升级前的备份。
+
+### 2.4 Compose 变量与镜像工具
+
+- `SCREWLLUM_PORT`：宿主机发布端口，默认 `3840`；必须保持绑定在 `127.0.0.1`。
+- `SCREWLLUM_VOLUME`：数据卷名称，默认 `screwllum-data`。使用其他名称时，备份和恢复命令也要同步替换。
+- 模型由 Web 首次初始化或“系统设置”决定。确实需要显式覆盖时，可编辑 `docker-compose.yml` 的 `environment`，取消 `SCREWLLUM_MODEL` 注释并填写 `provider/model`。
+- 镜像内包含 Node.js、Pi 运行时以及 `bash`、`curl`、`dnsutils`、`file`、`git`、`iproute2`、`jq`、`netcat`、`openssl`、`procps`、`python3`、`ripgrep`、`xxd` 等常用命令。它不是完整的安全工具箱；需要更多工具时扩展 [Dockerfile](../Dockerfile) 并重新构建。
+
+## 3. 安装与构建（本机 Node.js）
 
 从仓库根目录执行。前端 `screwllum-ui` 有独立的 `pnpm-lock.yaml`，所以需要单独安装它的依赖。
 
@@ -75,9 +166,9 @@ pnpm --dir screwllum-ui test           # 前端单元测试
 pnpm --dir screwllum-ui api:check
 ```
 
-## 3. 启动 Web 服务
+## 4. 启动 Web 服务（本机 Node.js）
 
-### 3.1 选择数据目录
+### 4.1 选择数据目录
 
 推荐使用固定的绝对路径。以下示例使用 `$HOME/.screwllum`：
 
@@ -89,7 +180,7 @@ chmod 700 "$SCREWLLUM_HOME"
 
 数据目录包含 SQLite 数据库、模型密钥和测试证据，请只允许运行服务的系统用户访问。启动时即使不手动创建目录，服务也会创建数据库，但提前建立并设置权限更清晰。
 
-### 3.2 前台启动
+### 4.2 前台启动
 
 **在仓库根目录执行**：
 
@@ -102,7 +193,7 @@ node apps/server/dist/src/index.js \
 看到类似下面的输出表示启动成功：
 
 ```text
-Screwllum Web API listening on http://127.0.0.1:3840 (... loopback only)
+Screwllum Web API listening on http://127.0.0.1:3840 (... draft)
 ```
 
 同一个 Node 进程同时提供：
@@ -113,15 +204,16 @@ Screwllum Web API listening on http://127.0.0.1:3840 (... loopback only)
 
 浏览器打开 <http://127.0.0.1:3840>。按 `Ctrl+C` 停止服务。
 
-### 3.3 启动参数
+### 4.3 启动参数
 
 | 参数 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `--home <dir>` | `SCREWLLUM_HOME` | `~/.screwllum` | 数据目录。数据库与 `pi/models.json` 都在其中 |
-| `--host <host>` | `SCREWLLUM_WEB_HOST` | `127.0.0.1` | **只接受** `127.0.0.1`、`::1`、`localhost` |
+| `--host <host>` | `SCREWLLUM_WEB_HOST` | `127.0.0.1` | 默认只接受 `127.0.0.1`、`::1`、`localhost`；容器内通配地址需要配合 `--allow-non-loopback` |
 | `--port <n>` | 无 | `3840` | HTTP 端口；没有 `SCREWLLUM_WEB_PORT` |
 | `--static-dir <dir>` | `SCREWLLUM_STATIC_DIR` | `<当前目录>/screwllum-ui/dist` | 前端构建产物目录 |
 | `--model <provider>/<model>` | `SCREWLLUM_MODEL` | 未设置 | 可选的显式模型覆盖；通常由首次引导或系统设置决定 |
+| `--allow-non-loopback` | 无 | 关闭 | 仅允许容器内使用 `0.0.0.0` 或 `::` 通配监听；不会增加认证 |
 
 查看帮助：
 
@@ -130,6 +222,8 @@ node apps/server/dist/src/index.js --help
 ```
 
 后端的这些选项来自启动参数或进程环境变量，不会从仓库中的 `.env` 文件自动读取。
+
+本机使用时不要传入 `--allow-non-loopback`。Docker 镜像在容器内使用 `--host 0.0.0.0 --allow-non-loopback` 以配合端口映射；外部访问仍由 Docker Compose 的宿主机端口绑定控制，默认只绑定 `127.0.0.1`。
 
 如果不在仓库根目录启动，默认静态目录会找不到。请显式传入：
 
@@ -140,11 +234,11 @@ node /opt/screwllum/apps/server/dist/src/index.js \
   --static-dir /opt/screwllum/screwllum-ui/dist
 ```
 
-## 4. 首次初始化
+## 5. 首次初始化
 
 首次打开的浏览器若发现当前工作区没有可用的模型分配，会进入全屏初始化页。引导按工作区的设置判断，不使用浏览器的“首次访问”状态，因此换浏览器或刷新不会跳过它。
 
-### 4.1 配置模型服务商
+### 5.1 配置模型服务商
 
 填写：
 
@@ -163,7 +257,7 @@ node /opt/screwllum/apps/server/dist/src/index.js \
 
 模型列表会用于接下来的分配步骤。若获取失败，表单会保留名称、地址和 Key；修正后可以重试，也可以改为手动添加模型。
 
-### 4.2 分配模型与预算
+### 5.2 分配模型与预算
 
 选择：
 
@@ -180,7 +274,7 @@ calls   = 70
 
 完成初始化后，服务端会确认设置已经生效，再进入工作台。API Key 只在初始化这一次写操作中发送，成功后页面不会保留明文。后续修改模型、分配、默认预算或替换 Key，请进入**系统设置**。
 
-### 4.3 验证
+### 5.3 验证
 
 可以用只读接口确认服务正常：
 
@@ -190,9 +284,9 @@ curl -s http://127.0.0.1:3840/api/setup/status
 
 初始化完成后应包含 `"needsSetup": false`。之后新建一个会话，发送一条简单消息并确认收到回复；这可以验证模型服务、密钥和接口地址都已生效。
 
-## 5. 数据目录与模型配置
+## 6. 数据目录与模型配置
 
-`--home` 目录的结构：
+`--home` 目录（Docker 方式对应容器内 `/data`）的结构：
 
 ```text
 <home>/
@@ -215,15 +309,19 @@ curl -s http://127.0.0.1:3840/api/setup/status
 - **模型分配、默认预算、偏好**等设置保存在数据库中，并由 Web 设置接口维护。
 - **`evidence/`、`artifacts/`、`chat/`、`reports/`**：数据库只保存索引/元数据，正文或较大文件放在这些目录。
 
+Docker 方式下，`/data` 挂载到命名卷，目录结构与本机方式相同；备份和恢复见[第 2.2 节](#22-数据卷与备份)。
+
 关键区别：
 
 - `GET /api/settings` 只返回 `credentialRef` 等引用信息，不返回密钥；
 - 密钥在 `<home>/pi/models.json` 中是**本机明文**，并不是由操作系统密钥链或 KMS 加密；
 - 当前设置页支持替换密钥，但没有单独的“删除密钥”接口。不再使用某个上游凭据时，请在其服务方吊销它，并限制数据目录权限。
 
-## 6. 后台运行
+## 7. 后台运行
 
 服务支持 `SIGINT` 和 `SIGTERM` 优雅退出。生产或长期使用时，建议用 systemd 管理，而不是依赖终端窗口。
+
+使用 Docker Compose 时由容器重启策略管理（`restart: unless-stopped`），不需要 systemd；本节下面的单元文件适用于本机 Node.js 安装。
 
 下面是一个示例单元文件。请按实际安装位置修改 `User`、`WorkingDirectory`、`ExecStart` 中的 Node 路径和 `--home`；仓库不要放在临时目录。
 
@@ -270,9 +368,11 @@ sudo systemctl start screwllum
 
 重启服务会中断正在进行的模型回复。执行升级或恢复前，请先在页面确认没有正在运行的任务或对话。
 
-## 7. 备份、恢复与升级
+## 8. 备份、恢复与升级
 
-### 7.1 备份
+### 8.1 备份
+
+使用 Docker Compose 时请按[第 2.2 节](#22-数据卷与备份)备份和恢复命名卷；以下命令针对本机 Node.js 安装。
 
 服务运行时，SQLite 会同时使用 `screwllum.db`、`-wal` 和 `-shm`，因此**不要只复制 `.db` 文件**。首选做法是停止服务后备份整个数据目录：
 
@@ -302,7 +402,7 @@ sudo systemctl start screwllum
 
 恢复后确认文件归属、目录权限和启动日志。旧的 `models.json` 与数据库必须一起恢复；只恢复其中一个会丢失模型分配或密钥。
 
-### 7.2 升级代码
+### 8.2 升级代码
 
 升级前先备份完整数据目录，然后停止服务并按锁定版本重装、重建：
 
@@ -321,11 +421,11 @@ sudo systemctl start screwllum
 
 如果升级了 Node.js 或 pnpm 版本，先确认没有低于本文档要求的版本，再重新运行安装和构建。
 
-## 8. 安全边界
+## 9. 安全边界
 
 在对外开放一个 Screwllum 实例之前，请确认以下事项：
 
-1. **没有登录和鉴权。** Web API 假定只有一个可信操作员；没有用户、角色、会话或 CSRF 边界。服务强制只绑定回环地址，不要把 `--host` 改成对外地址。通过 SSH 转发到本机使用：
+1. **没有登录和鉴权。** Web API 假定只有一个可信操作员；没有用户、角色、会话或 CSRF 边界。本机方式不允许对外监听，Docker Compose 方式默认只把端口发布到宿主机 `127.0.0.1`。容器内必须用显式的 `--host 0.0.0.0 --allow-non-loopback` 才能配合 Docker 端口转发；这不代表可以把容器端口或宿主机端口对外发布。不要把 Compose 的 `ports` 改成 `"3840:3840"`，也不要用局域网共享或公网反向代理直接暴露该服务。远程使用时通过 SSH 端口转发：
 
    ```bash
    ssh -N -L 3840:127.0.0.1:3840 user@your-server
@@ -335,7 +435,7 @@ sudo systemctl start screwllum
 
 2. **API Key 是本地明文。** `pi/models.json` 权限为 `0600`，但获得该文件或备份的人可以读到 Key。使用独立的测试凭据，限制数据目录和备份权限，不要放入生产凭据。
 
-3. **运行工具没有 OS 沙箱。** Pi Bash 工具不按授权域名或目标 argv 做强制过滤，也没有命令白名单、网络出口隔离或系统调用沙箱。授权范围、风险、审批和预算检查仍会执行，但它们不是进程隔离。只应在可信、隔离的 CTF/实验靶场中使用；优先保留人工审批。
+3. **运行工具没有 OS 沙箱。** Pi Bash 工具不按授权域名或目标 argv 做强制过滤，也没有命令白名单、网络出口隔离或系统调用沙箱。授权范围、风险、审批和预算检查仍会执行，但它们不是进程隔离。Docker 容器以非 root 用户运行可以收窄对宿主文件的直接访问，但它不是为执行不可信代码而设计的安全沙箱，也没有限制模型发起网络访问。只应在可信、隔离的 CTF/实验靶场中使用；优先保留人工审批。
 
 4. **全局自动审批不等于放开所有限制。** 系统设置中的全局自动审批会立即通过满足现有授权、风险、预算等条件的审批请求，并适用于之后的请求；它不会扩大授权范围，也不会改变风险等级。开启后仍可能运行高风险的 Bash 等工具，默认应保持关闭。
 
@@ -343,7 +443,7 @@ sudo systemctl start screwllum
 
 6. **数据目录可能包含敏感信息。** 证据、附件、聊天记录和报告可能包含目标数据、认证信息或个人信息；删除/分享前请检查和脱敏。`backups/` 也遵循同样的保护要求。
 
-## 9. 常见问题
+## 10. 常见问题
 
 ### 页面返回 404 或只有 API
 
@@ -356,6 +456,8 @@ node apps/server/dist/src/index.js --home "$SCREWLLUM_HOME" --port 3840
 
 如果必须在其他目录启动，传入 `--static-dir` 指向 `screwllum-ui/dist` 的绝对路径。
 
+使用 Docker 时，前端和 API 在同一个镜像里。先执行 `docker compose up -d --build` 重新构建，再用 `docker compose logs screwllum` 检查启动错误。
+
 ### 页面看起来一直在用示例数据
 
 可能构建了模拟模式前端。`pnpm --dir screwllum-ui build` 默认使用 MSW；供真实服务托管时改用 `pnpm --dir screwllum-ui build:live` 并重启服务。
@@ -367,6 +469,27 @@ lsof -nP -iTCP:3840 -sTCP:LISTEN
 ```
 
 停止占用端口的进程，或改用其他端口，例如 `--port 3910`。同一数据目录不要同时启动两个 Screwllum 进程；需要并行尝试时请使用不同的 `--home`。
+
+使用 Docker Compose 时，改宿主机端口：
+
+```bash
+SCREWLLUM_PORT=3910 docker compose up -d
+```
+
+### Docker 容器一直重启或显示 unhealthy
+
+查看容器状态和启动日志：
+
+```bash
+docker compose ps
+docker compose logs screwllum
+```
+
+常见原因是镜像构建时未完成前端构建、宿主端口冲突、数据卷不可写，或宿主 Docker 无法拉取基础镜像/构建依赖。首次构建需要访问 npm 和 Debian 软件源。健康检查访问的是容器内 `http://127.0.0.1:3840/api/setup/status`；如果容器日志显示 `ERR_MODULE_NOT_FOUND`，请确认使用的是本仓库构建出的镜像，而不是只复制了 `dist` 目录。
+
+### 从其他电脑无法访问服务
+
+这是有意的默认限制：服务没有登录鉴权，Compose 只把端口绑定到宿主机回环地址。不要通过修改 `ports` 解决；请使用 SSH 端口转发，然后在自己电脑打开 <http://127.0.0.1:3840>。
 
 ### 启动时报 Node/SQLite 相关错误
 
@@ -402,9 +525,11 @@ lsof -nP -iTCP:3840 -sTCP:LISTEN
 
 已完成的数据、设置和审批记录保存在数据目录中。正在进行的模型回复会被中断，页面刷新后可以继续查看历史；重启前请避免让重要任务和对话处于执行中。遇到问题时先保留数据目录和日志，不要直接删除数据库。
 
-## 10. 停止与清理
+## 11. 停止与清理
 
 - 停止前台进程：`Ctrl+C`；使用 systemd 时：`sudo systemctl stop screwllum`。
+- 使用 Docker Compose 时，`docker compose stop` 停止容器，`docker compose down` 移除容器但保留数据卷；`docker compose down -v` 会同时删除数据卷，执行前务必确认已完成备份。
 - 彻底删除前确认已经导出需要的报告和证据。数据目录一旦删除不可恢复。
 - 卸载代码目录不会自动删除数据目录；`~/.screwllum` 或你指定的 `--home` 需要单独处理。
+- 删除 Docker 镜像不会删除数据卷：`docker image rm screwllum:0.1.0` 只移除本地镜像。
 - 清理旧凭据时，先在模型服务商处吊销它；仅删除本地文件并不等于凭据失效。

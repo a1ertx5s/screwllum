@@ -1,6 +1,6 @@
 {
   "name": "screwllum",
-  "version": "0.0.0-m3",
+  "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -11,7 +11,7 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node --test apps/cli/dist/test/*.test.js packages/*/dist/test/*.test.js",
+    "test": "pnpm run build && node --test apps/cli/dist/test/*.test.js apps/server/dist/test/*.test.js packages/*/dist/test/*.test.js",
     "typecheck": "tsc -b --pretty false",
     "cli": "node apps/cli/dist/src/index.js",
     "web:server": "node apps/server/dist/src/index.js",
