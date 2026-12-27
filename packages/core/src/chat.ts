@@ -31,6 +31,12 @@ export interface ChatSessionRecord {
   approvalMode: ChatApprovalMode;
   loopMode: ChatLoopMode;
   maxLoopIterations: number;
+  /** Session-level automatic Operator continuation. */
+  autoContinue: boolean;
+  /** A task event or an enabling action is waiting for the current turn/task to settle. */
+  autoContinuePending: boolean;
+  /** Monotonic trigger generation used to coalesce events without a turn limit. */
+  autoContinueGeneration: number;
   budgetEnvelope: ChatBudgetEnvelope;
   budgetState: ChatBudgetState;
   activeTurnId: string | null;
