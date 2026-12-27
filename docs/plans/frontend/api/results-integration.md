@@ -25,25 +25,166 @@ export BASE=http://127.0.0.1:3851
   - `X-Synced-At`：当前服务时间。
 - 文件下载成功响应只保证 `X-Request-Id` 与 `Content-Disposition`。不要依赖下载响应读 JSON envelope。
 
-## 2. 15 个操作一览
+## 2. 接口清单（逐接口）
 
-| 编号 | 方法与路径 | 成功 | 主要参数 |
-|---|---|---|---:|---|
-| EXE-03 | `GET /api/tasks/{taskId}/intents` | 200 `IntentPage` | `query`, `round`, `nodeId`, `status`, `limit`, `cursor` |
-| EXE-05 | `GET /api/tasks/{taskId}/facts` | 200 `FactPage` | `query`, `round`, `nodeId`, `confidence`, `source`, `limit`, `cursor` |
-| EXE-07 | `GET /api/tasks/{taskId}/activity` | 200 `ActivityPage` | `query`, `kind`, `from`, `to`, `limit`, `cursor` |
-| EVD-01 | `GET /api/evidence` | 200 `EvidencePage` | `query`, `taskId`, `nodeId`, `findingId`, `starred`, `type`, `linked`, `from`, `to`, `limit`, `cursor` |
-| EVD-02 | `GET /api/evidence/{evidenceId}` | 200 `Evidence` | 无 query |
-| EVD-03 | `GET /api/evidence/{evidenceId}/preview` | 200 `Preview` | 无 query |
-| EVD-04 | `GET /api/evidence/{evidenceId}/file` | 200 二进制文件 | 无 query |
-| FND-01 | `GET /api/findings` | 200 `FindingPage` | `query`, `taskId`, `evidenceId`, `severity`, `status`, `from`, `to`, `limit`, `cursor` |
-| FND-02 | `GET /api/findings/{findingId}` | 200 `Finding` | 无 query |
-| FND-03 | `POST /api/findings/{findingId}/reviews` | 200 `Finding` | `If-Match`、`Idempotency-Key`；body `Verdict` |
-| RPT-01 | `GET /api/reports` | 200 `ReportHeadPage` | `query`, `taskId`, `stale`, `limit`, `cursor` |
-| RPT-02 | `POST /api/tasks/{taskId}/reports` | 202 `ReportJob` | `Idempotency-Key`；无 body |
-| RPT-03 | `GET /api/report-jobs/{jobId}` | 200 `ReportJob` | 无 query |
-| RPT-04 | `GET /api/reports/{reportId}/versions/{version}` | 200 `ReportSnapshot` | path `version` 正整数 |
-| RPT-05 | `GET /api/reports/{reportId}/versions/{version}/file` | 200 文件 | **必填** `format=json|md` |
+每个接口都按 **接口是干什么的 → 协议 → 请求 → 需要什么参数 → 成功响应** 列出。
+路径里的 `{xxx}` 是 path 参数；下文「选填」表示可省略。通用分页、日期和错误格式见 §3 起。
+
+### M6.1 · 执行记录历史
+
+#### EXE-03 · 检索意图
+
+- **接口是干什么的**：读取一个任务的历史意图列表，用于刷新后恢复执行记录，并可按意图状态、轮次、节点筛选。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/tasks/{taskId}/intents`；无请求体。
+- **需要什么参数**：
+  - Path：`taskId`（必填，1–128 字符）——任务编号。
+  - Query：`query`（选填，1–120 字符，按 intentId/summary 模糊匹配）、`round`（选填，正整数）、`nodeId`（选填，1–128 字符）、`status`（选填：`pending|ready|running|done|blocked|exhausted|failed|cancelled`）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符，只传上一页 `nextCursor`）。
+- **成功响应**：`200 IntentPage`，`{ items: Intent[], total, nextCursor }`。
+
+#### EXE-05 · 检索事实
+
+- **接口是干什么的**：读取一个任务的历史事实列表，用于刷新后恢复已验证/推断记录，并可按来源、置信度、轮次、节点筛选。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/tasks/{taskId}/facts`；无请求体。
+- **需要什么参数**：
+  - Path：`taskId`（必填，1–128 字符）——任务编号。
+  - Query：`query`（选填，1–120 字符，按 factId/summary 模糊匹配）、`round`（选填，正整数）、`nodeId`（选填，1–128 字符）、`confidence`（选填：`observed|inferred`）、`source`（选填：`target_response|tool_output|third_party_intel|operator_input|inference`）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符，只传上一页 `nextCursor`）。
+- **成功响应**：`200 FactPage`，`{ items: Fact[], total, nextCursor }`。
+
+#### EXE-07 · 读取活动与记录
+
+- **接口是干什么的**：读取一个任务的活动时间线，用于查看意图、审批、证据、发现、报告等操作记录，并可按分类和日期筛选。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/tasks/{taskId}/activity`；无请求体。
+- **需要什么参数**：
+  - Path：`taskId`（必填，1–128 字符）——任务编号。
+  - Query：`query`（选填，1–120 字符，按 message/actor/eventId 模糊匹配）、`kind`（选填：`task|node|approval|intent|evidence|finding|report|note`）、`from`（选填，`YYYY-MM-DD`，上海时区起始日，含当天）、`to`（选填，`YYYY-MM-DD`，上海时区截止日，含当天；不得早于 from）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符）。
+- **成功响应**：`200 ActivityPage`，`{ items: Activity[], total, nextCursor }`。
+
+### M6.2 · 证据与发现只读
+
+#### EVD-01 · 检索证据
+
+- **接口是干什么的**：分页检索证据库，用于从任务、节点、关联发现、采集日期、类型等条件找到证据。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/evidence`；无请求体。
+- **需要什么参数**：
+  - Query：`query`（选填，1–120 字符，按 evidenceId/metadata 文本模糊匹配）、`taskId`（选填，1–128 字符）、`nodeId`（选填，1–128 字符）、`findingId`（选填，1–128 字符，筛被该 finding 引用的证据）、`starred`（选填，布尔值 `true|false`；当前无收藏写入，所有证据均为 false）、`type`（选填：`snapshot|document|log|structured`）、`linked`（选填，布尔值，true=仅被 finding 引用，false=仅未引用）、`from`（选填，`YYYY-MM-DD`）、`to`（选填，`YYYY-MM-DD`，不得早于 from）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符）。
+- **成功响应**：`200 EvidencePage`，`{ items: Evidence[], total, nextCursor }`。
+
+#### EVD-02 · 查看证据
+
+- **接口是干什么的**：查看一条证据的元数据、摘要、文件摘要与关联发现。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/evidence/{evidenceId}`；无请求体。
+- **需要什么参数**：
+  - Path：`evidenceId`（必填，1–128 字符）——证据编号。
+  - Query：无。
+- **成功响应**：`200 Evidence`，含 `title/type/source/file/summary/findingIds/state/downloadable/version`。
+
+#### EVD-03 · 预览证据
+
+- **接口是干什么的**：取证据的可预览文本；格式不支持或文件缺失时返回可展示的状态与原因。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/evidence/{evidenceId}/preview`；无请求体。
+- **需要什么参数**：
+  - Path：`evidenceId`（必填，1–128 字符）——证据编号。
+  - Query：无。
+- **成功响应**：`200 Preview`，`{ state, text, truncated, reason }`；仅 `state='ready'` 时 `text` 为文本（最多 65536 字符，超出则 `truncated=true`），否则 `text=null`。
+
+#### EVD-04 · 下载证据文件
+
+- **接口是干什么的**：按证据编号下载归档的原始文件字节（不是 JSON）。
+- **协议**：REST · 文件下载（HTTP `GET`）
+- **请求**：`GET /api/evidence/{evidenceId}/file`；无请求体。
+- **需要什么参数**：
+  - Path：`evidenceId`（必填，1–128 字符）——证据编号。
+  - Query：无。
+- **成功响应**：`200`，响应体为文件字节，`Content-Type` 为该证据的 mediaType，`Content-Disposition: attachment` 带文件名；文件不存在时 `410 SOURCE_GONE`。
+
+#### FND-01 · 查询发现与统计
+
+- **接口是干什么的**：分页检索安全发现，返回各等级计数（`counts`），用于发现列表和筛选面板。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/findings`；无请求体。
+- **需要什么参数**：
+  - Query：`query`（选填，1–120 字符，按 findingId/title/summary 模糊匹配）、`taskId`（选填，1–128 字符）、`evidenceId`（选填，1–128 字符，筛引用该证据的发现）、`severity`（选填：`info|low|medium|high|critical`）、`status`（选填：`candidate|verified|rejected`）、`from`（选填，`YYYY-MM-DD`）、`to`（选填，`YYYY-MM-DD`，不得早于 from）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符）。
+- **成功响应**：`200 FindingPage`，`{ items: Finding[], total, nextCursor, counts }`；`counts` 保持其他筛选、忽略 severity 与分页。
+
+#### FND-02 · 查看发现与历史
+
+- **接口是干什么的**：查看一条安全发现的详情、当前证据、复核历史和受影响的 stale 报告。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/findings/{findingId}`；无请求体。
+- **需要什么参数**：
+  - Path：`findingId`（必填，1–128 字符）——发现编号。
+  - Query：无。
+- **成功响应**：`200 Finding`，含 `findingId/taskId/title/severity/status/summary/advice/evidenceIds/createdAt/version/history/staleReportIds`。
+
+#### FND-03 · 提交人工复核
+
+- **接口是干什么的**：对一条 `candidate` 发现提交 verified 或 rejected 的复核结论，并追加一条复核历史。
+- **协议**：REST · JSON（HTTP `POST`）
+- **请求**：`POST /api/findings/{findingId}/reviews`；请求体为 JSON `Verdict`。
+- **需要什么参数**：
+  - Path：`findingId`（必填，1–128 字符）。
+  - Header：`If-Match`（必填，带双引号的正整数，例如 `"1"`，等于 GET finding 返回的 `version`）；`Idempotency-Key`（必填，1–128 字符）。
+  - Body（JSON）：`status`（必填：`verified|rejected`）、`note`（必填，1–500 字符，不能仅空白）、`evidenceIds`（必填，至少 1 项且不重复，每项 1–128 字符；必须是同任务已有证据）。
+  - Query：无。
+- **成功响应**：`200 Finding`（更新后的 finding：`version` 加 1、`history` 新增一条）。版本过期 `412 VERSION_CONFLICT`（有 `currentVersion`）；非 candidate `409 STATE_CHANGED`。
+
+### M6.3 · 复核与报告
+
+#### RPT-01 · 列出任务报告
+
+- **接口是干什么的**：列出每个任务的报告入口：最新成功版本、是否 stale、最近作业和能否生成。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/reports`；无请求体。
+- **需要什么参数**：
+  - Query：`query`（选填，1–120 字符，按 taskId/taskName/reportId 模糊匹配）、`taskId`（选填，1–128 字符）、`stale`（选填，布尔值 `true|false`）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符）。
+- **成功响应**：`200 ReportHeadPage`，`{ items: ReportHead[], total, nextCursor }`。从未生成过报告的 task 也在列表内，`reportId=null`、`latestVersion=null`。
+
+#### RPT-02 · 生成或更新报告快照
+
+- **接口是干什么的**：提交一次报告生成/更新作业（异步），成功返回作业编号；已有同任务 queued/running 作业时返回该作业。
+- **协议**：REST · JSON（HTTP `POST`）
+- **请求**：`POST /api/tasks/{taskId}/reports`；无请求体（不要带 If-Match）。
+- **需要什么参数**：
+  - Path：`taskId`（必填，1–128 字符）。
+  - Header：`Idempotency-Key`（必填，1–128 字符）。
+  - Query：无。
+- **成功响应**：`202 ReportJob`，随后用返回的 `jobId` 轮询 RPT-03。作业成功后 `version` 为新版本号、`previousVersion` 为提交前最近成功版本（首次 null）；失败时 `retryable=true` 且 `reason` 可展示。
+
+#### RPT-03 · 核对报告作业状态
+
+- **接口是干什么的**：按作业编号查询报告生成作业是否排队、运行、成功或失败；成功后用它返回的 version 去取预览。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/report-jobs/{jobId}`；无请求体。
+- **需要什么参数**：
+  - Path：`jobId`（必填，1–128 字符）——报告作业编号。
+  - Query：无。
+- **成功响应**：`200 ReportJob`，`{ jobId, taskId, reportId, status, version, previousVersion, retryable, reason, updatedAt }`。
+
+#### RPT-04 · 预览指定报告版本
+
+- **接口是干什么的**：读取固定版本的报告快照，包含当时任务、授权、审批、发现、证据、章节，历史版本不受后续复核影响。
+- **协议**：REST · JSON（HTTP `GET`）
+- **请求**：`GET /api/reports/{reportId}/versions/{version}`；无请求体。
+- **需要什么参数**：
+  - Path：`reportId`（必填，1–128 字符）；`version`（必填，正整数 ≥ 1）。
+  - Query：无。
+- **成功响应**：`200 ReportSnapshot`，含 `reportId/taskId/version/asOf/generatedAt/task/engagement/sections/approvals/findings/evidence/formats`。
+
+#### RPT-05 · 按版本下载报告
+
+- **接口是干什么的**：按指定报告版本下载同一份冻结快照：JSON 快照或 Markdown 文档。
+- **协议**：REST · 文件下载（HTTP `GET`）
+- **请求**：`GET /api/reports/{reportId}/versions/{version}/file?format=json`（或 `format=md`）；无请求体。
+- **需要什么参数**：
+  - Path：`reportId`（必填，1–128 字符）；`version`（必填，正整数 ≥ 1）。
+  - Query：`format`（**必填**：`json|md`）。`json` 响应为同版本 `ReportSnapshot`（`application/json`），`md` 为 `text/markdown`；不传或不支持返回 400。
+- **成功响应**：`200` 文件字节，带 `Content-Disposition`（如 `screwllum-report-<reportId>-v<version>.json`）。
 
 ## 3. 通用列表与游标
 
