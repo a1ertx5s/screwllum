@@ -93,11 +93,20 @@ docker run --rm \
   screwllum-tsecbench:latest
 ```
 
+默认执行预算已全部拉到 CLI 支持的最高值。除 TSecBench 平台自身的任务时限外，不设置实际的总轮数/工具调用上限：
+
+- 单次 CLI 进程的 autonomous loop 上限：`100`（CLI 允许的最大值）；到达后外层循环会继续 `--continue`，总轮数不设上限。
+- 会话 turns、工具调用和 top-up 次数：默认 `9007199254740991`（`Number.MAX_SAFE_INTEGER`）。
+- 每道题的 Engagement 初始预算由 Operator 提示词要求使用这两个最高预算值。
+
 其他可选控制变量：
 
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `TSECBENCH_MAX_LOOP_ITERATIONS` | `100` | 单次 CLI 进程内 autonomous loop 轮数上限（CLI 允许 1–100） |
+| `TSECBENCH_MAX_TOTAL_TURNS` | `9007199254740991` | 会话总 turns 包络；`Number.MAX_SAFE_INTEGER` |
+| `TSECBENCH_MAX_TOTAL_TOOL_CALLS` | `9007199254740991` | 会话总工具调用包络；`Number.MAX_SAFE_INTEGER` |
+| `TSECBENCH_MAX_TOPUPS` | `9007199254740991` | 允许的预算 top-up 次数；`Number.MAX_SAFE_INTEGER` |
 | `TSECBENCH_MAX_CYCLES` | `0` | 外层重启周期上限；`0` 表示不限 |
 | `TSECBENCH_CYCLE_DELAY_SECONDS` | `5` | 两次外层周期之间的等待秒数 |
 
