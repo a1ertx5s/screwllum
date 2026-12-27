@@ -2,16 +2,16 @@
 
 状态：Implemented（2026-12-26）
 设计依据：[operator-chat.md](operator-chat.md)
-基线：commit `f942501`，现有 49 个测试全部通过
+基线：commit `0e3dfe3`，现有 49 个测试全部通过
 本轮交付终点：`screwllum chat` 在真实 Pi SDK 下完成“自然语言 → Operator Agent → 受控工具 → Screwllum Task → Finding/Report”的 CLI 闭环。Web 服务/WebUI 不在本轮范围，但接口必须可复用。
 
 ## 实施记录
 
-- WP-1 Core 契约：`0039a44`
-- WP-2 SQLite v7 + ChatSessionService：`e685c25`
-- WP-3 Operator 工具/服务 + FakeChatRuntime：`c7156a7`
-- WP-4 PiChatRuntime 持久化多轮对话：`f094dab`
-- WP-5 `screwllum chat` CLI：`8b28ed4`
+- WP-1 Core 契约：`329a7e1`
+- WP-2 SQLite v7 + ChatSessionService：`276bab6`
+- WP-3 Operator 工具/服务 + FakeChatRuntime：`1011291`
+- WP-4 PiChatRuntime 持久化多轮对话：`48072eb`
+- WP-5 `screwllum chat` CLI：`d7f6e98`
 - 当前自动化测试共 63 个，全部通过；包含真实 Pi Operator 工具循环 E2E 与真实 Pi
   多轮持久化/并发/取消测试。
 - 真实授权 CTF lab smoke（2026-12-26，隔离 `SCREWLLUM_HOME=/tmp/screwllum-chat-lab-20261226`，

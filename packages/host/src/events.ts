@@ -294,7 +294,8 @@ export class EventsService extends Service {
       const onAbort = (): void => finish('aborted');
       this.waiters.add(onWake);
       timer = setTimeout(() => finish('timeout'), Math.max(1, timeoutMs));
-      timer.unref?.();
+      // Callers await this timeout. Do not unref it: doing so lets some
+      // runtimes (notably Node 22's test runner) exit before the promise settles.
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }

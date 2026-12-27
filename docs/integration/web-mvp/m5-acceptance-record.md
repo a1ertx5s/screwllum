@@ -1,7 +1,7 @@
 # Web MVP M5 真实验收记录（进行中）
 
 > 最后更新：2026-12-27 12:01 CST。本文是验收台账，**未打勾的项不是通过**。
-> 基线提交：后端 `dfd47f1`（5 个 MUST 事件）、前端 `e63d31b`（live 适配）、文档 `23f7d70`；后续前端 Markdown 排版为 `f46ecb8`。
+> 基线提交：后端 `ed1b77a`（5 个 MUST 事件）、前端 `46772b2`（live 适配）、文档 `97b4d84`；后续前端 Markdown 排版为 `09cc427`。
 > 契约版本始终是 `0.3.0-mvp.1`，本轮没有新增路由或字段。
 
 ## 1. 目前结论
@@ -11,7 +11,7 @@
   - 后端 `pnpm test`：112/112；
   - 前端 `typecheck`、63 项单测、8 组 live 联调（含 M5，及后续 Markdown 组的回归）；
   - Batch C/D 冒烟 `pnpm run web:smoke:batch-cd` 通过。
-- 真实模型 + 真实授权 CTF Task 在 `dfd47f1` 的 3840 服务重启后继续跑了（03:00:27Z 起）：真实发出了 `intent.updated` 16 帧、`fact.created` 4 帧、`budget.updated` 30 帧、`activity.created` 131 帧；181 帧都用冻结 `EventEnvelope` 校验通过（0 invalid）。这补上了 4 个 task-scoped 新事件的真实模型证据。
+- 真实模型 + 真实授权 CTF Task 在 `ed1b77a` 的 3840 服务重启后继续跑了（03:00:27Z 起）：真实发出了 `intent.updated` 16 帧、`fact.created` 4 帧、`budget.updated` 30 帧、`activity.created` 131 帧；181 帧都用冻结 `EventEnvelope` 校验通过（0 invalid）。这补上了 4 个 task-scoped 新事件的真实模型证据。
 - `session.focus_changed` 用真实 HTTP 新建草稿会话生成并被校验（`session_dd3abf4d27834843` → `task_76b9749f1fb340ca`，seq 1498，version 2）；它是真服务实测，但不是模型相关，不启动 Task。
 - 隔离 home 完成了真实模型双 Task 并发 + `kill -9` 重启验收（3.4）：两个 Task overlap、重启后续跑、暂停不再自动恢复、并发审批通过；292 帧全部 schema valid。
 - M5 仍不能签字：24h 保留期、更完整的崩溃恢复矩阵、日志脱敏审计和 as-built 文档最终状态还没有验收记录。
@@ -32,7 +32,7 @@
 
 说明：上述数字是 2026-12-27 本次复核时的结果；新增文档本身不会改变测试统计。
 
-后续 `f46ecb8 feat(ui): render AI replies as Markdown` 只改前端：把 Pi 回复、历史回复和只读节点消息的 `text` / `summary` 按 GFM 排版（代码高亮、表格、复制等），未改后端、字段或 SSE。复测 `typecheck`、63 单测、8 组 live 通过；详见 [phase-6 · 6.7](../../plans/frontend/phase-6.md#chat-markdown)。
+后续 `09cc427 feat(ui): render AI replies as Markdown` 只改前端：把 Pi 回复、历史回复和只读节点消息的 `text` / `summary` 按 GFM 排版（代码高亮、表格、复制等），未改后端、字段或 SSE。复测 `typecheck`、63 单测、8 组 live 通过；详见 [phase-6 · 6.7](../../plans/frontend/phase-6.md#chat-markdown)。
 
 ## 3. 历史现场证据
 
@@ -49,7 +49,7 @@
 | Engagement | `eng_a10d18efd4b14092` ·「CTF 授权 · 示例靶场」· policy `confirm_write` · active |
 | Session | `session_48ea8608614c4a39` ·「CTF 验收 · 示例靶场」· version 7 |
 | Task | `task_711b216bdc404238` ·「CTF 靶场入口侦察（worker 验收 2）」· paused · revision 6 |
-| 授权范围 | 用户在本会话给出的 已授权的 CTF URL（host 限定；`allowed_risks: passive, active`） |
+| 授权范围 | 用户在本会话给出的已授权 CTF URL（host 限定；`allowed_risks: passive, active`） |
 | 执行结果 | intents 15（done 7 / exhausted 3 / failed 4 / cancelled 1）· facts 21 · evidence 70 · findings 3（candidate） · nodeRecords 42 |
 | 活动 / 审批 | activity 820 条 · approvals 112（approved 77 / expired 35） |
 | 预算快照 | turns limit 25 / used 16 / reserved 4；toolCalls limit 130 / used 71 / reserved 0 |
@@ -63,7 +63,7 @@
 
 这组数据证明了：真实模型的 Planner 和 Worker 真的运行过、工具走审批、Evidence/Finding 正常、预算耗尽会暂停。
 
-该 Task 的早期阶段（02:26Z–02:57Z）早于 `dfd47f1`。3840 在 11:00 CST 重启并加载 `dfd47f1` 后，上午 11:00:27（03:00:27Z）它从旧游标继续，新事件从 seq 1250 开始出现：
+该 Task 的早期阶段（02:26Z–02:57Z）早于 `ed1b77a`。3840 在 11:00 CST 重启并加载 `ed1b77a` 后，上午 11:00:27（03:00:27Z）它从旧游标继续，新事件从 seq 1250 开始出现：
 
 | 新事件 | 帧数 | seq | 时间范围（UTC） |
 |---|---:|---:|---|
@@ -91,7 +91,7 @@ CTF Task 本身没有再次绑任务/切换 focus，所以该次续跑没有 `se
 
 ### 3.4 隔离 home：真实模型双 Task 并发 + `kill -9` 重启
 
-2026-12-27 11:57–12:00 CST。使用独立 home `/tmp/screwllum-m5-concurrency-example/home`、独立端口 3850 和同一真实网关模型 `local-gateway/auto/deepseek-v4.1-flash`；**没有改 3840 的 CTF home**。Session `session_e232e7875dc34105`，新授权 `eng_b3d7efcdfaa74fce`（policy `confirm_write`，同一个已授权 CTF URL）。
+2026-12-27 11:57–12:00 CST。使用独立 home `/tmp/screwllum-m5-concurrency-example/home`、独立端口 3850 和同一真实网关模型 `local-gateway/auto/deepseek-v4.1-flash`；**没有改主验收实例的 CTF home**。Session `session_e232e7875dc34105`，新授权 `eng_b3d7efcdfaa74fce`（policy `confirm_write`，同一个已授权 CTF URL）。
 
 **A/B：kill -9 时仍在 run，重启后继续**
 
@@ -122,11 +122,11 @@ A/B 都已 paused 后，把 3850 进程再次 `kill -9` 重启，等待 2 秒：
 - 4 个 task 的 session 共 292 帧：`activity.created` 112、`budget.updated` 54、`intent.updated` 15、`fact.created` 5，以及既有 task/node/approval 事件。292 帧逐条 `validateSchema('EventEnvelope', frame)` → **0 invalid**；所有 task 事件的 taskId、payload.taskId（有该字段的类型）、nodeId 一致，非 task 的只有 session.updated/focus_changed。
 - 两个并发 `GET /api/events?after=evt-f9c9f45e51f8-0` reader 从同一旧游标回放：各 292 帧、seq 1–292 连续、无重复，两路内容逐帧一致。未新开第二个 EventSource 类型。
 
-隔离 home 与日志保留在 `/tmp/screwllum-m5-concurrency-example`，可用于复核；它是验收临时数据，不是 3840 现场。
+隔离 home 与日志保留在 `/tmp/screwllum-m5-concurrency-example`，可用于复核；它是验收临时数据，不是主验收现场。
 
 ## 4. M5 剩余关闭项
 
-- [x] 真实模型在 `dfd47f1` 代码重启后继续一条 Task，产出 4 个 task-scoped 新事件（16/4/30/131 帧，schema 0 invalid）；`session.focus_changed` 用真实 HTTP 新建草稿会话覆盖（seq 1498）。
+- [x] 真实模型在 `ed1b77a` 代码重启后继续一条 Task，产出 4 个 task-scoped 新事件（16/4/30/131 帧，schema 0 invalid）；`session.focus_changed` 用真实 HTTP 新建草稿会话覆盖（seq 1498）。
 - [x] 一次服务重启后的 active Task 续跑与 orphan running intent 处理（03:00:27Z 起）。这只是一次实例。
 - [x] 真实模型双 Task 并发：A/B kill -9 期间 active 后自动续跑；paused 不自动恢复；C/D 并发审批（3.4）。
 - [ ] 更完整的崩溃恢复矩阵（不同执行阶段、租约竞态等；`web-mvp-implementation.md` M5.2 旧清单）。

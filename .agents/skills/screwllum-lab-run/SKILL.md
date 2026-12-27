@@ -43,7 +43,7 @@ description: 使用 Screwllum CLI 对明确授权的 CTF 或实验靶场完成�
 每个靶场使用独立目录：
 
 ```bash
-REPO="/path/to/screwllum"
+REPO="$(git rev-parse --show-toplevel)"
 CLI="$REPO/apps/cli/dist/src/index.js"
 LAB="/tmp/screwllum-<shortname>-lab"
 

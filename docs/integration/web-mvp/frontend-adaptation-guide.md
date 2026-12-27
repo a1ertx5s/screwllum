@@ -4,7 +4,7 @@
 
 ## 1. 一句话目标
 
-后端已完成冻结契约 **`0.3.0-mvp.1` 的全部 30 个接口**（commit `a357e80`）。  
+后端已完成冻结契约 **`0.3.0-mvp.1` 的全部 30 个接口**（commit `c98befc`）。  
 前端当前已在 live 模式接入 Batch A+B（16/30，见 `docs/plans/frontend/phase-6.md` 6.1/6.2）；  
 **本次你的任务：把 Batch C（对话与 Turn）和 Batch D（任务执行、节点、审批）共 14 个接口接到 live 前端，并保留原 MSW 模拟模式可用。**
 
@@ -25,10 +25,10 @@
 **已实现的后端 commit 链：**
 
 ```text
-a357e80  feat(web): implement M3/M4 turns, task driver, execution and approvals   ← 本次主基线
-4569d5f  feat(web): implement M2 Batch B creation flow
-418c424  feat(web): implement M1 Web API foundation and batch A
-749d1d8  feat(web): scaffold MVP contract validation and test fixtures
+c98befc  feat(web): implement M3/M4 turns, task driver, execution and approvals   ← 本次主基线
+db0599e  feat(web): implement M2 Batch B creation flow
+af92d98  feat(web): implement M1 Web API foundation and batch A
+8e1c052  feat(web): scaffold MVP contract validation and test fixtures
 ```
 
 后端 110 项测试全绿，30 个操作全部注册了路由。
@@ -338,7 +338,7 @@ stream.reset                        → 现有逻辑：重取快照并在游标�
 
 ```text
 批次（C 或 D）/ 前端 commit：
-后端 commit：a357e80 / 契约 0.3.0-mvp.1
+后端 commit：c98befc / 契约 0.3.0-mvp.1
 用例编号 / 页面：
 操作步骤：
 实际请求：METHOD 路径 + headers（Idempotency-Key、If-Match）

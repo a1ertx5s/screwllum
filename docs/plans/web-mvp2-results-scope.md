@@ -1,7 +1,7 @@
 # Web MVP 2 · 结果闭环范围（评审稿 v1.1）
 
 > 状态：后端结果闭环 R0–R2、R4–R5 已实现（2026-12-27），前端 R3 尚未开始；本文不改 `0.3.0-mvp.1`。用户已确认按初始 API 文档的**全部参数**实现 15 个操作，参数以 `openapi.results.yaml` 为准。
-> 基线：Web MVP 30 操作 / 22 MUST 事件已交付；M5 冻结在 `dfd47f1`（后端）、`e63d31b`（live 前端）、`f46ecb8`（Markdown）、`645db56` / `ea0fc25`（验收记录）。
+> 基线：Web MVP 30 操作 / 22 MUST 事件已交付；M5 冻结在 `ed1b77a`（后端）、`46772b2`（live 前端）、`09cc427`（Markdown）、`40744ce` / `5ca3a56`（验收记录）。
 > 来源契约：[full/README.md](./frontend/api/full/README.md)（历史设计，`0.2.0-draft.2`）。本轮只借用其中被点名的接口与 schema，不是把 87 个操作整份解冻。
 
 ## 1. 一句话

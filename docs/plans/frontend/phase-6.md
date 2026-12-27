@@ -6,7 +6,7 @@
 
 ## 6.1 · Batch A 启动与只读查询
 
-2026-12-27。后端基线 `418c424`，契约 `0.3.0-mvp.1`。本批覆盖首版 30 个操作中的 5 个。工作台、会话、通知、设置沿用现有前端框架。服务端提供真实 HTTP、SQLite 和 SSE，业务记录来自专用测试目录。用户工作区未参与测试。
+2026-12-27。后端基线 `af92d98`，契约 `0.3.0-mvp.1`。本批覆盖首版 30 个操作中的 5 个。工作台、会话、通知、设置沿用现有前端框架。服务端提供真实 HTTP、SQLite 和 SSE，业务记录来自专用测试目录。用户工作区未参与测试。
 
 | 接口 | 前端行为 | 核对重点 |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ pnpm --dir screwllum-ui test:live
 
 ## 6.2 · Batch B 会话与任务创建
 
-2026-12-27。使用后端 `4569d5f`、[交接文档](../../integration/web-mvp/batch-b-create.md)和冻结契约 `0.3.0-mvp.1`。真实入口新增 11 个 HTTP 操作，累计 15 个 HTTP 操作和 1 个工作空间 SSE 操作。未改变主程序、接口定义或模拟模式的入口。
+2026-12-27。使用后端 `db0599e`、[交接文档](../../integration/web-mvp/batch-b-create.md)和冻结契约 `0.3.0-mvp.1`。真实入口新增 11 个 HTTP 操作，累计 15 个 HTTP 操作和 1 个工作空间 SSE 操作。未改变主程序、接口定义或模拟模式的入口。
 
 ### 页面与联调范围
 
@@ -123,7 +123,7 @@ pnpm --dir screwllum-ui test:live
 
 ### 验证与边界
 
-后端实现基线 `a357e80`、修正 `61c9f70`，交接指南 `af8362f`。本次改动限于独立前端、联调测试和前端文档。冻结的 OpenAPI 保持不变。
+后端实现基线 `c98befc`、修正 `3aa8fbd`，交接指南 `69e7980`。本次改动限于独立前端、联调测试和前端文档。冻结的 OpenAPI 保持不变。
 
 - 主工程构建和 110 项测试通过。Batch A、B、C/D 三组冒烟通过。前端 OpenAPI 一致性、类型检查与真实模式构建通过。
 - [真实浏览器 C](../../../screwllum-ui/tests/batch-c.mjs) 和 [真实浏览器 D](../../../screwllum-ui/tests/batch-d.mjs) 与 A、B 合计 6 组通过。测试使用独立临时工作区、Chrome、Vite、真实 Web API、SQLite 与 SSE。模型端使用后端提供的脚本运行时，审批与长历史使用隔离样例。测试退出后清理工作区。
@@ -183,7 +183,7 @@ pnpm --dir screwllum-ui test:live
 
 ## 6.6 · M5 补齐五种 MUST 事件
 
-2026-12-27。依据[后端 M5 适配单](../../integration/web-mvp/frontend-must-events-adaptation.md)，基线 `dfd47f1`。后端已为 22 种 MUST 事件提供发送点，本次专项验证其中新增发送点的 5 种。沿用 `0.3.0-mvp.1` 的工作空间流与原有游标，HTTP 操作和 8 种保留事件均无变化。
+2026-12-27。依据[后端 M5 适配单](../../integration/web-mvp/frontend-must-events-adaptation.md)，基线 `ed1b77a`。后端已为 22 种 MUST 事件提供发送点，本次专项验证其中新增发送点的 5 种。沿用 `0.3.0-mvp.1` 的工作空间流与原有游标，HTTP 操作和 8 种保留事件均无变化。
 
 ### 页面入口和合并规则
 
@@ -289,7 +289,7 @@ pnpm --dir screwllum-ui test:live
 
 ## 6.10 · 完整接口契约
 
-2026-12-27 对接后端 `58654da` 的 [openapi.complete.yaml](api/openapi.complete.yaml)。版本 `0.6.0-complete.1` 为草案。真实模式使用该文件生成 [Web API 类型](../../../screwllum-ui/src/api/mvp-schema.d.ts)。沿用原脚本名 `pnpm api:generate:mvp`。模拟模式继续使用[原型契约](api/full/openapi.yaml)。保留同一套页面、路由和动效。
+2026-12-27 对接后端 `4920cdd` 的 [openapi.complete.yaml](api/openapi.complete.yaml)。版本 `0.6.0-complete.1` 为草案。真实模式使用该文件生成 [Web API 类型](../../../screwllum-ui/src/api/mvp-schema.d.ts)。沿用原脚本名 `pnpm api:generate:mvp`。模拟模式继续使用[原型契约](api/full/openapi.yaml)。保留同一套页面、路由和动效。
 
 ### 本批 37 个操作
 
@@ -323,7 +323,7 @@ pnpm --dir screwllum-ui test:live
 
 ## 6.11 · 全局自动审批
 
-2026-12-27 对接 [全局自动审批设置接口](api/approval-setting.md)，后端基线 `aba90ee`。使用 [openapi.approval.yaml](api/openapi.approval.yaml) 生成真实模式类型。工作区仍保留一条 SSE 订阅。
+2026-12-27 对接 [全局自动审批设置接口](api/approval-setting.md)，后端基线 `754fa5e`。使用 [openapi.approval.yaml](api/openapi.approval.yaml) 生成真实模式类型。工作区仍保留一条 SSE 订阅。
 
 | 操作 | 前端行为 |
 | --- | --- |
@@ -346,7 +346,7 @@ pnpm --dir screwllum-ui test:live
 
 ## 6.12 · 首次初始化引导
 
-2026-12-27 对接[引导交接文档](api/onboarding-integration.md)，后端基线 `67361eb`。按 [openapi.onboarding.yaml](api/openapi.onboarding.yaml) 生成真实接口类型。初始化按工作区生效，不增加用户登录、权限或审批选项。
+2026-12-27 对接[引导交接文档](api/onboarding-integration.md)，后端基线 `4668e56`。按 [openapi.onboarding.yaml](api/openapi.onboarding.yaml) 生成真实接口类型。初始化按工作区生效，不增加用户登录、权限或审批选项。
 
 | 操作 | 前端行为 |
 | --- | --- |
@@ -371,7 +371,7 @@ pnpm --dir screwllum-ui test:live
 
 ## 6.13 · 模型列表与密钥管理
 
-2026-12-27 对接[模型配置交接](api/model-setup-integration.md)，后端基线 `5d30fa5`。真实接口类型来自 [openapi.model-setup.yaml](api/openapi.model-setup.yaml)。[引导](../../../screwllum-ui/src/pages/SetupPage.tsx)和[系统设置](../../../screwllum-ui/src/pages/Settings.tsx)共用[密钥输入与模型选择](../../../screwllum-ui/src/components/ModelConnection.tsx)。
+2026-12-27 对接[模型配置交接](api/model-setup-integration.md)，后端基线 `71d6102`。真实接口类型来自 [openapi.model-setup.yaml](api/openapi.model-setup.yaml)。[引导](../../../screwllum-ui/src/pages/SetupPage.tsx)和[系统设置](../../../screwllum-ui/src/pages/Settings.tsx)共用[密钥输入与模型选择](../../../screwllum-ui/src/components/ModelConnection.tsx)。
 
 | 操作 | 前端行为 |
 | --- | --- |
@@ -392,9 +392,9 @@ pnpm --dir screwllum-ui test:live
 
 <a id="model-setup-503"></a>
 
-### 待后端修复 · 全新工作区首次保存返回 503
+### 已修复 · 全新工作区首次保存返回 503
 
-**影响范围**　后端 `5d30fa5` 的 Web 启动流程。全新工作区没有 `<home>/pi` 时，用户能获取模型列表，随后被阻挡在“完成初始化”。已有该目录的工作区不受此问题影响。前端无法创建服务器目录。
+**影响范围**　后端 `71d6102` 的 Web 启动流程。全新工作区没有 `<home>/pi` 时，用户能获取模型列表，随后被阻挡在“完成初始化”。已有该目录的工作区不受此问题影响。前端无法创建服务器目录。
 
 **隔离复现**
 
@@ -403,4 +403,4 @@ pnpm --dir screwllum-ui test:live
 3. 提交完整的 SET-15。实际得到 `503 UNAVAILABLE`，再读状态仍为 `true`。前端保留表单、密钥和幂等键。
 4. 在同一个隔离工作区仅补建 `<home>/pi`（目录模式 `0700`），原页面直接重试。返回 200，`needsSetup=false`，模型文件模式为 `0600`。已验证真实 Pi 运行时能调用本地模拟模型。
 
-**建议与验收**　请后端在[写模型配置文件](../../../packages/host/src/settings.ts)前确保父目录存在，处理自定义路径和目录不可写的情况。现有测试工具把 `models.json` 直接放在已经存在的临时目录中，未覆盖真实启动路径。建议用空 `--home` 启动 Web 服务回归，确认首次提交直接成功、原请求重放无重复版本、重启后可读，写入失败时版本与引导状态保持一致。本轮仅记录，未改动后端。
+**修复与验收**　后端已在 [`de70b9e`](https://github.com/a1ertx5s/screwllum/commit/de70b9e) 中于[写模型配置文件](../../../packages/host/src/settings.ts)前递归创建父目录，并新增删除 `pi/` 后执行首次初始化的回归测试。`pnpm test` 149/149 通过。以上记录保留了修复前 `71d6102` 的实际复现过程。

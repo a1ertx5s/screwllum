@@ -6,7 +6,7 @@
 
 首次使用时可直接填写 API Key、获取模型列表并勾选模型。后续在[模型服务商](http://127.0.0.1:3840/#/settings/providers)更换密钥。当前 [0.9.0-model-setup.1](api/openapi.model-setup.yaml) 共 93 个操作，含工作区 SSE 订阅。[体验模拟引导](http://127.0.0.1:5173/?setup=1#/setup) · [6.13 联调记录](phase-6.md#model-setup)
 
-**待后端处理**　全新工作区缺少 `<home>/pi` 时首次保存返回 503。[复现步骤与验收条件](phase-6.md#model-setup-503)
+**已修复**　全新工作区缺少 `<home>/pi` 时首次保存返回 503。后端已在 `de70b9e` 中于写文件前创建父目录，并补了回归测试。[修复记录与验收](phase-6.md#model-setup-503)
 
 **6.12 · 首次初始化引导**
 
