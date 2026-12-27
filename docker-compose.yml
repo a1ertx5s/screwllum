@@ -1,0 +1,21 @@
+services:
+  screwllum:
+    image: screwllum:0.1.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    ports:
+      # Keep the unauthenticated Web API on the host loopback interface.
+      - "127.0.0.1:${SCREWLLUM_PORT:-3840}:3840"
+    environment:
+      SCREWLLUM_HOME: /data
+      # Optional explicit model override: provider/model
+      # SCREWLLUM_MODEL: local-gateway/model-id
+    volumes:
+      - screwllum-data:/data
+
+volumes:
+  screwllum-data:
+    name: ${SCREWLLUM_VOLUME:-screwllum-data}
