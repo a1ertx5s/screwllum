@@ -1,6 +1,6 @@
 services:
   screwllum:
-    image: screwllum:0.1.0
+    image: screwllum:0.1.1
     build:
       context: .
       dockerfile: Dockerfile

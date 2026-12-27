@@ -19,7 +19,7 @@ function restore(): Workspace {
     const value = sessionStorage.getItem(key)
     if (value) {
       const data = JSON.parse(value)
-      if (data.settings) return { events: [], generations: [], collected: [], ...data }
+      if (data.settings) return { events: [], generations: [], collected: [], autoContinue: {}, ...data }
       // Preserve phase 3 records in already-open tabs.
       const defaults = initialData()
       if (data.approvals) return { ...defaults, ...data }

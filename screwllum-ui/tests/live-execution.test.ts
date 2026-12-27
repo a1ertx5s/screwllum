@@ -1,7 +1,7 @@
 import { QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cache, type Live } from '../src/api/client'
-import { applyLiveEvent, roomKey } from '../src/api/liveEvents'
+import { applyLiveEvent, autoContinueKey, roomKey } from '../src/api/liveEvents'
 import { recentLimit, clearRecentRecords } from '../src/api/liveExecution'
 
 const at = '2026-12-27T03:00:00Z'
@@ -131,8 +131,12 @@ describe('M5 live projections', () => {
     await applyLiveEvent(focus(6))
     expect(cache.getQueryState(['rooms', 'all'])?.isInvalidated).toBe(true)
     const next = { ...session, ...focus(6).payload }
+    cache.setQueryData(autoContinueKey(sessionId), false)
+    cache.setQueryData(autoContinueKey('unrelated'), true)
     await applyLiveEvent({ ...focus(5), payload: { version: 5, activeTaskId: null } })
     await applyLiveEvent({ ...focus(6), type: 'session.updated', payload: next })
+    expect(cache.getQueryState(autoContinueKey(sessionId))?.isInvalidated).toBe(true)
+    expect(cache.getQueryState(autoContinueKey('unrelated'))?.isInvalidated).toBe(false)
     expect(cache.getQueryData(room)).toEqual({ ...detail, session: next })
     for (const k of [room, ...unrelated]) expect(cache.getQueryState(k)?.isInvalidated).toBe(false)
     await applyLiveEvent(focus(9))

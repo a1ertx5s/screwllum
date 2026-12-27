@@ -81,6 +81,12 @@ Open <http://127.0.0.1:3840>. The server resolves `screwllum-ui/dist` relative t
 
 Use **系统设置** to replace a key, change model assignments or adjust task defaults later. See the [setup guide](docs/deployment.md#5-首次初始化) and [troubleshooting](docs/deployment.md#10-常见问题).
 
+## Session auto-continue
+
+Open **AI 会话** and look for **自动续跑** (auto-continue) to the left of Send. The switch defaults to off and is saved per session. Turning it on queues one reply if no task is running or wrapping up. Pi follows up when the engine pauses a task or a task ends, once all tasks have stopped running or wrapping up. Pausing a task yourself does not trigger a reply.
+
+There is no round limit. Pi waits for task events between replies without repeatedly calling the model. **停止回复** (Stop reply) stops only the current reply. Turning off the switch cancels queued and active automatic replies. Replies you requested and background tasks continue. See [auto-continue behavior](docs/plans/frontend/api/auto-continue-integration.md).
+
 ## Storage and backups
 
 The data directory defaults to `~/.screwllum`. Override it with `--home` or `SCREWLLUM_HOME`. Compose uses `/data` inside the container.
@@ -117,8 +123,8 @@ pnpm --dir screwllum-ui api:check
 Browser tests require Chrome. Run `pnpm --dir screwllum-ui test:e2e` for the demo and `pnpm --dir screwllum-ui test:live` for an isolated backend with simulated models. See the [frontend guide](screwllum-ui/README.md).
 
 - [Architecture and runtime](docs/architecture.md) · [Deployment and operations](docs/deployment.md)
-- [OpenAPI contract](docs/plans/frontend/api/openapi.model-setup.yaml) · [Model configuration API](docs/plans/frontend/api/model-setup-integration.md) · [Frontend changelog](docs/plans/frontend/CHANGELOG.md)
-- [Screwllum v0.1.0](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.0) uses draft Web API `0.9.0-model-setup.1` with 93 operations. The application and API contract have independent version numbers.
+- [OpenAPI contract](docs/plans/frontend/api/openapi.auto-continue.yaml) · [Model configuration API](docs/plans/frontend/api/model-setup-integration.md) · [Frontend changelog](docs/plans/frontend/CHANGELOG.md)
+- [Screwllum v0.1.1](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.1) uses draft Web API `0.10.0-auto-continue.1` with 95 operations. The application and API contract have independent version numbers.
 
 ## License
 

@@ -68,11 +68,13 @@ const reasons = {
 export function RetryReply({
   message,
   attempt,
+  automatic,
   disabled,
   onRetry,
 }: {
   message: S['Message']
   attempt: number
+  automatic: boolean
   disabled: boolean
   onRetry: () => void
 }) {
@@ -93,11 +95,11 @@ export function RetryReply({
       {state !== 'complete' && (
         <small className={'turn-result ' + state} title={turn?.reason ?? undefined}>
           {reasons[state]}
-          {!mockMode && turn?.reason && ' · ' + turn.reason}
+          {(!mockMode || automatic) && turn?.reason && ' · ' + turn.reason}
         </small>
       )}
       {count > 1 && <small>第 {count} 次回复</small>}
-      {retryable && (
+      {!automatic && retryable && turn?.reason !== '自动续跑已关闭' && (
         <button className="link" disabled={disabled} onClick={onRetry}>
           <RotateCcw />
           {state === 'complete' ? '重新生成' : '重试'}

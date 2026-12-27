@@ -188,6 +188,7 @@ export function initialData() {
     tasks,
     settings: initialSettings(),
     autoApprove: false,
+    autoContinue: {} as Record<string, 'enabled' | 'pending'>,
     documents: structuredClone(documents),
     categories: [
       { categoryId: 'general', name: '通用资料', count: 0 },

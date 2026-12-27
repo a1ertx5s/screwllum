@@ -116,12 +116,51 @@ function finish(
   }
   reply.version++
   turn.status = status
-  turn.retryable = true
+  turn.retryable = db.messages.some((m) => m.messageId === turn.userMessageId && m.role === 'user')
   turn.reason = reason
   turn.version++
   db.generations = db.generations.filter((g) => g !== generation)
   publish({ ...scope(turn), type: 'assistant.message', payload: reply })
   publish({ ...scope(turn), type: 'turn.finished', payload: turn })
+  if (db.autoContinue[turn.sessionId] === 'pending') triggerContinuation(turn.sessionId)
+}
+
+// MSW only. A demo trigger produces one scripted reply and never sends a user prompt.
+export function triggerContinuation(sessionId: string) {
+  const room = getSession(sessionId)
+  if (!db.autoContinue[sessionId] || room?.state !== 'open') return
+  db.autoContinue[sessionId] = 'enabled'
+  if (db.tasks.some((t) => t.sessionId === sessionId && ['active', 'closing'].includes(t.status))) return
+  if (activeTurn(sessionId)) {
+    db.autoContinue[sessionId] = 'pending'
+    return
+  }
+  const seq = db.messages.filter((m) => m.sessionId === sessionId).length + 1
+  beginTurn(message(sessionId, null, 'system', '[自动续跑] 查看任务进展', seq, crypto.randomUUID()))
+}
+
+function updateContinuation(room: S['Session'], enabled: boolean) {
+  const { sessionId } = room
+  if (!!db.autoContinue[sessionId] === enabled) return
+  touch(room)
+  if (enabled) {
+    db.autoContinue[sessionId] = 'enabled'
+    triggerContinuation(sessionId)
+  } else {
+    delete db.autoContinue[sessionId]
+    const turn = activeTurn(sessionId)
+    if (turn && db.messages.some((m) => m.messageId === turn.userMessageId && m.role === 'system'))
+      finish(turn, 'stopped', '自动续跑已关闭')
+  }
+  publish({
+    type: 'session.updated',
+    sessionId,
+    taskId: null,
+    nodeId: null,
+    turnId: null,
+    payload: room,
+  })
+  save()
 }
 
 export function interruptReply(sessionId: string, turnId: string) {
@@ -177,7 +216,30 @@ const path = base + '/sessions/:id/turns/:turn'
 function find(params: { [key: string]: unknown }) {
   return db.turns.find((t) => t.sessionId === params.id && t.turnId === params.turn)
 }
+const setting = base + '/sessions/:id/auto-continue'
 export const turnHandlers = [
+  http.get(setting, ({ params }) => {
+    const room = getSession(params.id)
+    return room
+      ? json({ sessionId: room.sessionId, enabled: !!db.autoContinue[room.sessionId] })
+      : fail()
+  }),
+  http.put(setting, async ({ params, request }) => {
+    const room = getSession(params.id)
+    if (!room) return fail()
+    if (room.state !== 'open') return fail(422, '会话已归档', 'REFERENCE_INVALID')
+    const body = await request.json()
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !('enabled' in body) ||
+      typeof body.enabled !== 'boolean' ||
+      Object.keys(body).length !== 1
+    )
+      return fail(422, '请提供布尔开关', 'VALIDATION_FAILED')
+    updateContinuation(room, body.enabled)
+    return json({ sessionId: room.sessionId, enabled: body.enabled })
+  }),
   http.get(path, ({ params }) => {
     const turn = find(params)
     return turn ? json(turn) : fail()

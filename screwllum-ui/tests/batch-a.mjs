@@ -226,6 +226,8 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
     await actions('实时连接').click()
     await expect(dialog).toContainText('已从断点接续')
     assert.deepEqual(errors, [])
+    const sessionPath =
+      'sessions/' + service.ctx.screwWorkspace.listSessions({ query: 'Alpha' }).items[0].sessionId
     assert.deepEqual(
       [...new Set(requests.map((r) => r.method + ' ' + r.path))].sort(),
       [
@@ -245,13 +247,10 @@ test('Batch A · real server + Vite + browser', { timeout: 60000 }, async (t) =>
         'sessions',
         'settings',
         'settings/approval-mode',
-        'sessions/' + service.ctx.screwWorkspace.listSessions({ query: 'Alpha' }).items[0].sessionId,
-        'sessions/' +
-          service.ctx.screwWorkspace.listSessions({ query: 'Alpha' }).items[0].sessionId +
-          '/messages',
-        'sessions/' +
-          service.ctx.screwWorkspace.listSessions({ query: 'Alpha' }).items[0].sessionId +
-          '/attachments',
+        sessionPath,
+        sessionPath + '/messages',
+        sessionPath + '/attachments',
+        sessionPath + '/auto-continue',
       ]
         .map((name) => 'GET /api/' + name)
         .sort(),

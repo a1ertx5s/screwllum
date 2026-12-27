@@ -1,6 +1,7 @@
 import { publishApproval } from './business'
 import type { S, Task } from '../api/client'
 import { publish } from './events'
+import { triggerContinuation } from './turns'
 import { records } from './execution'
 import { timeline } from './nodeHistory'
 import { db, getSession, log, save } from './store'
@@ -11,6 +12,7 @@ export function beginExecution(task: Task) {
   const { taskId, sessionId } = task
   const session = getSession(sessionId)!
   const sessionVersion = session.version
+  const previousStatus = task.status
   const approvals = new Map(
     db.approvals.filter((a) => a.taskId === taskId).map((a) => [a.approvalId, a.version]),
   )
@@ -87,6 +89,8 @@ export function beginExecution(task: Task) {
     if (session.version !== sessionVersion)
       publish({ ...scope, taskId: null, type: 'session.updated', payload: session })
     for (const a of changedApprovals) publishApproval(a)
+    if (previousStatus !== task.status && ['completed', 'failed', 'cancelled'].includes(task.status))
+      triggerContinuation(sessionId)
     save()
   }
 }

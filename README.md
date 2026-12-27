@@ -81,6 +81,12 @@ node apps/server/dist/src/index.js --home "$HOME/.screwllum" --port 3840
 
 以后可在**系统设置**中更换密钥、调整模型分配和任务默认值。遇到连接问题可查阅[初始化指南](docs/deployment.md#5-首次初始化)和[常见问题](docs/deployment.md#10-常见问题)。
 
+## 会话自动续跑
+
+在独立的 **AI 会话** 页面，发送按钮左侧有一个 **自动续跑** 开关。它默认关闭，按会话保存。开启时，如果没有任务正在运行或收尾，Pi 会排队回复一次。之后，当引擎暂停任务或任务结束，且会话里已没有运行或收尾中的任务时，Pi 会再次跟进。手动暂停任务不会触发回复。
+
+自动续跑没有轮数上限，等待任务状态变化时不会反复调用模型。**停止回复** 只停止本轮。关闭开关会取消排队中和正在生成的自动回复，手动发起的回复和后台任务会继续。详见[自动续跑说明](docs/plans/frontend/api/auto-continue-integration.md)。
+
 ## 数据与备份
 
 默认数据目录为 `~/.screwllum`，可用 `--home` 或 `SCREWLLUM_HOME` 指定。容器内对应 `/data`。
@@ -117,8 +123,8 @@ pnpm --dir screwllum-ui api:check
 浏览器测试需要 Chrome。`pnpm --dir screwllum-ui test:e2e` 验证演示模式，`pnpm --dir screwllum-ui test:live` 使用隔离后端和模拟模型。详见[前端开发说明](screwllum-ui/README.md)。
 
 - [架构与运行时](docs/architecture.md) · [部署与运维](docs/deployment.md)
-- [OpenAPI 契约](docs/plans/frontend/api/openapi.model-setup.yaml) · [模型配置接口](docs/plans/frontend/api/model-setup-integration.md) · [前端变更日志](docs/plans/frontend/CHANGELOG.md)
-- [Screwllum v0.1.0](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.0) 对应 Web API 草案 `0.9.0-model-setup.1`，共 93 个操作。应用和接口契约各自维护版本号。
+- [OpenAPI 契约](docs/plans/frontend/api/openapi.auto-continue.yaml) · [模型配置接口](docs/plans/frontend/api/model-setup-integration.md) · [前端变更日志](docs/plans/frontend/CHANGELOG.md)
+- [Screwllum v0.1.1](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.1) 对应 Web API 草案 `0.10.0-auto-continue.1`，共 95 个操作。应用和接口契约各自维护版本号。
 
 ## 许可证
 
