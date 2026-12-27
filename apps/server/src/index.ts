@@ -98,7 +98,7 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const server = await startWebServer(options);
   process.stdout.write(
-    `Screwllum Web API listening on ${server.url} (contract 0.3.0-mvp.1, loopback only)\n`,
+    `Screwllum Web API listening on ${server.url} (contract 0.3.0-mvp.1 + 0.4.0-results.1 draft, loopback only)\n`,
   );
   await new Promise<void>((resolvePromise) => {
     let stopping = false;

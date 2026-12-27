@@ -22,6 +22,7 @@ import {
   WebBatchBPlugin,
   WebM3Plugin,
   WebM4Plugin,
+  WebResultsPlugin,
   WorkspacePlugin,
 } from '@screwllum/host';
 import { PiPlugin, defaultPiPluginConfig } from '@screwllum/plugin-pi';
@@ -105,6 +106,7 @@ export async function createScrewllumRuntime(
     if (profile === 'web') {
       await ctx.plugin(WebM3Plugin);
       await ctx.plugin(WebM4Plugin);
+      await ctx.plugin(WebResultsPlugin);
     }
     return ctx;
   } catch (error) {

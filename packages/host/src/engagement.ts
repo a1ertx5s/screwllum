@@ -408,6 +408,12 @@ export class EngagementService extends Service {
         updatedAt: now,
       };
       this.tasks.insertIntent(intent);
+      const runtimeRow = this.host.screwStore.database
+        .prepare('SELECT planner_round FROM task_runtime WHERE task_id = ?')
+        .get(taskId) as { planner_round: number } | undefined;
+      this.host.screwStore.database
+        .prepare('UPDATE intents SET node_id = ?, "round" = ? WHERE id = ?')
+        .run('node-planner', Math.max(1, runtimeRow?.planner_round ?? 1), intent.id);
       this.host.screwStore.appendActivity({
         kind: 'intent.created',
         actor: 'operator',
@@ -561,6 +567,22 @@ export class EngagementService extends Service {
         createdAt: new Date().toISOString(),
       };
       this.facts.insert(fact);
+      const placement =
+        fact.intentId === null
+          ? undefined
+          : (this.host.screwStore.database
+              .prepare('SELECT node_id, "round" FROM intents WHERE id = ?')
+              .get(fact.intentId) as { node_id: string | null; round: number } | undefined);
+      const runtimeRow = this.host.screwStore.database
+        .prepare('SELECT planner_round FROM task_runtime WHERE task_id = ?')
+        .get(taskId) as { planner_round: number } | undefined;
+      this.host.screwStore.database
+        .prepare('UPDATE facts SET node_id = ?, "round" = ? WHERE id = ?')
+        .run(
+          placement?.node_id ?? 'node-planner',
+          placement?.round ?? Math.max(1, runtimeRow?.planner_round ?? 1),
+          fact.id,
+        );
       this.host.screwStore.appendActivity({
         kind: 'fact.recorded',
         actor: 'agent',

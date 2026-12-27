@@ -17,6 +17,7 @@ import {
 import { presentTask, type TaskRowForView, type TaskView } from './web-presenters.js';
 import { webRequestHash } from './web-batch-b.js';
 import { calendarDateInShanghai } from './web-authorization.js';
+import { presentFact, presentIntent } from './web-result-presenters.js';
 
 interface TaskRow extends TaskRowForView {
   objective: string;
@@ -810,117 +811,37 @@ export class WebM4Service extends Service {
   }
 
   /**
-   * Web MUST event: intent.updated. Called right after the durable intent
-   * transition by the Engagement service (create/operator) and the engine
-   * (claim/finish/fail). nodeId follows the Worker that currently owns it.
+   * Web MUST event: intent.updated. The DTO is the same projection used by
+   * GET /tasks/{taskId}/intents so event and list values cannot drift.
    */
-  emitIntentUpdated(intentId: string, workerId?: string): void {
+  emitIntentUpdated(intentId: string, _workerId?: string): void {
     const db = this.host.screwStore.database;
-    const row = db
-      .prepare(
-        `SELECT i.id AS id, i.task_id AS task_id, i.summary AS summary, i.status AS status,
-                i.revision AS revision, i.updated_at AS updated_at,
-                i.claimed_by AS claimed_by, t.title AS task_title
-         FROM intents i JOIN tasks t ON t.id = i.task_id
-         WHERE i.id = ?`,
-      )
-      .get(intentId) as
-      | {
-          id: string;
-          task_id: string;
-          summary: string;
-          status: string;
-          revision: number | null;
-          updated_at: string;
-          claimed_by: string | null;
-          task_title: string;
-        }
-      | undefined;
-    if (row === undefined) return;
-    const sessionId = this.sessionIdForTask(row.task_id);
+    const payload = presentIntent(db, intentId);
+    if (payload === undefined) return;
+    const sessionId = this.sessionIdForTask(payload.taskId);
     if (sessionId === undefined) return;
-    const rawNode = workerId ?? row.claimed_by ?? 'planner';
-    const nodeId = rawNode.startsWith('node-') ? rawNode : `node-${rawNode}`;
     this.host.screwEvents.append({
       type: 'intent.updated',
       sessionId,
-      taskId: row.task_id,
-      nodeId,
-      payload: {
-        intentId: row.id,
-        taskId: row.task_id,
-        nodeId,
-        round: this.currentRound(row.task_id),
-        title: row.task_title.slice(0, 60),
-        summary: row.summary.slice(0, 500),
-        links: [],
-        version: Math.max(1, (row.revision ?? 0) + 1),
-        updatedAt: row.updated_at,
-        status: row.status,
-        reason: null,
-        dependsOn: [],
-      } as unknown as JsonValue,
+      taskId: payload.taskId,
+      nodeId: payload.nodeId,
+      payload: payload as unknown as JsonValue,
     });
   }
 
-  /** Web MUST event: fact.created. */
+  /** Web MUST event: fact.created. Same DTO as GET /tasks/{taskId}/facts. */
   emitFactCreated(factId: string): void {
     const db = this.host.screwStore.database;
-    const row = db
-      .prepare(
-        `SELECT f.id AS id, f.task_id AS task_id, f.source AS source,
-                f.confidence AS confidence, f.summary AS summary,
-                f.evidence_refs_json AS evidence_refs_json, f.created_at AS created_at,
-                i.claimed_by AS claimed_by, t.title AS task_title
-         FROM facts f JOIN tasks t ON t.id = f.task_id
-         LEFT JOIN intents i ON i.id = f.intent_id
-         WHERE f.id = ?`,
-      )
-      .get(factId) as
-      | {
-          id: string;
-          task_id: string;
-          source: string;
-          confidence: string;
-          summary: string;
-          evidence_refs_json: string | null;
-          created_at: string;
-          claimed_by: string | null;
-          task_title: string;
-        }
-      | undefined;
-    if (row === undefined) return;
-    const sessionId = this.sessionIdForTask(row.task_id);
+    const payload = presentFact(db, factId);
+    if (payload === undefined) return;
+    const sessionId = this.sessionIdForTask(payload.taskId);
     if (sessionId === undefined) return;
-    let evidenceIds: string[] = [];
-    try {
-      const parsed = JSON.parse(row.evidence_refs_json ?? '[]') as unknown;
-      if (Array.isArray(parsed)) {
-        evidenceIds = parsed.filter((item): item is string => typeof item === 'string');
-      }
-    } catch {
-      evidenceIds = [];
-    }
-    const nodeId = row.claimed_by === null ? 'node-planner' : `node-${row.claimed_by}`;
     this.host.screwEvents.append({
       type: 'fact.created',
       sessionId,
-      taskId: row.task_id,
-      nodeId,
-      payload: {
-        factId: row.id,
-        taskId: row.task_id,
-        nodeId,
-        round: this.currentRound(row.task_id),
-        title: row.task_title.slice(0, 60),
-        summary: row.summary.slice(0, 500),
-        links: [],
-        version: 1,
-        updatedAt: row.created_at,
-        source: row.source,
-        confidence: row.confidence,
-        evidenceIds,
-      } as unknown as JsonValue,
+      taskId: payload.taskId,
+      nodeId: payload.nodeId,
+      payload: payload as unknown as JsonValue,
     });
   }
 

@@ -56,6 +56,17 @@ export class EvidenceService extends Service {
       createdAt: new Date().toISOString(),
     };
     this.repo.insert(record);
+    const intentId = input.metadata?.intentId;
+    if (typeof intentId === 'string') {
+      const placement = this.host.screwStore.database
+        .prepare('SELECT node_id FROM intents WHERE id = ?')
+        .get(intentId) as { node_id: string | null } | undefined;
+      if (placement?.node_id !== null && placement?.node_id !== undefined) {
+        this.host.screwStore.database
+          .prepare('UPDATE evidence SET node_id = ? WHERE id = ?')
+          .run(placement.node_id, record.id);
+      }
+    }
     return record;
   }
 

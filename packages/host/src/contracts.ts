@@ -22,6 +22,7 @@ import type { ToolGatewayService } from './tools.js';
 import type { WebBatchBService } from './web-batch-b.js';
 import type { WebM3Service } from './web-m3.js';
 import type { WebM4Service } from './web-m4.js';
+import type { WebResultsService } from './web-results.js';
 import type { WorkspaceService } from './workspace.js';
 
 /**
@@ -53,6 +54,7 @@ declare module '@deepseek-ai/cordis' {
     screwWebBatchB: WebBatchBService;
     screwWebM3: WebM3Service;
     screwWebM4: WebM4Service;
+    screwWebResults: WebResultsService;
     /** Optional execution plugin; absent in M2a unless a runtime/executor plugin is mounted. */
     screwExecutor?: ToolExecutor;
   }

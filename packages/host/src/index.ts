@@ -26,5 +26,6 @@ export * from './web-errors.js';
 export * from './web-approval-view.js';
 export * from './web-m3.js';
 export * from './web-m4.js';
+export * from './web-results.js';
 export * from './web-presenters.js';
 export * from './workspace.js';

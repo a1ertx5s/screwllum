@@ -33,6 +33,7 @@ import {
   WebBatchBPlugin,
   WebM3Plugin,
   WebM4Plugin,
+  WebResultsPlugin,
   WorkspacePlugin,
 } from '@screwllum/host';
 import {
@@ -222,6 +223,7 @@ async function createHarness(options: {
   await ctx.plugin(WebBatchBPlugin);
   await ctx.plugin(WebM3Plugin);
   await ctx.plugin(WebM4Plugin);
+  await ctx.plugin(WebResultsPlugin);
   await ctx.plugin(WebApiPlugin, { host: '127.0.0.1', port: 0, heartbeatMs: 100 });
   const base = ctx.screwWebApi.url;
   const { validator } = loadContract();

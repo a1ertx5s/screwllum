@@ -354,10 +354,19 @@ export class TaskRepository {
       .prepare(
         `UPDATE intents
          SET status = ?, revision = revision + 1, updated_at = ?,
-             claim_token = ?, claimed_by = ?, lease_expires_at = ?
+             claim_token = ?, claimed_by = ?, lease_expires_at = ?, node_id = ?
          WHERE id = ? AND status = 'ready' AND revision = ?`,
       )
-      .run(nextStatus, now, claimToken, workerId, leaseExpiresAt, current.id, current.revision);
+      .run(
+        nextStatus,
+        now,
+        claimToken,
+        workerId,
+        leaseExpiresAt,
+        `node-${workerId}`,
+        current.id,
+        current.revision,
+      );
     if (result.changes === 0) return undefined;
     const updated = this.getIntent(current.id);
     return updated === undefined ? undefined : { intent: updated, claimToken };

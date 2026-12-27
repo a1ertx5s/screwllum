@@ -1,6 +1,6 @@
 # Web MVP 2 · 结果闭环范围（评审稿 v1.1）
 
-> 状态：范围评审稿（2026-12-27），可在确认后进入契约草案；本文不改 `0.3.0-mvp.1`，也还没有实现。
+> 状态：后端结果闭环 R0–R2、R4–R5 已实现（2026-12-27），前端 R3 尚未开始；本文不改 `0.3.0-mvp.1`。用户已确认按初始 API 文档的**全部参数**实现 15 个操作，参数以 `openapi.results.yaml` 为准。
 > 基线：Web MVP 30 操作 / 22 MUST 事件已交付；M5 冻结在 `dfd47f1`（后端）、`e63d31b`（live 前端）、`f46ecb8`（Markdown）、`645db56` / `ea0fc25`（验收记录）。
 > 来源契约：[full/README.md](./frontend/api/full/README.md)（历史设计，`0.2.0-draft.2`）。本轮只借用其中被点名的接口与 schema，不是把 87 个操作整份解冻。
 
@@ -20,7 +20,7 @@ MVP 已经能「创建 → 执行 → 审批」，但结果拿不出来：
 |---|---|
 | D1 | 按 **M6.1 执行记录历史 → M6.2 证据/发现只读 → M6.3 复核与报告** 的顺序做，每段可单独交付。 |
 | D2 | 新增 `activity.event_id` 持久列（不再另造 `act_<id>` 作为新记录的规范 id）；旧行能回填则回填，不能回填时读侧回退 `act_<id>`。详见 4.2。 |
-| D3 | 响应 **DTO 结构照 full 文档**；本轮只是新增契约，不发明新字段。查询参数按本稿逐端点列出（见 2.1–2.3），未列出的 full 过滤参数留到后续，版本内不偷偷接受无效过滤。 |
+| D3 | 响应 **DTO 结构照 full 文档**；本轮只是新增契约，不发明新字段。已按用户指示直接采用 full 文档中 15 个操作列出的**全部 query/header/path 参数**（含 Evidence 的 `nodeId` / `findingId` / `starred` / `linked` 与 Findings 的 `evidenceId`），不再截子集。 |
 | D4 | 报告按 full 契约做**异步作业**（`queued/running/succeeded/failed`），首版用进程内 `setImmediate` 调度，不引入外部队列。 |
 | D5 | 本轮**不提升任何 RESERVED 事件**：继续 22 MUST + 8 RESERVED。新页面靠查询/手动刷新/现有 `task.updated` 失效刷新，不假装有 `evidence.created` 等实时事件。 |
 | D6 | 不改现有 30 个操作与它们的响应；新接口进入增量版本 **`0.4.0-results.1`**。 |
@@ -31,7 +31,7 @@ MVP 已经能「创建 → 执行 → 审批」，但结果拿不出来：
 
 ### 3.1 M6.1 · 执行记录历史（先做，只读）
 
-| 操作 | 接口 | 本轮 query | 响应 |
+| 操作 | 接口 | query | 响应 |
 |---|---|---|---|
 | EXE-03 | `GET /api/tasks/{taskId}/intents` | `query`, `round`, `nodeId`, `status`, `limit`, `cursor` | `IntentPage` |
 | EXE-05 | `GET /api/tasks/{taskId}/facts` | `query`, `round`, `nodeId`, `confidence`, `source`, `limit`, `cursor` | `FactPage` |
@@ -49,18 +49,18 @@ MVP 已经能「创建 → 执行 → 审批」，但结果拿不出来：
 
 ### 3.2 M6.2 · 证据与发现只读
 
-| 操作 | 接口 | 本轮 query | 响应 |
+| 操作 | 接口 | query | 响应 |
 |---|---|---|---|
-| EVD-01 | `GET /api/evidence` | `query`, `taskId`, `type`, `from`, `to`, `limit`, `cursor` | `EvidencePage` |
+| EVD-01 | `GET /api/evidence` | `query`, `taskId`, `nodeId`, `findingId`, `starred`, `type`, `linked`, `from`, `to`, `limit`, `cursor` | `EvidencePage` |
 | EVD-02 | `GET /api/evidence/{evidenceId}` | — | `Evidence` |
 | EVD-03 | `GET /api/evidence/{evidenceId}/preview` | — | `Preview` |
 | EVD-04 | `GET /api/evidence/{evidenceId}/file` | — | 文件下载（保留文件名） |
-| FND-01 | `GET /api/findings` | `query`, `taskId`, `status`, `severity`, `from`, `to`, `limit`, `cursor` | `FindingPage`（含 `counts`） |
+| FND-01 | `GET /api/findings` | `query`, `taskId`, `evidenceId`, `severity`, `status`, `from`, `to`, `limit`, `cursor` | `FindingPage`（含 `counts`） |
 | FND-02 | `GET /api/findings/{findingId}` | — | `Finding`（含 `history`） |
 
 - `Evidence` / `Finding` 响应按 full schema 的必填字段全部提供；不返回未实现的可选能力。
 - `FindingPage.counts` 保持「其他筛选不变、忽略 severity 与分页」的计数语义（full 文档定义）。
-- 暂不接受的过滤参数：Evidence 的 `nodeId` / `findingId` / `starred` / `linked`；Findings 的 `evidenceId`。本轮只把上面的 query 写进 `0.4.0-results.1`，后续添加是兼容的新可选 query。
+- `starred` 目前固定 `false`（未做 EVD-05 收藏写入），因此 `starred=true` 返回空页，`starred=false` 等价于不限。其余过滤参数由持久列/关联查询提供真实结果：`nodeId`、`linked`、`findingId`、`evidenceId`。
 - 暂不做 `EVD-05` 收藏、`EVD-06` 证据导出、`FND-04` 发现导出。
 - EVD-03 的 `Preview` 语义复用附件预览：文本 UTF-8 可读时为 `ready`（沿用附件预览的 65536 字符上限，超出则 `truncated=true`）；二进制 `unsupported`；文件缺失 `missing`。证据预览不需要额外脱敏规则（沿用现有证据内容），响应必须在样例中说明来源。
 - 交付后，Web 用户第一次能在 live 模式看到「发现了什么、依据是什么」，并从 finding 打开 evidence。

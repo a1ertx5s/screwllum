@@ -9,6 +9,7 @@ import type {
   JsonValue,
 } from '@screwllum/core';
 import type {} from './contracts.js';
+import { webActivityKind } from './web-result-presenters.js';
 
 export interface StorePluginConfig {
   path: string;
@@ -582,6 +583,132 @@ const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE approvals ADD COLUMN decision_source TEXT;
     `,
   },
+  {
+    version: 14,
+    name: 'result_history_projections',
+    sql: `
+      ALTER TABLE intents ADD COLUMN node_id TEXT;
+      ALTER TABLE intents ADD COLUMN "round" INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE facts ADD COLUMN node_id TEXT;
+      ALTER TABLE facts ADD COLUMN "round" INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE activity ADD COLUMN event_id TEXT;
+      ALTER TABLE evidence ADD COLUMN node_id TEXT;
+      ALTER TABLE finding_verifications ADD COLUMN finding_version INTEGER;
+
+      CREATE INDEX intents_task_status_idx ON intents (task_id, status);
+      CREATE INDEX intents_task_round_idx ON intents (task_id, "round");
+      CREATE INDEX intents_task_node_idx ON intents (task_id, node_id);
+      CREATE INDEX facts_task_confidence_idx ON facts (task_id, confidence);
+      CREATE INDEX facts_task_round_idx ON facts (task_id, "round");
+      CREATE INDEX facts_task_node_idx ON facts (task_id, node_id);
+      CREATE INDEX evidence_task_node_idx ON evidence (task_id, node_id);
+      CREATE INDEX activity_task_time_idx ON activity (task_id, occurred_at);
+      CREATE INDEX activity_task_kind_time_idx ON activity (task_id, kind, occurred_at);
+      CREATE INDEX findings_task_status_severity_idx ON findings (task_id, status, severity);
+
+      UPDATE intents
+      SET node_id = COALESCE(
+            (SELECT json_extract(e.payload_json, '$.nodeId') FROM events e
+             WHERE e.type = 'intent.updated'
+               AND json_extract(e.payload_json, '$.intentId') = intents.id
+             ORDER BY e.seq DESC LIMIT 1),
+            'node-planner'
+          ),
+          "round" = COALESCE(
+            (SELECT json_extract(e.payload_json, '$.round') FROM events e
+             WHERE e.type = 'intent.updated'
+               AND json_extract(e.payload_json, '$.intentId') = intents.id
+             ORDER BY e.seq DESC LIMIT 1),
+            (SELECT CASE WHEN planner_round > 1 THEN planner_round ELSE 1 END
+             FROM task_runtime WHERE task_id = intents.task_id),
+            1
+          )
+      WHERE node_id IS NULL;
+
+      UPDATE facts
+      SET node_id = COALESCE(
+            (SELECT json_extract(e.payload_json, '$.nodeId') FROM events e
+             WHERE e.type = 'fact.created'
+               AND json_extract(e.payload_json, '$.factId') = facts.id
+             ORDER BY e.seq DESC LIMIT 1),
+            'node-planner'
+          ),
+          "round" = COALESCE(
+            (SELECT json_extract(e.payload_json, '$.round') FROM events e
+             WHERE e.type = 'fact.created'
+               AND json_extract(e.payload_json, '$.factId') = facts.id
+             ORDER BY e.seq DESC LIMIT 1),
+            (SELECT CASE WHEN planner_round > 1 THEN planner_round ELSE 1 END
+             FROM task_runtime WHERE task_id = facts.task_id),
+            1
+          )
+      WHERE node_id IS NULL;
+
+      UPDATE evidence
+      SET node_id = COALESCE(
+            (SELECT i.node_id FROM intents i
+             WHERE i.id = json_extract(evidence.metadata_json, '$.intentId')),
+            'node-planner'
+          )
+      WHERE node_id IS NULL;
+
+      UPDATE activity
+      SET event_id = (
+            SELECT e.event_id FROM events e
+             WHERE e.type = 'activity.created'
+               AND e.task_id = activity.task_id
+               AND e.occurred_at = activity.occurred_at
+               AND json_extract(e.payload_json, '$.summary') =
+                   CASE WHEN trim(activity.message) = '' THEN '活动记录'
+                        ELSE substr(activity.message, 1, 500) END
+             ORDER BY e.seq ASC LIMIT 1
+          )
+      WHERE event_id IS NULL;
+
+      UPDATE finding_verifications
+      SET finding_version = COALESCE(
+            (SELECT revision FROM findings WHERE id = finding_verifications.finding_id),
+            1
+          )
+      WHERE finding_version IS NULL;
+    `,
+  },
+  {
+    version: 15,
+    name: 'result_reports_and_versions',
+    sql: `
+      CREATE TABLE reports (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE report_versions (
+        report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        generated_at TEXT NOT NULL,
+        as_of TEXT NOT NULL,
+        source_digest TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        PRIMARY KEY (report_id, version)
+      );
+
+      CREATE TABLE report_jobs (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        version INTEGER,
+        previous_version INTEGER,
+        retryable INTEGER NOT NULL DEFAULT 1,
+        reason TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX report_jobs_task_idx ON report_jobs (task_id, created_at);
+    `,
+  },
 ];
 
 /**
@@ -590,28 +717,6 @@ const MIGRATIONS: readonly Migration[] = [
  * repository objects over this connection and wrap multi-write operations in
  * `transaction()`. The database is never exposed to Agent Worker processes.
  */
-type WebActivityKind = 'task' | 'node' | 'approval' | 'intent' | 'evidence' | 'finding' | 'report' | 'note';
-
-function webActivityKind(kind: string): WebActivityKind {
-  if (kind.startsWith('intent.')) return 'intent';
-  if (kind.startsWith('approval.')) return 'approval';
-  if (kind.startsWith('evidence.')) return 'evidence';
-  if (kind.startsWith('finding.')) return 'finding';
-  if (kind.startsWith('report.')) return 'report';
-  if (kind.startsWith('task.') || kind === 'goal.achieved') return 'task';
-  if (
-    kind.startsWith('worker.') ||
-    kind.startsWith('run.') ||
-    kind.startsWith('agent.') ||
-    kind.startsWith('tool.') ||
-    kind.startsWith('wrapup.') ||
-    kind.startsWith('engine.')
-  ) {
-    return 'node';
-  }
-  return 'note';
-}
-
 export class StoreService extends Service {
   private readonly db: DatabaseSync;
   private readonly config: StorePluginConfig;
@@ -724,33 +829,35 @@ export class StoreService extends Service {
 
   appendActivity(input: AppendActivityInput): ActivityRecord {
     if (this.closed) throw new Error('screwStore is closed');
-    const occurredAt = input.occurredAt ?? new Date().toISOString();
-    const data = input.data ?? null;
-    const dataJson = data === null ? null : JSON.stringify(data);
-    const result = this.db
-      .prepare(
-        `INSERT INTO activity (occurred_at, kind, actor, task_id, message, data_json)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+    return this.transaction(() => {
+      const occurredAt = input.occurredAt ?? new Date().toISOString();
+      const data = input.data ?? null;
+      const dataJson = data === null ? null : JSON.stringify(data);
+      const result = this.db
+        .prepare(
+          `INSERT INTO activity (occurred_at, kind, actor, task_id, message, data_json)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          occurredAt,
+          input.kind,
+          input.actor,
+          input.taskId ?? null,
+          input.message,
+          dataJson,
+        );
+      const record: ActivityRecord = {
+        id: Number(result.lastInsertRowid),
         occurredAt,
-        input.kind,
-        input.actor,
-        input.taskId ?? null,
-        input.message,
-        dataJson,
-      );
-    const record: ActivityRecord = {
-      id: Number(result.lastInsertRowid),
-      occurredAt,
-      kind: input.kind,
-      actor: input.actor,
-      taskId: input.taskId ?? null,
-      message: input.message,
-      data,
-    };
-    this.emitActivityCreated(record);
-    return record;
+        kind: input.kind,
+        actor: input.actor,
+        taskId: input.taskId ?? null,
+        message: input.message,
+        data,
+      };
+      this.emitActivityCreated(record);
+      return record;
+    });
   }
 
   /**
@@ -767,7 +874,7 @@ export class StoreService extends Service {
             taskId?: string | null;
             occurredAt?: string;
             payload: (eventId: string) => JsonValue;
-          }): unknown;
+          }): { eventId: string };
         }
       | undefined;
     if (events === undefined) return;
@@ -776,7 +883,7 @@ export class StoreService extends Service {
       .get(record.taskId) as { session_id: string } | undefined;
     if (session === undefined) return;
     const summary = record.message.trim() === '' ? '活动记录' : record.message.slice(0, 500);
-    events.appendWithFactory({
+    const event = events.appendWithFactory({
       type: 'activity.created',
       sessionId: session.session_id,
       taskId: record.taskId,
@@ -791,6 +898,7 @@ export class StoreService extends Service {
         links: [],
       }),
     });
+    this.db.prepare('UPDATE activity SET event_id = ? WHERE id = ?').run(event.eventId, record.id);
   }
 
   listActivity(limit = 50): ActivityRecord[] {

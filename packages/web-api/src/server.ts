@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, extname, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import Fastify, {
   type FastifyInstance,
@@ -21,7 +21,7 @@ import {
   isValidCalendarDate,
 } from '@screwllum/host';
 import type { JsonRecord } from './contract.js';
-import { loadContract, type ContractValidator } from './contract.js';
+import { findOpenApiContractPath, loadContract, type ContractValidator } from './contract.js';
 import {
   ApiProblem,
   assertAllowedQuery,
@@ -77,6 +77,34 @@ interface SseEvent {
   payload: unknown;
 }
 
+function parseOptionalPositiveInt(value: string | undefined, field: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^[1-9][0-9]*$/.test(value)) throw badRequest(`${field} 必须是正整数`, field);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw badRequest(`${field} 必须是正整数`, field);
+  }
+  return parsed;
+}
+
+function requirePositiveInt(value: string, field: string): number {
+  const parsed = parseOptionalPositiveInt(value, field);
+  if (parsed === undefined) throw badRequest(`${field} 必须是正整数`, field);
+  return parsed;
+}
+
+function assertDateRange(query: Record<string, string | undefined>): void {
+  for (const field of ['from', 'to'] as const) {
+    const value = query[field];
+    if (value !== undefined && !isValidCalendarDate(value)) {
+      throw badRequest(`${field} 必须是 YYYY-MM-DD 日期`, field);
+    }
+  }
+  if (query.from !== undefined && query.to !== undefined && query.to < query.from) {
+    throw badRequest('to 不得早于 from', 'to');
+  }
+}
+
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -107,6 +135,7 @@ export class WebApiService extends Service {
   readonly app: FastifyInstance;
   private readonly config: ResolvedWebApiConfig;
   private readonly contract: ContractValidator;
+  private readonly resultsContract: ContractValidator;
   private readonly streams = new Set<AbortController>();
   private started = false;
   private urlValue = '';
@@ -124,6 +153,9 @@ export class WebApiService extends Service {
       logger: config.logger ?? false,
     };
     this.contract = loadContract().validator;
+    this.resultsContract = loadContract(
+      join(dirname(findOpenApiContractPath()), 'openapi.results.yaml'),
+    ).validator;
     this.app = Fastify({
       logger: this.config.logger,
       genReqId: () => newRequestId(),
@@ -258,6 +290,20 @@ export class WebApiService extends Service {
       .send(data);
   }
 
+  private sendDownload(
+    reply: FastifyReply,
+    file: { name: string; mediaType: string; bytes: Buffer },
+  ): void {
+    const fallback = file.name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_') || 'download';
+    reply
+      .header(
+        'Content-Disposition',
+        `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      )
+      .type(file.mediaType)
+      .send(file.bytes);
+  }
+
   private isJsonRecord(value: unknown): value is JsonRecord {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
   }
@@ -273,6 +319,28 @@ export class WebApiService extends Service {
       );
     }
     const result = this.contract.validateSchema(schemaName, value);
+    if (!result.valid) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '请求字段校验失败',
+        false,
+        result.errors.slice(0, 8).map((issue) => ({
+          field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+          reason: issue.message,
+        })),
+      );
+    }
+    return value as T;
+  }
+
+  private validateResultsBody<T>(schemaName: string, value: unknown): T {
+    if (!this.isJsonRecord(value)) {
+      throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象', false, [
+        { field: 'body', reason: '必须是 JSON 对象' },
+      ]);
+    }
+    const result = this.resultsContract.validateSchema(schemaName, value);
     if (!result.valid) {
       throw new ApiProblem(
         422,
@@ -829,6 +897,334 @@ export class WebApiService extends Service {
       this.sendJson(reply, this.currentSnapshotMeta(), approval, 200);
     });
 
+    this.app.get('/api/tasks/:taskId/intents', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'round', 'nodeId', 'status', 'limit', 'cursor',
+      ]);
+      const taskId = this.pathParam(request, 'taskId');
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const round = parseOptionalPositiveInt(raw.round, 'round');
+      const nodeId = parseOptionalString(raw.nodeId, 'nodeId', 128);
+      const status = parseOptionalEnum(raw.status, 'status', [
+        'pending', 'ready', 'running', 'done', 'blocked', 'exhausted', 'failed', 'cancelled',
+      ] as const);
+      const limit = parseLimit(raw.limit);
+      const scope =
+        `intents|${taskId}|query=${text ?? ''}|round=${round ?? ''}|node=${nodeId ?? ''}` +
+        `|status=${status ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.listIntents(taskId, {
+          ...(text === undefined ? {} : { query: text }),
+          ...(round === undefined ? {} : { round }),
+          ...(nodeId === undefined ? {} : { nodeId }),
+          ...(status === undefined ? {} : { status }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(
+          scope,
+          offset,
+          limit,
+          snapshot.data.items.length,
+          snapshot.data.total,
+        ),
+      });
+    });
+
+    this.app.get('/api/tasks/:taskId/facts', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'round', 'nodeId', 'confidence', 'source', 'limit', 'cursor',
+      ]);
+      const taskId = this.pathParam(request, 'taskId');
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const round = parseOptionalPositiveInt(raw.round, 'round');
+      const nodeId = parseOptionalString(raw.nodeId, 'nodeId', 128);
+      const confidence = parseOptionalEnum(raw.confidence, 'confidence', [
+        'observed', 'inferred',
+      ] as const);
+      const source = parseOptionalEnum(raw.source, 'source', [
+        'target_response', 'tool_output', 'third_party_intel', 'operator_input', 'inference',
+      ] as const);
+      const limit = parseLimit(raw.limit);
+      const scope =
+        `facts|${taskId}|query=${text ?? ''}|round=${round ?? ''}|node=${nodeId ?? ''}` +
+        `|confidence=${confidence ?? ''}|source=${source ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.listFacts(taskId, {
+          ...(text === undefined ? {} : { query: text }),
+          ...(round === undefined ? {} : { round }),
+          ...(nodeId === undefined ? {} : { nodeId }),
+          ...(confidence === undefined ? {} : { confidence }),
+          ...(source === undefined ? {} : { source }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(
+          scope,
+          offset,
+          limit,
+          snapshot.data.items.length,
+          snapshot.data.total,
+        ),
+      });
+    });
+
+    this.app.get('/api/tasks/:taskId/activity', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'kind', 'from', 'to', 'limit', 'cursor',
+      ]);
+      const taskId = this.pathParam(request, 'taskId');
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const kind = parseOptionalEnum(raw.kind, 'kind', [
+        'task', 'node', 'approval', 'intent', 'evidence', 'finding', 'report', 'note',
+      ] as const);
+      assertDateRange(raw);
+      const limit = parseLimit(raw.limit);
+      const scope =
+        `activity|${taskId}|query=${text ?? ''}|kind=${kind ?? ''}` +
+        `|from=${raw.from ?? ''}|to=${raw.to ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.listActivity(taskId, {
+          ...(text === undefined ? {} : { query: text }),
+          ...(kind === undefined ? {} : { kind }),
+          ...(raw.from === undefined ? {} : { from: raw.from }),
+          ...(raw.to === undefined ? {} : { to: raw.to }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(
+          scope,
+          offset,
+          limit,
+          snapshot.data.items.length,
+          snapshot.data.total,
+        ),
+      });
+    });
+
+    this.app.get('/api/evidence', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'taskId', 'nodeId', 'findingId', 'starred', 'type', 'linked',
+        'from', 'to', 'limit', 'cursor',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const nodeId = parseOptionalString(raw.nodeId, 'nodeId', 128);
+      const findingId = parseOptionalString(raw.findingId, 'findingId', 128);
+      const starred = parseOptionalBoolean(raw.starred, 'starred');
+      const type = parseOptionalEnum(raw.type, 'type', [
+        'snapshot', 'document', 'log', 'structured',
+      ] as const);
+      const linked = parseOptionalBoolean(raw.linked, 'linked');
+      assertDateRange(raw);
+      const limit = parseLimit(raw.limit);
+      const scope =
+        `evidence|query=${text ?? ''}|task=${taskId ?? ''}|node=${nodeId ?? ''}` +
+        `|finding=${findingId ?? ''}|starred=${String(starred)}|type=${type ?? ''}` +
+        `|linked=${String(linked)}|from=${raw.from ?? ''}|to=${raw.to ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.listEvidence({
+          ...(text === undefined ? {} : { query: text }),
+          ...(taskId === undefined ? {} : { taskId }),
+          ...(nodeId === undefined ? {} : { nodeId }),
+          ...(findingId === undefined ? {} : { findingId }),
+          ...(starred === undefined ? {} : { starred }),
+          ...(type === undefined ? {} : { type }),
+          ...(linked === undefined ? {} : { linked }),
+          ...(raw.from === undefined ? {} : { from: raw.from }),
+          ...(raw.to === undefined ? {} : { to: raw.to }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(
+          scope,
+          offset,
+          limit,
+          snapshot.data.items.length,
+          snapshot.data.total,
+        ),
+      });
+    });
+
+    this.app.get('/api/evidence/:evidenceId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const evidenceId = this.pathParam(request, 'evidenceId');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.getEvidence(evidenceId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/evidence/:evidenceId/preview', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const evidenceId = this.pathParam(request, 'evidenceId');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.previewEvidence(evidenceId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/evidence/:evidenceId/file', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const evidenceId = this.pathParam(request, 'evidenceId');
+      const file = this.host.screwWebResults.readEvidenceFile(evidenceId);
+      this.sendDownload(reply, file);
+    });
+
+    this.app.get('/api/findings', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'taskId', 'evidenceId', 'severity', 'status', 'from', 'to', 'limit', 'cursor',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const evidenceId = parseOptionalString(raw.evidenceId, 'evidenceId', 128);
+      const severity = parseOptionalEnum(raw.severity, 'severity', [
+        'info', 'low', 'medium', 'high', 'critical',
+      ] as const);
+      const status = parseOptionalEnum(raw.status, 'status', [
+        'candidate', 'verified', 'rejected',
+      ] as const);
+      assertDateRange(raw);
+      const limit = parseLimit(raw.limit);
+      const scope =
+        `findings|query=${text ?? ''}|task=${taskId ?? ''}|evidence=${evidenceId ?? ''}` +
+        `|severity=${severity ?? ''}|status=${status ?? ''}` +
+        `|from=${raw.from ?? ''}|to=${raw.to ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.listFindings({
+          ...(text === undefined ? {} : { query: text }),
+          ...(taskId === undefined ? {} : { taskId }),
+          ...(evidenceId === undefined ? {} : { evidenceId }),
+          ...(severity === undefined ? {} : { severity }),
+          ...(status === undefined ? {} : { status }),
+          ...(raw.from === undefined ? {} : { from: raw.from }),
+          ...(raw.to === undefined ? {} : { to: raw.to }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(
+          scope,
+          offset,
+          limit,
+          snapshot.data.items.length,
+          snapshot.data.total,
+        ),
+        counts: snapshot.data.counts,
+      });
+    });
+
+    this.app.get('/api/findings/:findingId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const findingId = this.pathParam(request, 'findingId');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.getFinding(findingId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/findings/:findingId/reviews', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const findingId = this.pathParam(request, 'findingId');
+      const input = this.validateResultsBody<{
+        status: 'verified' | 'rejected';
+        note: string;
+        evidenceIds: string[];
+      }>('Verdict', request.body);
+      const key = this.idempotencyKey(request);
+      const finding = this.host.screwWebResults.reviewFinding(
+        findingId,
+        input,
+        request.headers['if-match'],
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), finding, 200);
+    });
+
+    this.app.get('/api/reports', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['query', 'taskId', 'stale', 'limit', 'cursor']);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const stale = parseOptionalBoolean(raw.stale, 'stale');
+      const limit = parseLimit(raw.limit);
+      const scope =
+        `reports|query=${text ?? ''}|task=${taskId ?? ''}|stale=${String(stale)}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.listReports({
+          ...(text === undefined ? {} : { query: text }),
+          ...(taskId === undefined ? {} : { taskId }),
+          ...(stale === undefined ? {} : { stale }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(
+          scope,
+          offset,
+          limit,
+          snapshot.data.items.length,
+          snapshot.data.total,
+        ),
+      });
+    });
+
+    this.app.post('/api/tasks/:taskId/reports', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const key = this.idempotencyKey(request);
+      const job = this.host.screwWebResults.generateReport(taskId, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), job, 202);
+    });
+
+    this.app.get('/api/report-jobs/:jobId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const jobId = this.pathParam(request, 'jobId');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.getReportJob(jobId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/reports/:reportId/versions/:version', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const reportId = this.pathParam(request, 'reportId');
+      const version = requirePositiveInt(this.pathParam(request, 'version'), 'version');
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebResults.getReport(reportId, version),
+      );
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/reports/:reportId/versions/:version/file', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['format']);
+      const format = parseOptionalEnum(raw.format, 'format', ['json', 'md'] as const);
+      if (format === undefined) throw badRequest('format 必填', 'format');
+      const reportId = this.pathParam(request, 'reportId');
+      const version = requirePositiveInt(this.pathParam(request, 'version'), 'version');
+      const file = this.host.screwWebResults.readReportFile(reportId, version, format);
+      this.sendDownload(reply, file);
+    });
+
     this.app.get('/api/events', async (request, reply) => {
       await this.handleEvents(request, reply);
     });
@@ -979,6 +1375,7 @@ export const WebApiPlugin: Plugin.Object<WebApiConfig> = {
     'screwWebBatchB',
     'screwWebM3',
     'screwWebM4',
+    'screwWebResults',
   ],
   async apply(ctx: Context, config: WebApiConfig = {}): Promise<void> {
     const service = new WebApiService(ctx, config);

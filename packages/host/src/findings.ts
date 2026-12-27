@@ -190,8 +190,9 @@ export class FindingService extends Service {
       const now = new Date().toISOString();
       const updated = this.findings.updateStatus(id, input.verdict, evidenceRefs, now);
       if (updated === undefined) throw new DomainValidationError(`Finding ${id} changed`);
+      const verificationId = newId('fver');
       this.findings.insertVerification({
-        id: newId('fver'),
+        id: verificationId,
         findingId: id,
         taskId: existing.taskId,
         verdict: input.verdict,
@@ -200,6 +201,9 @@ export class FindingService extends Service {
         verifiedBy,
         createdAt: now,
       });
+      this.host.screwStore.database
+        .prepare('UPDATE finding_verifications SET finding_version = ? WHERE id = ?')
+        .run(updated.revision, verificationId);
       this.host.screwStore.appendActivity({
         kind: input.verdict === 'verified' ? 'finding.verified' : 'finding.rejected',
         actor: verifiedBy,
