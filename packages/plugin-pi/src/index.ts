@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface, type Interface } from 'node:readline';
@@ -195,6 +195,10 @@ export class PiRuntimeService extends Service implements AgentRuntime {
     handler: AgentToolHandler,
     options: { signal?: AbortSignal; onEvent?: (event: ChatRuntimeEvent) => void } = {},
   ): ChatTurnHandle {
+    // Create the session directory before the worker starts. A turn can be
+    // aborted before the child process reaches its own mkdir, and callers may
+    // point sessionDir at a path that does not exist yet.
+    mkdirSync(request.sessionDir, { recursive: true });
     const runRequest: AgentRunRequest = {
       runId: `chat:${request.sessionId}:${request.turnId}`,
       role: 'operator',
