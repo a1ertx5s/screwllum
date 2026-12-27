@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHarness } from './scripted-harness.js';
 import { findOpenApiContractPath, loadContract } from '../src/index.js';
@@ -21,7 +21,8 @@ test('fresh install setup: status -> atomic complete -> needsSetup false, replay
   try {
     const { api, ctx } = h;
     const modelsPath = h.workspace.path('models.json');
-    writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
+    // A brand-new workspace has no pi directory at all. Setup must create it.
+    rmSync(dirname(modelsPath), { recursive: true, force: true });
     const before = await api('/api/setup/status');
     assert.equal(before.status, 200, before.body);
     assertValid('SetupStatus', before.body);

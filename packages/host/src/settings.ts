@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 import type {} from './contracts.js';
@@ -491,6 +492,7 @@ export class SettingsService extends Service {
       providers[provider.providerId] = raw;
     }
     doc.providers = providers;
+    mkdirSync(dirname(path), { recursive: true });
     const temporary = `${path}.tmp`;
     writeFileSync(temporary, JSON.stringify(doc, null, 2), { mode: 0o600 });
     renameSync(temporary, path);
