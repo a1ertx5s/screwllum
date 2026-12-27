@@ -2,7 +2,7 @@
 
 [开发计划](README.md) · [变更日志](CHANGELOG.md) · [MVP 清单](api/README.md) · [Batch A 交接](../../integration/web-mvp/batch-a-startup.md) · [Batch B 交接](../../integration/web-mvp/batch-b-create.md)
 
-**当前进度为 [6.6](#must-events)，已接入 30 / 30 个操作。** [6.5](#ui-parity) 记录共用界面，6.6 补充真实运行中可查看的事件明细。 真实模式包含 29 个 HTTP 操作和 1 个工作空间 SSE 订阅。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
+**当前进度为 [6.7](#chat-markdown)，已接入 30 / 30 个操作。** [6.5](#ui-parity) 记录共用界面，6.6 补充真实运行中可查看的事件明细，6.7 为 AI 回复增加 Markdown 排版。真实模式包含 29 个 HTTP 操作和 1 个工作空间 SSE 订阅。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
 
 ## 6.1 · Batch A 启动与只读查询
 
@@ -209,3 +209,22 @@ pnpm --dir screwllum-ui test:live
 - [专项单测](../../../screwllum-ui/tests/live-execution.test.ts)覆盖同版和旧版事件、任务与节点不一致、版本跳号、缓存上限、重置、跨任务隔离和合并刷新。同一窗口内的意图、事实及 90 帧非连续预算只触发一次当前任务的执行查询。
 - 已检查 3840 的真实构建。只读访问任务列表、任务详情和会话，1440 和 390 像素宽度下详情没有横向溢出。页面切换期间保持一条 SSE 连接。未修改现有任务、启动真实模型或重启后端。
 - `pnpm api:check`、`pnpm typecheck`、`pnpm test`（60 项）、`pnpm test:e2e`（73 项）、`pnpm test:live`（7 组）与两种模式构建均通过。模拟构建输出至临时目录，真实构建由 3840 托管。
+
+<a id="chat-markdown"></a>
+
+## 6.7 · AI 对话 Markdown 排版
+
+2026-12-27 完成。模拟与真实模式共用[消息渲染组件](../../../screwllum-ui/src/components/MessageMarkdown.tsx)和[样式](../../../screwllum-ui/src/styles/message-markdown.css)。沿用现有消息正文和 SSE 增量，无需迁移历史记录或修改后端。
+
+### 显示规则
+
+- 会话页与任务内的 Pi 对话在接收增量时就开始排版，刷新后历史回复也按相同规则显示。Pi、Planner 和 Worker 的只读节点消息保留原有的记录入口。用户消息、输入框和系统提示保留原文。
+- 支持标题、强调、删除线、列表、只读任务清单、引用、表格、行内代码和代码块。只在生成完成后对标明语言的常见代码块高亮。未识别的语言按普通代码显示。点击“复制”保留缩进与换行，若浏览器不允许写入剪贴板，选中代码并提示手动复制。
+- 长代码与宽表格在各自区域横向滚动。跳过原始 HTML，图片只显示替代文字。仅 HTTP 和 HTTPS 链接可点击，在新标签页打开。
+
+### 验收
+
+- [组件测试](../../../screwllum-ui/tests/message-markdown.test.ts)覆盖流式未闭合代码块、完成后高亮、未知语言与链接和 HTML 处理。[Batch C 浏览器测试](../../../screwllum-ui/tests/batch-c.mjs)在隔离工作区使用真实 HTTP、SSE 和脚本化回复。验证同一条消息在会话、刷新后的历史、390 像素窄屏和任务对话中的排版，核对复制内容，确认未自动请求外部图片。
+- 在 3840 的真实构建只读检查已有会话，2 条历史 AI 回复使用新组件，1440 和 390 像素宽度下页面与消息列表均无横向溢出，全程保持一条 SSE 连接。未向现有会话发送消息或调用模型。
+- 历史翻页测试改为滚到顶部后检查上一页内容、总数与去重，避免自动加载完成后继续点击已消失的按钮。原有并发任务单测首轮出现一次消息顺序差异，单独及全量复测通过，未改动任务执行逻辑。
+- `pnpm api:check`、`pnpm typecheck`、`pnpm test`（63 项）、`pnpm test:e2e`（73 项）、`pnpm test:live`（8 组）及两种模式构建通过。模拟构建输出到临时目录，3840 托管真实构建。

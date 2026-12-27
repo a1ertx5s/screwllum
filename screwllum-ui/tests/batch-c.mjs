@@ -133,7 +133,12 @@ test(
     }
     await visit(path)
     await expect(log).toContainText('历史记录 10')
-    await button('查看更早消息').click()
+    await expect(button('查看更早消息')).toBeEnabled()
+    // Scrolling the button into view already loads the previous page. Once
+    // the last page arrives it disappears before a pointer click can finish.
+    await log.evaluate((el) => {
+      el.scrollTop = 0
+    })
     await expect(log).toContainText('请查看附件清单')
     const ids = await log.locator('article').evaluateAll((els) => els.map((el) => el.dataset.message))
     assert.equal(ids.length, new Set(ids).size)
@@ -217,3 +222,87 @@ test(
     assert.deepEqual(errors, [])
   },
 )
+
+test('Batch C · Markdown replies in session history and task chat', { timeout: 60000 }, async (t) => {
+  const code = 'const documents = ["清单", "说明"];\n  console.log(documents.join("，"));'
+  const reply = [
+    '## 归档进度',
+    '',
+    '已经核对 **两份文档**，详情见 [说明](https://example.test/guide)。',
+    '',
+    '- [x] 目录',
+    '- [ ] 正文',
+    '',
+    '> 请保留 `.md` 源文件。',
+    '',
+    '| 文件 | 版本 | 负责人 | 复核状态 |',
+    '| --- | ---: | --- | --- |',
+    '| 清单 | 2 | 文档组 | ~~待定~~ 已通过 |',
+    '',
+    '```js',
+    code,
+    '```',
+    '',
+    '![示例图](https://example.test/pixel.png) [禁用链接](javascript:alert%281%29)',
+    '',
+    '<img src="https://example.test/raw" onerror="alert(1)">',
+  ].join('\n')
+  const { h, page, button, label, visit, requests, errors, shot } = await openLive(t, {
+    chatScripts: [{ deltas: ['## 归', '档进度\n\n已经核对 **两份', '文档**'], final: reply }],
+  })
+  const room = await createSession(h, 'formatting')
+  const { taskId } = await createTask(h, room, 'formatting')
+  const external = []
+  await page.route('https://example.test/**', (route) => {
+    external.push(route.request().url())
+    return route.abort()
+  })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text) => {
+          window.copied = text
+        },
+      },
+    })
+  })
+  await visit('sessions/' + room + '?task=' + taskId)
+  await label('发送给 Pi').fill('核对 **两份文档**')
+  await button('发送消息').click()
+  const log = page.getByRole('log', { name: 'Pi 消息' })
+  const body = log.locator('.assistant .message-markdown')
+  await expect(log.locator('.user p')).toHaveText('核对 **两份文档**')
+  await expect(body.getByRole('heading', { level: 2 })).toHaveText('归档进度')
+  await expect(body.locator('strong')).toHaveText('两份文档')
+  await expect(body.locator('li input:disabled')).toHaveCount(2)
+  await expect(body.locator('blockquote code')).toHaveText('.md')
+  await expect(body.locator('table td del')).toHaveText('待定')
+  await expect(body.locator('img,script,iframe')).toHaveCount(0)
+  await expect(body.locator('a')).toHaveCount(1)
+  await expect(body.locator('a')).toHaveAttribute('rel', /noopener/)
+  await expect(body.locator('a')).toHaveAttribute('href', 'https://example.test/guide')
+  await expect(body.locator('pre code')).toHaveText(code)
+  await expect(body.locator('pre .hljs-keyword')).toHaveText('const')
+  await expect(body.locator('.md-code .truncate')).toHaveText('js')
+  await body.getByRole('button', { name: '复制代码' }).click()
+  await expect(body).toContainText('已复制')
+  assert.equal(await page.evaluate(() => window.copied), code)
+  await shot('markdown-room')
+  await page.reload()
+  await expect(body.locator('table')).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(body.locator('pre')).toBeVisible()
+  const fits = () =>
+    log.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && document.body.scrollWidth <= innerWidth)
+  assert(await fits())
+  await shot('markdown-phone')
+  await page.setViewportSize({ width: 1440, height: 940 })
+  await visit('tasks/' + taskId + '?chat=1')
+  await expect(body.locator('table')).toBeVisible()
+  await expect(body.locator('pre code')).toHaveText(code)
+  assert(await fits())
+  await shot('markdown-task')
+  assert.equal(requests.filter((r) => r.method() === 'POST' && r.url().endsWith('/messages')).length, 1)
+  assert.deepEqual(external, [])
+  assert.deepEqual(errors, [])
+})

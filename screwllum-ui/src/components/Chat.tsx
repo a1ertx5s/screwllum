@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useHistory } from '../api/history'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useDrafts, draftValue, addCitation, importLiveDraft, type Draft } from '../api/drafts'
+import { MessageMarkdown } from './MessageMarkdown'
 import { KnowledgePicker, RevisionDialog } from './Knowledge'
 import { useDocuments, useSettings } from '../api/workspace'
 import { Generating, recoverBusy, RetryReply, useTurnCommands } from './TurnControls'
@@ -334,9 +335,12 @@ export function Chat({
                   {parent?.text.slice(0, 100) ?? '引用的历史消息'}
                 </button>
               )}
-              {(m.text || streaming) && (
-                <p className={streaming ? 'live-reply' : undefined}>{m.text || '正在整理回复…'}</p>
-              )}
+              {(m.text || streaming) &&
+                (m.role === 'assistant' ? (
+                  <MessageMarkdown text={m.text || '正在整理回复…'} streaming={streaming} />
+                ) : (
+                  <p>{m.text}</p>
+                ))}
               {streaming && <Generating message={m} canInterrupt={!readOnly && online} />}
               {m.citations.map((c) => (
                 <button className="cite-ref" key={c.documentId} onClick={() => openOriginal(c)}>

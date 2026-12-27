@@ -76,7 +76,9 @@
 .chat .stop-turn:hover {
   background: #244dc2;
 }
-.message .live-reply::after {
+.live-reply > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.live-reply > :is(ul, ol):last-child > li:last-child::after,
+.live-reply > blockquote:last-child > p:last-child::after {
   content: '';
   display: inline-block;
   height: 1.1em;

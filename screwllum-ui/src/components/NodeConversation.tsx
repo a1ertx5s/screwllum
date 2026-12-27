@@ -16,6 +16,7 @@ import {
   MessageSquareText,
 } from 'lucide-react'
 import { web, mockMode, unwrap, type S } from '../api/client'
+import { MessageMarkdown } from './MessageMarkdown'
 import { StreamWarning } from './StreamStatus'
 import { clock, Pi, QueryState } from './ui/common'
 import { SwitchGroup } from './ui/SwitchGroup'
@@ -134,7 +135,7 @@ function Message({
           {time}
         </div>
         <div className="process-bubble">
-          {event.summary}
+          <MessageMarkdown text={event.summary} />
           {event.links.map((r) => (
             <Reference key={r.type + r.id} record={r} open={openRecord} node={node} />
           ))}

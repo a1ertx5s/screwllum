@@ -2,7 +2,9 @@
 
 [独立前端](../../../screwllum-ui/README.md) · [第六阶段](phase-6.md) · [第五阶段](phase-5.md) · [4.2 页面还原](phase-4.2.md) · [4.1 动效记录](phase-4.md#41-阶段动效验收) · [第四阶段记录](phase-4.md) · [第三阶段记录](phase-3.md) · [HTML 原型](../../prototypes/task.html) · [第一阶段验收](phase-1.md) · [第二阶段验收](phase-2.md) · [Web API 接口清单](api/README.md) · [变更日志](CHANGELOG.md)
 
-**第六阶段 · 6.6 已完成，真实模式接入 M5 五种事件**
+**第六阶段 · 6.7 · AI 对话 Markdown 排版**
+
+[会话页](http://127.0.0.1:3840/#/sessions)、任务内 Pi 对话和只读节点消息支持 Markdown。用户输入保留原文。见[显示规则与验证记录](phase-6.md#chat-markdown)。
 
 会话焦点、执行意图、事实、预算与活动已完成[专项联调](phase-6.md#must-events)。任务详情可查看本页收到的实时记录，每个任务每类最多 100 条。重新加载后统计与预算从服务端恢复，明细从新事件开始。
 
@@ -19,6 +21,7 @@
 | 6.4 已完成 | Batch D 后台执行与审批 | [TSK-06～09、EXE-01～02、APR-01～03](phase-6.md#batch-d) · [浏览器测试](../../../screwllum-ui/tests/batch-d.mjs) |
 | 6.5 已完成 | 一套 UI、两套数据源 | [页面、功能边界与回归](phase-6.md#ui-parity) · [统一路由](../../../screwllum-ui/src/App.tsx) · [消息适配](../../../screwllum-ui/src/api/history.ts) |
 | 6.6 已完成 | M5 五种 MUST 事件、按任务合并刷新与实时明细 | [后端交接](../../integration/web-mvp/frontend-must-events-adaptation.md) · [联调记录](phase-6.md#must-events) · [浏览器回归](../../../screwllum-ui/tests/batch-m5.mjs) |
+| 6.7 已完成 | AI 回复 Markdown 排版、表格、代码高亮与复制 | [渲染组件](../../../screwllum-ui/src/components/MessageMarkdown.tsx) · [联调记录](phase-6.md#chat-markdown) |
 | 持续验证 | 多会话并发、双任务执行与断线恢复 | 已验证会话占用、双草稿、跨标签同步、回执丢失、审批竞争和 SSE 恢复。真实模型驱动任务、执行中重启及双任务并发仍待专项验收 |
 
 **第五阶段 · 实时交互已完成前端模拟验收**
