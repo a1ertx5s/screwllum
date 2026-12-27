@@ -718,6 +718,32 @@ const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX evidence_starred_idx ON evidence (starred);
     `,
   },
+  {
+    version: 17,
+    name: 'notification_read_state',
+    sql: `
+      CREATE TABLE notification_reads (
+        notification_id TEXT PRIMARY KEY,
+        read_at TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 2
+      );
+    `,
+  },
+  {
+    version: 18,
+    name: 'engagement_change_history',
+    sql: `
+      CREATE TABLE engagement_changes (
+        engagement_id TEXT NOT NULL REFERENCES engagements(id) ON DELETE RESTRICT,
+        version INTEGER NOT NULL,
+        action TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        PRIMARY KEY (engagement_id, version)
+      );
+    `,
+  },
 ];
 
 /**

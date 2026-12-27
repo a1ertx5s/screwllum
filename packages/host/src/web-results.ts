@@ -285,6 +285,14 @@ export class WebResultsService extends Service {
     };
   }
 
+  getIntent(taskId: string, intentId: string): NonNullable<ReturnType<typeof presentIntent>> {
+    const row = this.db()
+      .prepare('SELECT id FROM intents WHERE id = ? AND task_id = ?')
+      .get(intentId, taskId) as { id: string } | undefined;
+    if (row === undefined) throw webNotFound(`Intent not found: ${intentId}`);
+    return presentIntent(this.db(), row.id) as NonNullable<ReturnType<typeof presentIntent>>;
+  }
+
   listFacts(
     taskId: string,
     query: Query,
@@ -328,6 +336,52 @@ export class WebResultsService extends Service {
       items: rows.map((row) => presentFact(db, row.id)).filter((item) => item !== undefined),
       total,
     };
+  }
+
+  getFact(taskId: string, factId: string): NonNullable<ReturnType<typeof presentFact>> {
+    const row = this.db()
+      .prepare('SELECT id FROM facts WHERE id = ? AND task_id = ?')
+      .get(factId, taskId) as { id: string } | undefined;
+    if (row === undefined) throw webNotFound(`Fact not found: ${factId}`);
+    return presentFact(this.db(), row.id) as NonNullable<ReturnType<typeof presentFact>>;
+  }
+
+  addTaskNote(
+    taskId: string,
+    text: string,
+    idempotencyKey: string,
+  ): ReturnType<typeof presentActivity> {
+    if (text.trim() === '') {
+      throw webValidationFailed([{ field: 'text', reason: '备注不能为空' }]);
+    }
+    const result = this.idempotent(
+      `POST /api/tasks/${taskId}/notes|${idempotencyKey}`,
+      webRequestHash({ text }),
+      () => {
+        this.requireTask(taskId);
+        const record = this.host.screwStore.appendActivity({
+          kind: 'note',
+          actor: 'operator',
+          taskId,
+          message: text,
+        });
+        const row = this.db()
+          .prepare(
+            'SELECT id, occurred_at, kind, actor, task_id, message, event_id FROM activity WHERE id = ?',
+          )
+          .get(record.id) as {
+          id: number;
+          occurred_at: string;
+          kind: string;
+          actor: string;
+          task_id: string | null;
+          message: string;
+          event_id: string | null;
+        };
+        return { statusCode: 201, body: presentActivity(row) };
+      },
+    );
+    return result.body;
   }
 
   listActivity(

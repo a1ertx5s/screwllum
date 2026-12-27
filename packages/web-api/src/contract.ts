@@ -28,6 +28,10 @@ export const WEB_RESULTS_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/opena
 export const WEB_OPS_CONTRACT_VERSION = '0.5.0-ops.1';
 export const WEB_OPS_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.ops.yaml';
 
+/** Cumulative draft completing the remaining session, authorization, knowledge and settings operations. */
+export const WEB_COMPLETE_CONTRACT_VERSION = '0.6.0-complete.1';
+export const WEB_COMPLETE_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.complete.yaml';
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface OpenApiInfo {

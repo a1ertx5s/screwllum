@@ -48,6 +48,15 @@ const PREVIEW_TEXT_EXTENSIONS = new Set([
   '.html', '.htm', '.css', '.sql', '.toml',
 ]);
 
+function parseWebVersion(value: unknown): number {
+  if (typeof value !== 'string' || !/^"[1-9][0-9]*"$/.test(value)) {
+    throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 必须是带双引号的十进制正整数', {
+      fields: [{ field: 'If-Match', reason: '格式应为 "3"' }],
+    });
+  }
+  return Number(value.slice(1, -1));
+}
+
 export interface NewSessionBody {
   title?: string;
   approvalMode?: string;
@@ -281,6 +290,117 @@ export class WebBatchBService extends Service {
     });
   }
 
+  updateSession(
+    sessionId: string,
+    input: { title?: string; pinned?: boolean; state?: 'open' | 'archived' },
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): SessionView {
+    const expected = parseWebVersion(ifMatch);
+    if (input.title === undefined && input.pinned === undefined && input.state === undefined) {
+      throw webValidationFailed([{ field: 'body', reason: '至少需要一项修改' }]);
+    }
+    if (input.title !== undefined && input.title.trim() === '') {
+      throw webValidationFailed([{ field: 'title', reason: '会话标题不能为空' }]);
+    }
+    const result = this.idempotent(
+      `PATCH /api/sessions/${sessionId}|${idempotencyKey}`,
+      webRequestHash({ ifMatch: expected, input }),
+      () => {
+        const db = this.host.screwStore.database;
+        const current = this.host.screwChatSessions.getSession(sessionId);
+        if (current === undefined) throw webNotFound(`Session not found: ${sessionId}`);
+        if (current.version !== expected) {
+          throw new WebApplicationError(412, 'VERSION_CONFLICT', '会话版本已变化，请重新读取', {
+            extras: { currentVersion: current.version },
+          });
+        }
+        const now = new Date().toISOString();
+        const title = input.title === undefined ? current.title : input.title.trim();
+        const pinned = input.pinned === undefined ? current.pinned : input.pinned;
+        const state = input.state === undefined ? current.status : input.state;
+        const archivedAt =
+          state === 'archived'
+            ? current.status === 'archived'
+              ? current.archivedAt
+              : now
+            : null;
+        db.prepare(
+          `UPDATE chat_sessions
+           SET title = ?, pinned = ?, status = ?, archived_at = ?, updated_at = ?, version = version + 1
+           WHERE id = ? AND version = ?`,
+        ).run(title, pinned ? 1 : 0, state, archivedAt, now, sessionId, expected);
+        const updated = this.host.screwChatSessions.getSession(sessionId);
+        if (updated === undefined) throw webNotFound(`Session not found: ${sessionId}`);
+        const view = presentSession(db, updated);
+        this.host.screwEvents.append({
+          type: 'session.updated',
+          sessionId,
+          payload: view as unknown as JsonValue,
+        });
+        return { statusCode: 200, body: view };
+      },
+    );
+    return result.body;
+  }
+
+  bindAttachment(
+    sessionId: string,
+    attachmentId: string,
+    input: { taskIds: string[] },
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): AttachmentView {
+    const expected = parseWebVersion(ifMatch);
+    if (new Set(input.taskIds).size !== input.taskIds.length) {
+      throw webValidationFailed([{ field: 'taskIds', reason: 'taskIds 不可重复' }]);
+    }
+    const result = this.idempotent(
+      `PUT /api/sessions/${sessionId}/attachments/${attachmentId}/tasks|${idempotencyKey}`,
+      webRequestHash({ ifMatch: expected, taskIds: input.taskIds }),
+      () => {
+        const db = this.host.screwStore.database;
+        if (this.host.screwChatSessions.getSession(sessionId) === undefined) {
+          throw webNotFound(`Session not found: ${sessionId}`);
+        }
+        const row = this.getArtifactRow(attachmentId);
+        if (row === undefined || row.session_id !== sessionId) {
+          throw webNotFound(`Attachment not found: ${attachmentId}`);
+        }
+        const currentVersion = Math.max(1, row.version ?? 1);
+        if (currentVersion !== expected) {
+          throw new WebApplicationError(412, 'VERSION_CONFLICT', '附件版本已变化，请重新读取', {
+            extras: { currentVersion },
+          });
+        }
+        for (const taskId of input.taskIds) {
+          if (!this.host.screwChatSessions.sessionHasTask(sessionId, taskId)) {
+            throw webReferenceInvalid('taskIds', `任务不属于该会话：${taskId}`);
+          }
+        }
+        const now = new Date().toISOString();
+        db.prepare('DELETE FROM artifact_tasks WHERE artifact_id = ?').run(attachmentId);
+        const insert = db.prepare(
+          'INSERT INTO artifact_tasks (artifact_id, task_id, created_at) VALUES (?, ?, ?)',
+        );
+        for (const taskId of input.taskIds) insert.run(attachmentId, taskId, now);
+        db.prepare(
+          'UPDATE artifacts SET task_id = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND session_id = ?',
+        ).run(input.taskIds[0] ?? null, attachmentId, sessionId);
+        const updated = this.getArtifactRow(attachmentId);
+        if (updated === undefined) throw new Error(`Attachment row missing: ${attachmentId}`);
+        const view = attachmentView(db, updated);
+        this.host.screwEvents.append({
+          type: 'attachment.updated',
+          sessionId,
+          payload: view as unknown as JsonValue,
+        });
+        return { statusCode: 200, body: view };
+      },
+    );
+    return result.body;
+  }
+
   getSessionDetail(sessionId: string): {
     session: SessionView;
     tasks: TaskView[];
@@ -350,8 +470,224 @@ export class WebBatchBService extends Service {
       );
       const row = this.getBusinessEngagementRow(created.id);
       if (row === undefined) throw new Error(`Engagement row missing after create: ${created.id}`);
+      this.recordEngagementChange(db, created.id, 'created', 'operator', row.updated_at);
       return { statusCode: 201, body: presentBusinessEngagement(db, row) };
     });
+  }
+
+  private recordEngagementChange(
+    db: any,
+    engagementId: string,
+    action: 'created' | 'edited' | 'disabled' | 'enabled',
+    actor: string,
+    occurredAt: string,
+  ): void {
+    const row = this.getBusinessEngagementRow(engagementId);
+    if (row === undefined) return;
+    const snapshot = presentBusinessEngagement(db, row, new Date(occurredAt));
+    db.prepare(
+      `INSERT OR REPLACE INTO engagement_changes
+        (engagement_id, version, action, actor, snapshot_json, occurred_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(engagementId, snapshot.version, action, actor, JSON.stringify(snapshot), occurredAt);
+  }
+
+  listEngagements(query: {
+    query?: string; status?: 'scheduled' | 'active' | 'expiring' | 'expired' | 'disabled';
+    from?: string; to?: string; limit?: number; offset?: number;
+  }): { items: EngagementView[]; total: number } {
+    const db = this.host.screwStore.database;
+    const rows = db.prepare('SELECT * FROM engagements').all() as unknown as BusinessEngagementRow[];
+    const needle = query.query?.trim().toLowerCase() ?? '';
+    let views = rows.map((row) => presentBusinessEngagement(db, row));
+    if (needle !== '') {
+      views = views.filter((view, index) => {
+        const row = rows[index] as BusinessEngagementRow;
+        return [view.engagementId, view.name, view.scope, view.owner, row.target ?? '', row.note ?? '']
+          .some((value) => value.toLowerCase().includes(needle));
+      });
+    }
+    if (query.status !== undefined) views = views.filter((view) => view.status === query.status);
+    if (query.from !== undefined) views = views.filter((view) => view.validTo >= query.from!);
+    if (query.to !== undefined) views = views.filter((view) => view.validFrom <= query.to!);
+    views.sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt) || a.engagementId.localeCompare(b.engagementId),
+    );
+    const total = views.length;
+    const limit = Math.max(1, Math.min(100, Math.trunc(query.limit ?? 20)));
+    const offset = Math.max(0, Math.trunc(query.offset ?? 0));
+    return { items: views.slice(offset, offset + limit), total };
+  }
+
+  getEngagementDetail(engagementId: string): EngagementView {
+    const row = this.getBusinessEngagementRow(engagementId);
+    if (row === undefined) throw webNotFound(`Engagement not found: ${engagementId}`);
+    return presentBusinessEngagement(this.host.screwStore.database, row);
+  }
+
+  private normalizeEngagementInput(input: BusinessEngagementInput): BusinessEngagementInput {
+    validateBusinessDates(input);
+    const normalized: BusinessEngagementInput = {
+      ...input,
+      name: input.name.trim(),
+      owner: input.owner.trim(),
+      scope: input.scope.trim(),
+      exclusions: input.exclusions.map((item) => item.trim()),
+      ...(input.target === undefined ? {} : { target: input.target.trim() }),
+      ...(input.note === undefined ? {} : { note: input.note.trim() }),
+    };
+    const missing = [
+      ...(normalized.name === '' ? [{ field: 'name', reason: '名称不能为空' }] : []),
+      ...(normalized.owner === '' ? [{ field: 'owner', reason: '负责人不能为空' }] : []),
+      ...(normalized.scope === '' ? [{ field: 'scope', reason: '范围不能为空' }] : []),
+      ...(normalized.exclusions.some((item) => item === '')
+        ? [{ field: 'exclusions', reason: '排除项不能为空' }]
+        : []),
+    ];
+    if (normalized.target !== undefined && normalized.target === '') {
+      missing.push({ field: 'target', reason: '目标不能为空' });
+    }
+    if (normalized.note !== undefined && normalized.note === '') {
+      missing.push({ field: 'note', reason: '说明不能为空' });
+    }
+    if (missing.length > 0) throw webValidationFailed(missing);
+    return normalized;
+  }
+
+  updateEngagement(
+    engagementId: string,
+    input: BusinessEngagementInput,
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): EngagementView {
+    const expected = parseWebVersion(ifMatch);
+    const result = this.idempotent(
+      `PUT /api/engagements/${engagementId}|${idempotencyKey}`,
+      webRequestHash({ ifMatch: expected, input }),
+      () => {
+        const db = this.host.screwStore.database;
+        const row = this.getBusinessEngagementRow(engagementId);
+        if (row === undefined) throw webNotFound(`Engagement not found: ${engagementId}`);
+        if (row.version !== expected) {
+          throw new WebApplicationError(412, 'VERSION_CONFLICT', '业务授权版本已变化，请重新读取', {
+            extras: { currentVersion: row.version },
+          });
+        }
+        const normalized = this.normalizeEngagementInput(input);
+        const compiled = compileBusinessEngagement(normalized);
+        const now = new Date().toISOString();
+        db.prepare(
+          `UPDATE engagements
+           SET name = ?, authorization_ref = ?, allowed_risks_json = ?, auto_approve_risks_json = ?,
+               allowed_capabilities_json = ?, not_before = ?, not_after = ?, allow_json = ?, deny_json = ?,
+               ports_json = ?, owner = ?, scope = ?, exclusions_json = ?, valid_from = ?, valid_to = ?,
+               policy = ?, target = ?, note = ?, scope_version = scope_version + 1,
+               version = version + 1, updated_at = ?
+           WHERE id = ? AND version = ?`,
+        ).run(
+          normalized.name,
+          compiled.authorizationRef,
+          JSON.stringify(compiled.allowedRisks),
+          JSON.stringify(compiled.autoApproveRisks),
+          JSON.stringify(compiled.allowedCapabilities),
+          compiled.notBefore ?? null,
+          compiled.notAfter ?? null,
+          JSON.stringify(compiled.allow),
+          JSON.stringify(compiled.deny),
+          compiled.ports === undefined ? null : JSON.stringify(compiled.ports),
+          normalized.owner,
+          normalized.scope,
+          JSON.stringify(normalized.exclusions),
+          normalized.validFrom,
+          normalized.validTo,
+          normalized.policy,
+          normalized.target ?? null,
+          normalized.note ?? null,
+          now,
+          engagementId,
+          expected,
+        );
+        const updated = this.getBusinessEngagementRow(engagementId);
+        if (updated === undefined) throw webNotFound(`Engagement not found: ${engagementId}`);
+        const view = presentBusinessEngagement(db, updated, new Date(now));
+        this.recordEngagementChange(db, engagementId, 'edited', 'operator', now);
+        this.host.screwEvents.append({ type: 'engagement.updated', payload: view as unknown as JsonValue });
+        return { statusCode: 200, body: view };
+      },
+    );
+    return result.body;
+  }
+
+  setEngagementEnabled(
+    engagementId: string,
+    enabled: boolean,
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): EngagementView {
+    const expected = parseWebVersion(ifMatch);
+    const result = this.idempotent(
+      `PUT /api/engagements/${engagementId}/enabled|${idempotencyKey}`,
+      webRequestHash({ ifMatch: expected, enabled }),
+      () => {
+        const db = this.host.screwStore.database;
+        const row = this.getBusinessEngagementRow(engagementId);
+        if (row === undefined) throw webNotFound(`Engagement not found: ${engagementId}`);
+        if (row.version !== expected) {
+          throw new WebApplicationError(412, 'VERSION_CONFLICT', '业务授权版本已变化，请重新读取', {
+            extras: { currentVersion: row.version },
+          });
+        }
+        const current = row.enabled === 1;
+        if (current === enabled) {
+          return { statusCode: 200, body: presentBusinessEngagement(db, row) };
+        }
+        const now = new Date().toISOString();
+        db.prepare(
+          `UPDATE engagements SET enabled = ?, status = ?, version = version + 1, updated_at = ?
+           WHERE id = ? AND version = ?`,
+        ).run(enabled ? 1 : 0, enabled ? 'active' : 'closed', now, engagementId, expected);
+        const updated = this.getBusinessEngagementRow(engagementId);
+        if (updated === undefined) throw webNotFound(`Engagement not found: ${engagementId}`);
+        const view = presentBusinessEngagement(db, updated, new Date(now));
+        this.recordEngagementChange(db, engagementId, enabled ? 'enabled' : 'disabled', 'operator', now);
+        this.host.screwEvents.append({ type: 'engagement.updated', payload: view as unknown as JsonValue });
+        return { statusCode: 200, body: view };
+      },
+    );
+    return result.body;
+  }
+
+  listEngagementHistory(
+    engagementId: string,
+    limit: number,
+    offset: number,
+  ): { items: unknown[]; total: number } {
+    const db = this.host.screwStore.database;
+    if (this.getBusinessEngagementRow(engagementId) === undefined) {
+      throw webNotFound(`Engagement not found: ${engagementId}`);
+    }
+    const total = (db.prepare('SELECT COUNT(*) AS count FROM engagement_changes WHERE engagement_id = ?')
+      .get(engagementId) as { count: number }).count;
+    const rows = db
+      .prepare(
+        `SELECT snapshot_json, action, actor, occurred_at FROM engagement_changes
+         WHERE engagement_id = ? ORDER BY version DESC LIMIT ? OFFSET ?`,
+      )
+      .all(engagementId, Math.max(1, Math.min(100, limit)), Math.max(0, offset)) as Array<{
+      snapshot_json: string;
+      action: string;
+      actor: string;
+      occurred_at: string;
+    }>;
+    return {
+      items: rows.map((row) => ({
+        snapshot: JSON.parse(row.snapshot_json) as unknown,
+        action: row.action,
+        actor: row.actor,
+        occurredAt: row.occurred_at,
+      })),
+      total,
+    };
   }
 
   private getBusinessEngagementRow(id: string): BusinessEngagementRow | undefined {

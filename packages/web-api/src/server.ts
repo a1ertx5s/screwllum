@@ -138,6 +138,7 @@ export class WebApiService extends Service {
   private readonly contract: ContractValidator;
   private readonly resultsContract: ContractValidator;
   private readonly opsContract: ContractValidator;
+  private readonly completeContract: ContractValidator;
   private readonly streams = new Set<AbortController>();
   private started = false;
   private urlValue = '';
@@ -160,6 +161,9 @@ export class WebApiService extends Service {
     ).validator;
     this.opsContract = loadContract(
       join(dirname(findOpenApiContractPath()), 'openapi.ops.yaml'),
+    ).validator;
+    this.completeContract = loadContract(
+      join(dirname(findOpenApiContractPath()), 'openapi.complete.yaml'),
     ).validator;
     this.app = Fastify({
       logger: this.config.logger,
@@ -383,6 +387,28 @@ export class WebApiService extends Service {
     return value as T;
   }
 
+  private validateCompleteBody<T>(schemaName: string, value: unknown): T {
+    if (!this.isJsonRecord(value)) {
+      throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象', false, [
+        { field: 'body', reason: '必须是 JSON 对象' },
+      ]);
+    }
+    const result = this.completeContract.validateSchema(schemaName, value);
+    if (!result.valid) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '请求字段校验失败',
+        false,
+        result.errors.slice(0, 8).map((issue) => ({
+          field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+          reason: issue.message,
+        })),
+      );
+    }
+    return value as T;
+  }
+
   private idempotencyKey(request: FastifyRequest): string {
     const raw = request.headers['idempotency-key'];
     if (Array.isArray(raw)) throw badRequest('Idempotency-Key must be a single value', 'Idempotency-Key');
@@ -518,6 +544,54 @@ export class WebApiService extends Service {
       this.sendJson(reply, { cursor: snapshot.cursor, asOf: snapshot.dashboard.asOf }, snapshot.dashboard);
     });
 
+    this.app.get('/api/dashboard/trend', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['days']);
+      const days = parseOptionalEnum(raw.days, 'days', ['7', '14'] as const) ?? '7';
+      const snapshot = this.snapshot(() =>
+        this.host.screwWorkspace.trend(Number(days) as 7 | 14),
+      );
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.get('/api/dashboard/todos', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['kind', 'limit', 'cursor']);
+      const kind = parseOptionalEnum(raw.kind, 'kind', ['approval', 'finding', 'expiry'] as const);
+      const limit = parseLimit(raw.limit);
+      const scope = `todos|kind=${kind ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() => {
+        const all = this.host.screwWorkspace.listTodos(kind);
+        return { items: all.slice(offset, offset + limit), total: all.length };
+      });
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.get('/api/search', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['query', 'type', 'limit', 'cursor']);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      if (text === undefined) throw badRequest('query 必填', 'query');
+      const type = parseOptionalEnum(raw.type, 'type', [
+        'session', 'task', 'engagement', 'approval', 'evidence', 'finding', 'document',
+        'node', 'fact', 'report', 'settings',
+      ] as const);
+      const limit = parseLimit(raw.limit);
+      const scope = `search|query=${text}|type=${type ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() => {
+        const all = this.host.screwWorkspace.searchWorkspace(text, type);
+        return { items: all.slice(offset, offset + limit), total: all.length };
+      });
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
     this.app.get('/api/settings', async (request, reply) => {
       assertAllowedQuery(request.query, []);
       const snapshot = this.snapshot(() => this.host.screwSettings.snapshot());
@@ -546,6 +620,14 @@ export class WebApiService extends Service {
         unreadCount: snapshot.data.unreadCount,
       };
       this.sendJson(reply, snapshot, page);
+    });
+
+    this.app.post('/api/notifications/read', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const input = this.validateCompleteBody<{ notificationIds: string[] }>('MarkRead', request.body);
+      const key = this.idempotencyKey(request);
+      const result = this.host.screwNotifications.markRead(input.notificationIds, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), result, 200);
     });
 
     this.app.get('/api/sessions', async (request, reply) => {
@@ -602,6 +684,24 @@ export class WebApiService extends Service {
       const sessionId = this.pathParam(request, 'sessionId');
       const snapshot = this.snapshot(() => this.host.screwWebM3.getSessionDetailExtended(sessionId));
       this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.patch('/api/sessions/:sessionId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const input = this.validateCompleteBody<{
+        title?: string;
+        pinned?: boolean;
+        state?: 'open' | 'archived';
+      }>('EditSession', request.body);
+      const key = this.idempotencyKey(request);
+      const session = this.host.screwWebBatchB.updateSession(
+        sessionId,
+        input,
+        request.headers['if-match'],
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), session, 200);
     });
 
     this.app.get('/api/sessions/:sessionId/messages', async (request, reply) => {
@@ -706,11 +806,100 @@ export class WebApiService extends Service {
       this.sendJson(reply, snapshot, snapshot.data);
     });
 
+    this.app.put('/api/sessions/:sessionId/attachments/:attachmentId/tasks', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const attachmentId = this.pathParam(request, 'attachmentId');
+      const input = this.validateCompleteBody<{ taskIds: string[] }>('TaskBindings', request.body);
+      const key = this.idempotencyKey(request);
+      const attachment = this.host.screwWebBatchB.bindAttachment(
+        sessionId,
+        attachmentId,
+        input,
+        request.headers['if-match'],
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), attachment, 200);
+    });
+
+    this.app.get('/api/engagements', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['query', 'status', 'from', 'to', 'limit', 'cursor']);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const status = parseOptionalEnum(raw.status, 'status', [
+        'scheduled', 'active', 'expiring', 'expired', 'disabled',
+      ] as const);
+      assertDateRange(raw);
+      const limit = parseLimit(raw.limit);
+      const scope = `engagements|query=${text ?? ''}|status=${status ?? ''}|from=${raw.from ?? ''}|to=${raw.to ?? ''}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebBatchB.listEngagements({
+          ...(text === undefined ? {} : { query: text }),
+          ...(status === undefined ? {} : { status }),
+          ...(raw.from === undefined ? {} : { from: raw.from }),
+          ...(raw.to === undefined ? {} : { to: raw.to }),
+          limit,
+          offset,
+        }),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
     this.app.post('/api/engagements', async (request, reply) => {
       assertAllowedQuery(request.query, []);
       const input = this.validateBody<BusinessEngagementInput>('EngagementInput', request.body);
       const key = this.idempotencyKey(request);
       this.sendMutation(reply, this.host.screwWebBatchB.createEngagement(input, key));
+    });
+
+
+    this.app.get('/api/engagements/:engagementId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const engagementId = this.pathParam(request, 'engagementId');
+      const snapshot = this.snapshot(() => this.host.screwWebBatchB.getEngagementDetail(engagementId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.put('/api/engagements/:engagementId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const engagementId = this.pathParam(request, 'engagementId');
+      const input = this.validateCompleteBody<BusinessEngagementInput>('EngagementInput', request.body);
+      const key = this.idempotencyKey(request);
+      const view = this.host.screwWebBatchB.updateEngagement(
+        engagementId, input, request.headers['if-match'], key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), view, 200);
+    });
+
+    this.app.put('/api/engagements/:engagementId/enabled', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const engagementId = this.pathParam(request, 'engagementId');
+      const input = this.validateCompleteBody<{ enabled: boolean }>('Enabled', request.body);
+      const key = this.idempotencyKey(request);
+      const view = this.host.screwWebBatchB.setEngagementEnabled(
+        engagementId, input.enabled, request.headers['if-match'], key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), view, 200);
+    });
+
+    this.app.get('/api/engagements/:engagementId/history', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, ['limit', 'cursor']);
+      const engagementId = this.pathParam(request, 'engagementId');
+      const limit = parseLimit(raw.limit);
+      const scope = `engagement-history|${engagementId}|limit=${limit}`;
+      const offset = decodeOffsetCursor(raw.cursor, scope);
+      const snapshot = this.snapshot(() =>
+        this.host.screwWebBatchB.listEngagementHistory(engagementId, limit, offset),
+      );
+      this.sendJson(reply, snapshot, {
+        items: snapshot.data.items,
+        total: snapshot.data.total,
+        nextCursor: nextOffsetCursor(scope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
     });
 
     this.app.get('/api/tasks/create-options', async (request, reply) => {
@@ -1007,6 +1196,14 @@ export class WebApiService extends Service {
       });
     });
 
+    this.app.get('/api/tasks/:taskId/intents/:intentId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const intentId = this.pathParam(request, 'intentId');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.getIntent(taskId, intentId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
     this.app.get('/api/tasks/:taskId/facts', async (request, reply) => {
       const raw = assertAllowedQuery(request.query, [
         'query', 'round', 'nodeId', 'confidence', 'source', 'limit', 'cursor',
@@ -1050,6 +1247,14 @@ export class WebApiService extends Service {
       });
     });
 
+    this.app.get('/api/tasks/:taskId/facts/:factId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const factId = this.pathParam(request, 'factId');
+      const snapshot = this.snapshot(() => this.host.screwWebResults.getFact(taskId, factId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
     this.app.get('/api/tasks/:taskId/activity', async (request, reply) => {
       const raw = assertAllowedQuery(request.query, [
         'query', 'kind', 'from', 'to', 'limit', 'cursor',
@@ -1086,6 +1291,15 @@ export class WebApiService extends Service {
           snapshot.data.total,
         ),
       });
+    });
+
+    this.app.post('/api/tasks/:taskId/notes', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const input = this.validateCompleteBody<{ text: string }>('TaskNote', request.body);
+      const key = this.idempotencyKey(request);
+      const activity = this.host.screwWebResults.addTaskNote(taskId, input.text, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), activity, 201);
     });
 
     this.app.get('/api/evidence', async (request, reply) => {
