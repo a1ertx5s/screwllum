@@ -6,7 +6,7 @@
 >
 > 当前实现已包含：确定性 CLI、会话级自治 Operator（`screwllum chat`）、Pi 原生工具
 > gateway、并行 Worker、审批/自批准、预算、Evidence/Facts、Finding 验证和报告，以及
-> Web 工作区（Fastify API 与 React 前端，当前契约 `0.9.0-model-setup.1`，93 个操作）。
+> Web 工作区（Fastify API 与 React 前端，当前契约 `0.10.0-auto-continue.1`，95 个操作）。
 > 本文件主要记录 CLI 与共享运行时；Web 部署见 [deployment.md](deployment.md)，联调与验收见
 > [第六阶段记录](plans/frontend/phase-6.md)。仍未包含后台 daemon、真实 token/wall-clock 计量
 > 和 Bash 沙箱。
@@ -19,7 +19,7 @@
 2. **模型只提议，Host 决定。** Planner/Worker/Operator 都调用工具表达意图；状态转换、范围、
    风险、预算、Evidence 存证、Finding 验证由 Host 服务校验并落库。
 3. **两种模型运行时，权限不同。**
-   - 外层 Operator Pi：会话级编排者，只能调用 17 个受控 Screwllum 工具；
+   - 外层 Operator Pi：会话级编排者，只能调用 19 个受控 Screwllum 工具；
    - 内层 Planner/Worker Pi：执行角色，Worker 可经 gateway 使用 Pi 原生工具。
 4. **Pi SDK 只存在于 `packages/plugin-pi`。** Core/Host/CLI 只依赖框架无关的
    `AgentRuntime`、`ChatAgentRuntime` 契约，不 import Pi。
@@ -332,7 +332,7 @@ runObjective(sessionId, objective):
 1. 验证 Session open、文本非空、获取 turn lease；
 2. 保存 user message；
 3. 构造 `ChatTurnRequest`：系统提示词 + Operator playbook + 当前 Session 附件摘要、
-   17 个工具、`sessionDir`、`piSessionFile`、模型；
+   19 个工具、`sessionDir`、`piSessionFile`、模型；
 4. `screwPiChat.runTurn(...)` 启动 Operator Pi child；`onEvent` 处理文本事件；
 5. 工具调用回调进入 `OperatorService.handleTool`：
    - 写 `chat_tool_calls` 的 running；
@@ -341,7 +341,7 @@ runObjective(sessionId, objective):
 6. Pi 完成结果写 `piSessionFile`；持久化 assistant message；
 7. 释放 lease，`turn.finished`。
 
-### 6.4 Operator 工具清单（17）
+### 6.4 Operator 工具清单（19）
 
 | 工具 | 作用 |
 |---|---|
@@ -357,11 +357,16 @@ runObjective(sessionId, objective):
 | `task_add_intents` | 向 active Task 注入新 Intent |
 | `task_close` | `completed | failed | cancelled` 终止 Task |
 | `artifact_list` | 列出当前 Session 本地附件的 artifactId、文件名、大小、SHA-256、所属 Task |
+| `file_read` | 只读：按 `artifactId` 读取当前 Session 附件，或按 `path` 读取用户在本会话中明确给出的本地路径；支持 `offset`/`limit`，拒绝非普通文件 |
+| `web_fetch` | 只读：对当前 Session 已绑定 Engagement 的 host/port 授权范围发送 HTTP(S) `GET`/`HEAD`，可带 headers 读取题目/API 元数据；不跟随重定向，不能 POST/write |
 | `finding_list` / `finding_show` | 查候选/验证记录 |
 | `finding_verify` / `finding_reject` | 记录 `verifiedBy: operator-agent` |
 | `report_generate` | 生成 Markdown/JSON 报告到 Host 指定目录 |
 
-**没有** Bash、文件、HTTP、SQL、审批决策或修改 Session 策略的工具。
+**没有** Bash、写文件、写远端状态、SQL、审批决策或修改 Session 策略的工具。`web_fetch` 仍经过
+Policy 的 Engagement 范围、时间窗、capability 与 risk 校验；`file_read` 只能读会话附件或用户在
+对话中明确提供的本地路径，不能扫描宿主机或读取其他会话。`web_fetch` 的请求头值在工具审计日志
+与 SSE 中脱敏。
 
 #### `engagement_create` 的默认值
 
@@ -386,8 +391,8 @@ budget           = defaultEngagementBudget (turns 15, toolCalls 70)
 Task/Artifact 关联：
 
 - `task_create` 的 `artifactIds` 必须属于当前 Session 且未挂到其他 Task；`localPaths` 是用户在
-  对话中明确给出的本地路径字符串，Host 调用 `ArtifactService.attach` 复制/哈希为 Artifact，
-  Operator 本身不读取文件内容；
+  对话中明确给出的本地路径字符串，Host 调用 `ArtifactService.attach` 复制/哈希为 Artifact；
+  Operator 可在分派前通过 `file_read` 读取该路径做规划，但文件导入仍由 Host/ArtifactService 完成；
 - 成功创建/绑定 Task 后，Artifact 的 `task_id` 指向该 Task，Task description 自动写明文件名；
 - `chat_task_budgets` 初始化为该 Engagement 的 `turns/toolCalls`；
 - `active_task_id` 设为该 Task；`task_show/start/run/resume/budget/top_up/close` 也会把对应 Task
@@ -617,8 +622,8 @@ pnpm test
 4. 在 `apps/cli/src/runtime.ts` 的 `createCliHost` 里按依赖顺序挂载；
 5. 新 Operator 工具必须同时改 `operator-tools.ts`（schema）和 `operator.ts`（handler，
    校验 Session/Task 绑定），并加 FakeChatRuntime 测试；
-   当前 Operator 工具为 17 个：包括 `task_list` 与 `artifact_list`；`task_create` 支持
-   `kind` 和 `artifactIds`。
+   当前 Operator 工具为 19 个：包括 `task_list`、`artifact_list`、只读 `file_read` 与
+   受限只读 `web_fetch`；`task_create` 支持 `kind` 和 `artifactIds`。
 6. 不要让 Operator 直接获得审批决定、SQL、bash 或任意路径输出工具。
 7. 附件只能通过 `ArtifactService.attach` 明确导入；Worker 只收到挂到该 Task 的附件副本，
    不要把任意宿主目录或整个命令行路径传给 Worker。

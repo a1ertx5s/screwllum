@@ -571,8 +571,9 @@ playbook 应明确要求：
 ### 8.1 会话工具边界
 
 - Operator tool registry 是白名单；未注册工具直接返回 `unsupported_operator_tool`；
-- Operator Pi 没有 `builtinTools`，没有 Bash、文件工具或 HTTP 工具；Worker 才拥有（经 gateway 的）
-  原生工具；
+- Operator Pi 没有 `builtinTools`，没有 Bash；Worker 才拥有（经 gateway 的）原生工具。当前实现另外
+  提供 Host 侧的受控只读工具 `web_fetch`（仅会话已绑定 Engagement 的 host/port 范围内的 GET/HEAD）
+  和 `file_read`（仅会话附件或用户明确给出的本地路径），它们不是 Pi 内置的文件/HTTP 工具；
 - 所有任务/证据/验证权限仍由 Host 服务校验；模型只提出调用；
 - `engagement_create` 正常走现有 Engagement 校验；没有“跳过授权”的新路径；
 - `task_id` 必须与 Session 绑定一致；`finding_id`/`evidence_id` 必须属于该 Task。
