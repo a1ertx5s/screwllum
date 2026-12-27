@@ -4,6 +4,9 @@
 [openapi.results.yaml](openapi.results.yaml)，范围见
 [web-mvp2-results-scope.md](../../web-mvp2-results-scope.md)。原有 0.3.0 的 30 个操作不变。
 
+> 后续已交付 `0.5.0-ops.1`：新增 TSK-10、EVD-05、EVD-06、FND-04、APR-04。
+> 这 5 个接口的逐接口参数清单见 [ops-integration.md](ops-integration.md)。
+
 本文件面向前端：只说怎么调、参数怎么传、什么响应、怎么判错。字段级定义以 OpenAPI 为准。
 
 ## 1. 连接与启动
@@ -70,7 +73,7 @@ export BASE=http://127.0.0.1:3851
 - **协议**：REST · JSON（HTTP `GET`）
 - **请求**：`GET /api/evidence`；无请求体。
 - **需要什么参数**：
-  - Query：`query`（选填，1–120 字符，按 evidenceId/metadata 文本模糊匹配）、`taskId`（选填，1–128 字符）、`nodeId`（选填，1–128 字符）、`findingId`（选填，1–128 字符，筛被该 finding 引用的证据）、`starred`（选填，布尔值 `true|false`；当前无收藏写入，所有证据均为 false）、`type`（选填：`snapshot|document|log|structured`）、`linked`（选填，布尔值，true=仅被 finding 引用，false=仅未引用）、`from`（选填，`YYYY-MM-DD`）、`to`（选填，`YYYY-MM-DD`，不得早于 from）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符）。
+  - Query：`query`（选填，1–120 字符，按 evidenceId/metadata 文本模糊匹配）、`taskId`（选填，1–128 字符）、`nodeId`（选填，1–128 字符）、`findingId`（选填，1–128 字符，筛被该 finding 引用的证据）、`starred`（选填，布尔值 `true|false`；0.5.0 起已支持 EVD-05 收藏写入）、`type`（选填：`snapshot|document|log|structured`）、`linked`（选填，布尔值，true=仅被 finding 引用，false=仅未引用）、`from`（选填，`YYYY-MM-DD`）、`to`（选填，`YYYY-MM-DD`，不得早于 from）、`limit`（选填，1–100，默认 20）、`cursor`（选填，1–512 字符）。
 - **成功响应**：`200 EvidencePage`，`{ items: Evidence[], total, nextCursor }`。
 
 #### EVD-02 · 查看证据
@@ -207,7 +210,7 @@ export BASE=http://127.0.0.1:3851
 
 ### 3.2 Evidence（EVD）
 
-- `starred`：省略不限，`true` 仅收藏，`false` 仅未收藏。**当前没有收藏写入能力，所有证据 `starred=false`**，所以 `starred=true` 是空页。
+- `starred`：省略不限，`true` 仅收藏，`false` 仅未收藏。0.5.0-ops.1 起可通过 EVD-05 修改（见 [ops-integration.md](ops-integration.md)），新证据默认 `starred=false`；收藏状态变化会递增 `version`。
 - `type`：`snapshot document log structured`。
 - `linked=true/false`：是否被任意 finding 的 `evidenceIds` 引用；`findingId` 则筛引用指定 finding 的证据。
 - `nodeId`：采集所属拓扑节点；`taskId` 可以省略（跨任务证据库）。
@@ -342,9 +345,10 @@ curl -s "$BASE/api/reports/$REPORT/versions/$VERSION/file?format=json" | head -c
 curl -s "$BASE/api/reports/$REPORT/versions/$VERSION/file?format=md"
 ```
 
-## 6. 本轮只读/未提供的能力
+## 6. 仍未提供的能力
 
-- 没有 `EVD-05` 收藏、`EVD-06`/`FND-04` 导出、`EXE-04/06/08` 单条详情或备注。Evidence 的 `starred` 恒为 false，`version` 恒为 1。
+- 0.5.0-ops.1 已补 `EVD-05` 收藏、`EVD-06`/`FND-04` 导出，见 [ops-integration.md](ops-integration.md)。
+- 仍未提供 `EXE-04/06/08` 单条详情或备注，以及证据/审批之外范围的批量导出。
 - 没有 `report.updated` 等新 SSE 事件（总事件仍是 22 MUST + 8 RESERVED）；本页用轮询 RPT-03 查 report job。
 - 不提供 `EXE-04/06` 单独的意图/事实详情——列表元素已经是完整 `Intent` / `Fact` 对象。
 - 报告 `sections` 是服务端按任务概况/发现/证据生成的只读展示段，不是可编辑模板；`advice` 固定。

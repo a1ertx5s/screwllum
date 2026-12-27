@@ -17,6 +17,7 @@ import {
   type NewSessionBody,
   type NewTaskBody,
   type SendMessageInput,
+  type TaskConfigChangeInput,
   type TaskListQuery,
   isValidCalendarDate,
 } from '@screwllum/host';
@@ -136,6 +137,7 @@ export class WebApiService extends Service {
   private readonly config: ResolvedWebApiConfig;
   private readonly contract: ContractValidator;
   private readonly resultsContract: ContractValidator;
+  private readonly opsContract: ContractValidator;
   private readonly streams = new Set<AbortController>();
   private started = false;
   private urlValue = '';
@@ -155,6 +157,9 @@ export class WebApiService extends Service {
     this.contract = loadContract().validator;
     this.resultsContract = loadContract(
       join(dirname(findOpenApiContractPath()), 'openapi.results.yaml'),
+    ).validator;
+    this.opsContract = loadContract(
+      join(dirname(findOpenApiContractPath()), 'openapi.ops.yaml'),
     ).validator;
     this.app = Fastify({
       logger: this.config.logger,
@@ -341,6 +346,28 @@ export class WebApiService extends Service {
       ]);
     }
     const result = this.resultsContract.validateSchema(schemaName, value);
+    if (!result.valid) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '请求字段校验失败',
+        false,
+        result.errors.slice(0, 8).map((issue) => ({
+          field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+          reason: issue.message,
+        })),
+      );
+    }
+    return value as T;
+  }
+
+  private validateOpsBody<T>(schemaName: string, value: unknown): T {
+    if (!this.isJsonRecord(value)) {
+      throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象', false, [
+        { field: 'body', reason: '必须是 JSON 对象' },
+      ]);
+    }
+    const result = this.opsContract.validateSchema(schemaName, value);
     if (!result.valid) {
       throw new ApiProblem(
         422,
@@ -788,6 +815,20 @@ export class WebApiService extends Service {
       this.sendJson(reply, this.currentSnapshotMeta(), task, 202);
     });
 
+    this.app.put('/api/tasks/:taskId/config', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const taskId = this.pathParam(request, 'taskId');
+      const input = this.validateOpsBody<TaskConfigChangeInput>('TaskConfigChange', request.body);
+      const key = this.idempotencyKey(request);
+      const detail = this.host.screwWebM4.updateTaskConfig(
+        taskId,
+        input,
+        request.headers['if-match'],
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), detail, 200);
+    });
+
     this.app.get('/api/tasks/:taskId/execution', async (request, reply) => {
       assertAllowedQuery(request.query, []);
       const taskId = this.pathParam(request, 'taskId');
@@ -869,6 +910,36 @@ export class WebApiService extends Service {
         items: snapshot.data.items,
         total: snapshot.data.total,
         nextCursor: nextOffsetCursor(cursorScope, offset, limit, snapshot.data.items.length, snapshot.data.total),
+      });
+    });
+
+    this.app.get('/api/approvals/export', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'taskId', 'sessionId', 'nodeId', 'engagementId', 'status', 'from', 'to',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const sessionId = parseOptionalString(raw.sessionId, 'sessionId', 128);
+      const nodeId = parseOptionalString(raw.nodeId, 'nodeId', 128);
+      const engagementId = parseOptionalString(raw.engagementId, 'engagementId', 128);
+      const status = parseOptionalEnum(raw.status, 'status', [
+        'pending', 'approved', 'denied', 'expired', 'cancelled',
+      ] as const);
+      assertDateRange(raw);
+      const items = this.host.screwWebM4.exportApprovals({
+        ...(text === undefined ? {} : { query: text }),
+        ...(taskId === undefined ? {} : { taskId }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(nodeId === undefined ? {} : { nodeId }),
+        ...(engagementId === undefined ? {} : { engagementId }),
+        ...(status === undefined ? {} : { status }),
+        ...(raw.from === undefined ? {} : { from: raw.from }),
+        ...(raw.to === undefined ? {} : { to: raw.to }),
+      });
+      this.sendDownload(reply, {
+        name: 'approvals-export.json',
+        mediaType: 'application/json; charset=utf-8',
+        bytes: Buffer.from(JSON.stringify(items), 'utf8'),
       });
     });
 
@@ -1066,11 +1137,57 @@ export class WebApiService extends Service {
       });
     });
 
+    this.app.get('/api/evidence/export', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'taskId', 'nodeId', 'findingId', 'starred', 'type', 'linked', 'from', 'to',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const nodeId = parseOptionalString(raw.nodeId, 'nodeId', 128);
+      const findingId = parseOptionalString(raw.findingId, 'findingId', 128);
+      const starred = parseOptionalBoolean(raw.starred, 'starred');
+      const type = parseOptionalEnum(raw.type, 'type', [
+        'snapshot', 'document', 'log', 'structured',
+      ] as const);
+      const linked = parseOptionalBoolean(raw.linked, 'linked');
+      assertDateRange(raw);
+      const items = this.host.screwWebResults.exportEvidence({
+        ...(text === undefined ? {} : { query: text }),
+        ...(taskId === undefined ? {} : { taskId }),
+        ...(nodeId === undefined ? {} : { nodeId }),
+        ...(findingId === undefined ? {} : { findingId }),
+        ...(starred === undefined ? {} : { starred }),
+        ...(type === undefined ? {} : { type }),
+        ...(linked === undefined ? {} : { linked }),
+        ...(raw.from === undefined ? {} : { from: raw.from }),
+        ...(raw.to === undefined ? {} : { to: raw.to }),
+      });
+      this.sendDownload(reply, {
+        name: 'evidence-export.json',
+        mediaType: 'application/json; charset=utf-8',
+        bytes: Buffer.from(JSON.stringify(items), 'utf8'),
+      });
+    });
+
     this.app.get('/api/evidence/:evidenceId', async (request, reply) => {
       assertAllowedQuery(request.query, []);
       const evidenceId = this.pathParam(request, 'evidenceId');
       const snapshot = this.snapshot(() => this.host.screwWebResults.getEvidence(evidenceId));
       this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.put('/api/evidence/:evidenceId/bookmark', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const evidenceId = this.pathParam(request, 'evidenceId');
+      const input = this.validateOpsBody<{ starred: boolean }>('Bookmark', request.body);
+      const key = this.idempotencyKey(request);
+      const evidence = this.host.screwWebResults.starEvidence(
+        evidenceId,
+        input,
+        request.headers['if-match'],
+        key,
+      );
+      this.sendJson(reply, this.currentSnapshotMeta(), evidence, 200);
     });
 
     this.app.get('/api/evidence/:evidenceId/preview', async (request, reply) => {
@@ -1131,6 +1248,36 @@ export class WebApiService extends Service {
           snapshot.data.total,
         ),
         counts: snapshot.data.counts,
+      });
+    });
+
+    this.app.get('/api/findings/export', async (request, reply) => {
+      const raw = assertAllowedQuery(request.query, [
+        'query', 'taskId', 'evidenceId', 'severity', 'status', 'from', 'to',
+      ]);
+      const text = parseOptionalString(raw.query, 'query', 120);
+      const taskId = parseOptionalString(raw.taskId, 'taskId', 128);
+      const evidenceId = parseOptionalString(raw.evidenceId, 'evidenceId', 128);
+      const severity = parseOptionalEnum(raw.severity, 'severity', [
+        'info', 'low', 'medium', 'high', 'critical',
+      ] as const);
+      const status = parseOptionalEnum(raw.status, 'status', [
+        'candidate', 'verified', 'rejected',
+      ] as const);
+      assertDateRange(raw);
+      const items = this.host.screwWebResults.exportFindings({
+        ...(text === undefined ? {} : { query: text }),
+        ...(taskId === undefined ? {} : { taskId }),
+        ...(evidenceId === undefined ? {} : { evidenceId }),
+        ...(severity === undefined ? {} : { severity }),
+        ...(status === undefined ? {} : { status }),
+        ...(raw.from === undefined ? {} : { from: raw.from }),
+        ...(raw.to === undefined ? {} : { to: raw.to }),
+      });
+      this.sendDownload(reply, {
+        name: 'findings-export.json',
+        mediaType: 'application/json; charset=utf-8',
+        bytes: Buffer.from(JSON.stringify(items), 'utf8'),
       });
     });
 

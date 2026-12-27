@@ -6,7 +6,7 @@ import { createHarness, createSession, createTask, dayOffset } from './scripted-
 import { findOpenApiContractPath, loadContract } from '../src/index.js';
 
 const resultsValidator = loadContract(
-  join(dirname(findOpenApiContractPath()), 'openapi.results.yaml'),
+  join(dirname(findOpenApiContractPath()), 'openapi.ops.yaml'),
 ).validator;
 
 function assertValid(name: string, value: unknown): void {

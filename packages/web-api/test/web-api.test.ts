@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createScrewllumRuntime } from '@screwllum/composition';
 import {
   createTempWorkspace,
@@ -12,6 +12,8 @@ import {
 import {
   WebApiPlugin,
   loadContract,
+  findOpenApiContractPath,
+  WEB_OPS_CONTRACT_VERSION,
   type ContractValidator,
   type ProblemBody,
 } from '../src/index.js';
@@ -90,8 +92,8 @@ test('M1 Web API serves the frozen batch A snapshot, SSE and static frontend', a
     heartbeatMs: 40,
   });
   const base = ctx.screwWebApi.url;
-  const { document, validator } = loadContract();
-  assert.equal(document.info.version, '0.3.0-mvp.1');
+  const { document, validator } = loadContract(join(dirname(findOpenApiContractPath()), 'openapi.ops.yaml'));
+  assert.equal(document.info.version, WEB_OPS_CONTRACT_VERSION);
   const assertSchema = (name: string, value: unknown): void => {
     const result = validator.validateSchema(name, value);
     assert.equal(result.valid, true, `${name} did not validate: ${JSON.stringify(result.errors.slice(0, 5))}`);

@@ -13,11 +13,13 @@ import {
   webIdempotencyConflict,
   webNotFound,
   webStaleOptions,
+  webValidationFailed,
 } from './web-errors.js';
 import { presentTask, type TaskRowForView, type TaskView } from './web-presenters.js';
 import { webRequestHash } from './web-batch-b.js';
 import { calendarDateInShanghai } from './web-authorization.js';
 import { presentFact, presentIntent } from './web-result-presenters.js';
+import type { ResolvedConfigView, SettingsView } from './settings.js';
 
 interface TaskRow extends TaskRowForView {
   objective: string;
@@ -87,6 +89,20 @@ function parseIfMatch(value: unknown): number {
     });
   }
   return Number(value.slice(1, -1));
+}
+
+export interface TaskConfigChangeInput {
+  mode: 'custom' | 'inherit';
+  defaultsVersion: number;
+  overrides?: {
+    models?: { pi?: string; planner?: string; worker?: string };
+    budget?: { workers?: number; turns?: number; calls?: number };
+    parameters?: {
+      pi: { temperature: number; maxTokens: number };
+      planner: { temperature: number; maxTokens: number };
+      worker: { temperature: number; maxTokens: number };
+    };
+  };
 }
 
 function nodeView(row: NodeRow): NodeView {
@@ -491,6 +507,161 @@ export class WebM4Service extends Service {
     } catch {
       // Task may already have been finalized; recovery will retry closing rows.
     }
+  }
+
+  private configAfterChange(
+    settings: SettingsView,
+    change: TaskConfigChangeInput,
+  ): ResolvedConfigView {
+    const defaults = this.host.screwSettings.resolvedDefaults(settings);
+    if (change.mode === 'inherit') return { ...defaults, source: 'inherited' };
+    const overrides = change.overrides ?? {};
+    const models = { ...defaults.models, ...(overrides.models ?? {}) };
+    const budget = { ...defaults.budget, ...(overrides.budget ?? {}) };
+    const parameters = overrides.parameters === undefined ? defaults.parameters : overrides.parameters;
+    const available = settings.providers.flatMap((provider) =>
+      provider.models
+        .filter((model) => model.enabled)
+        .map((model) => ({
+          providerId: provider.providerId,
+          providerName: provider.name,
+          modelId: model.modelId,
+          modelName: model.name,
+        })),
+    );
+    for (const role of ['pi', 'planner', 'worker'] as const) {
+      const requested = overrides.models?.[role];
+      if (requested !== undefined && !available.some((model) => model.modelId === requested)) {
+        throw webValidationFailed([
+          { field: `overrides.models.${role}`, reason: `模型不可用：${requested}` },
+        ]);
+      }
+    }
+    const selected = [...new Set(Object.values(models))];
+    const modelSnapshots = selected.flatMap((modelId) => {
+      const match = available.find((model) => model.modelId === modelId);
+      return match === undefined
+        ? []
+        : [{
+            providerId: match.providerId,
+            providerName: match.providerName,
+            modelId: match.modelId,
+            modelName: match.modelName,
+          }];
+    });
+    const unavailableModelIds = selected.filter(
+      (modelId) => !available.some((model) => model.modelId === modelId),
+    );
+    return {
+      ...defaults,
+      source: 'custom',
+      models,
+      parameters,
+      budget,
+      modelSnapshots,
+      unavailableModelIds,
+    };
+  }
+
+  updateTaskConfig(
+    taskId: string,
+    input: TaskConfigChangeInput,
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): ReturnType<Context['screwWebBatchB']['getTaskDetail']> {
+    const expected = parseIfMatch(ifMatch);
+    const result = this.idempotent(
+      `PUT /api/tasks/${taskId}/config|${idempotencyKey}`,
+      webRequestHash({ ifMatch: expected, ...input }),
+      () => {
+        const row = this.checkTaskVersion(taskId, expected);
+        if (row.status !== 'draft' && row.status !== 'paused') throw this.commandError(taskId);
+        const settings = this.host.screwSettings.snapshot();
+        if (input.defaultsVersion !== settings.defaultsVersion) {
+          throw webStaleOptions('默认配置版本已变化，请重新读取任务', 'defaultsVersion');
+        }
+        const next = this.configAfterChange(settings, input);
+        const db = this.host.screwStore.database;
+        const accounts = db
+          .prepare(
+            "SELECT unit, used_value FROM budget_accounts WHERE scope_kind = 'task' AND scope_id = ?",
+          )
+          .all(taskId) as Array<{ unit: string; used_value: number }>;
+        const usedTurns = accounts.find((account) => account.unit === 'turns')?.used_value ?? 0;
+        const usedCalls = accounts.find((account) => account.unit === 'toolCalls')?.used_value ?? 0;
+        const fields: Array<{ field: string; reason: string }> = [];
+        if (next.budget.turns < usedTurns) {
+          fields.push({ field: 'budget.turns', reason: '限额不能低于已用预算' });
+        }
+        if (next.budget.calls < usedCalls) {
+          fields.push({ field: 'budget.calls', reason: '限额不能低于已用预算' });
+        }
+        if (fields.length > 0) throw webValidationFailed(fields);
+
+        const sessionId = this.sessionIdForTask(taskId);
+        const session = sessionId === undefined
+          ? undefined
+          : this.host.screwChatSessions.getSession(sessionId);
+        if (sessionId === undefined || session === undefined) {
+          throw webNotFound(`Task session not found: ${taskId}`);
+        }
+        if (next.budget.turns > session.budgetEnvelope.maxTotalTurns) {
+          throw webValidationFailed([
+            { field: 'overrides.budget.turns', reason: '超过当前会话每任务轮次上限' },
+          ]);
+        }
+        if (next.budget.calls > session.budgetEnvelope.maxTotalToolCalls) {
+          throw webValidationFailed([
+            { field: 'overrides.budget.calls', reason: '超过当前会话每任务工具调用上限' },
+          ]);
+        }
+
+        const now = new Date().toISOString();
+        db.prepare(
+          `UPDATE tasks
+           SET config_json = ?, revision = revision + 1, budget_version = budget_version + 1, updated_at = ?
+           WHERE id = ?`,
+        ).run(JSON.stringify(next), now, taskId);
+        const upsertAccount = db.prepare(
+          `INSERT INTO budget_accounts
+            (scope_kind, scope_id, unit, limit_value, used_value, reserved_value, updated_at)
+           VALUES ('task', ?, ?, ?, 0, 0, ?)
+           ON CONFLICT(scope_kind, scope_id, unit)
+           DO UPDATE SET limit_value = excluded.limit_value, updated_at = excluded.updated_at`,
+        );
+        upsertAccount.run(taskId, 'turns', next.budget.turns, now);
+        upsertAccount.run(taskId, 'toolCalls', next.budget.calls, now);
+        this.host.screwChatSessions.setTaskBudgetAllocation(
+          sessionId,
+          taskId,
+          next.budget.turns,
+          next.budget.calls,
+        );
+        this.ensureNodes(taskId);
+        this.host.screwStore.appendActivity({
+          kind: 'task.config-changed',
+          actor: 'operator',
+          taskId,
+          message: input.mode === 'inherit' ? '任务配置已恢复为当前默认值。' : '任务配置已调整。',
+          data: {
+            mode: input.mode,
+            defaultsVersion: input.defaultsVersion,
+            budget: next.budget,
+            models: next.models,
+          },
+        });
+        const updatedRow = this.getTaskRow(taskId) as TaskRow;
+        this.host.screwEvents.append({
+          type: 'task.updated',
+          sessionId,
+          taskId,
+          payload: presentTask(db, updatedRow) as unknown as JsonValue,
+        });
+        this.emitBudgetUpdated(taskId);
+        return { statusCode: 200, body: this.host.screwWebBatchB.getTaskDetail(taskId) };
+      },
+    );
+    return result.body;
   }
 
   // -------------------------------------------------------------------------
@@ -1025,6 +1196,27 @@ export class WebM4Service extends Service {
     };
   }
 
+  /** APR-04: same filters and order as the paged list, but all matching rows. */
+  exportApprovals(query: {
+    query?: string;
+    taskId?: string;
+    sessionId?: string;
+    nodeId?: string;
+    engagementId?: string;
+    status?: string;
+    from?: string;
+    to?: string;
+  }): WebApprovalView[] {
+    const items: WebApprovalView[] = [];
+    let offset = 0;
+    for (;;) {
+      const page = this.listApprovals({ ...query, limit: 100, offset });
+      items.push(...page.items);
+      if (page.items.length === 0 || items.length >= page.total) return items;
+      offset += page.items.length;
+    }
+  }
+
   expireApprovals(now: Date = new Date()): number {
     const db = this.host.screwStore.database;
     const rows = db
@@ -1168,11 +1360,13 @@ export const WebM4Plugin: Plugin.Object<undefined> = {
   inject: [
     'screwStore',
     'screwChatSessions',
+    'screwSettings',
     'screwEngagement',
     'screwEngine',
     'screwEvents',
     'screwIdempotency',
     'screwApprovals',
+    'screwWebBatchB',
   ],
   async apply(ctx: Context): Promise<void> {
     const service = new WebM4Service(ctx);

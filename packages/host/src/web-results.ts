@@ -40,6 +40,8 @@ interface EvidenceRow {
   metadata_json: string;
   created_at: string;
   node_id: string | null;
+  starred: number;
+  version: number;
 }
 
 interface FindingRow {
@@ -442,15 +444,14 @@ export class WebResultsService extends Service {
       summary: clipSummary(summary),
       collectedAt: row.created_at,
       findingIds: this.evidenceFindingIds(row.id),
-      starred: false,
+      starred: row.starred === 1,
       state,
       downloadable: state !== 'missing',
-      version: 1,
+      version: row.version,
     };
   }
 
-  listEvidence(query: Query): { items: EvidenceView[]; total: number } {
-    const db = this.db();
+  private evidenceWhere(query: Query): { sql: string; params: Array<string | number> } {
     const where: string[] = [];
     const params: Array<string | number> = [];
     const q = typeof query.query === 'string' ? query.query : undefined;
@@ -475,7 +476,10 @@ export class WebResultsService extends Service {
       );
       params.push(query.findingId);
     }
-    if (query.starred === true) where.push('0 = 1');
+    if (typeof query.starred === 'boolean') {
+      where.push('e.starred = ?');
+      params.push(query.starred ? 1 : 0);
+    }
     if (typeof query.type === 'string') {
       where.push(`${evidenceTypeExpr()} = ?`);
       params.push(query.type);
@@ -492,23 +496,42 @@ export class WebResultsService extends Service {
       where.push('e.created_at <= ?');
       params.push(isoDayEnd(query.to));
     }
-    const whereSql = where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`;
-    const total = this.allCount(`SELECT count(*) AS count FROM evidence e ${whereSql}`, params);
-    const limit = Math.max(1, Math.min(100, Math.trunc(query.limit as number ?? 20)));
-    const offset = Math.max(0, Math.trunc(query.offset as number ?? 0));
-    const rows = db
-      .prepare(
-        `SELECT e.id, e.task_id, e.sha256, e.media_type, e.size, e.metadata_json, e.created_at, e.node_id
-         FROM evidence e ${whereSql} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(...params, limit, offset) as unknown as EvidenceRow[];
+    return { sql: where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`, params };
+  }
+
+  private evidenceRows(query: Query, paginate: boolean): EvidenceRow[] {
+    const db = this.db();
+    const filter = this.evidenceWhere(query);
+    const limit = paginate ? Math.max(1, Math.min(100, Math.trunc(query.limit as number ?? 20))) : undefined;
+    const offset = paginate ? Math.max(0, Math.trunc(query.offset as number ?? 0)) : undefined;
+    const columns = 'e.id, e.task_id, e.sha256, e.media_type, e.size, e.metadata_json, e.created_at, e.node_id, e.starred, e.version';
+    if (paginate) {
+      return db
+        .prepare(
+          `SELECT ${columns} FROM evidence e ${filter.sql} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`,
+        )
+        .all(...filter.params, limit as number, offset as number) as unknown as EvidenceRow[];
+    }
+    return db
+      .prepare(`SELECT ${columns} FROM evidence e ${filter.sql} ORDER BY e.created_at DESC, e.id DESC`)
+      .all(...filter.params) as unknown as EvidenceRow[];
+  }
+
+  listEvidence(query: Query): { items: EvidenceView[]; total: number } {
+    const filter = this.evidenceWhere(query);
+    const total = this.allCount(`SELECT count(*) AS count FROM evidence e ${filter.sql}`, filter.params);
+    const rows = this.evidenceRows(query, true);
     return { items: rows.map((row) => this.evidenceView(row)), total };
+  }
+
+  exportEvidence(query: Query): EvidenceView[] {
+    return this.evidenceRows(query, false).map((row) => this.evidenceView(row));
   }
 
   private evidenceRow(id: string): EvidenceRow | undefined {
     return this.db()
       .prepare(
-        'SELECT id, task_id, sha256, media_type, size, metadata_json, created_at, node_id FROM evidence WHERE id = ?',
+        'SELECT id, task_id, sha256, media_type, size, metadata_json, created_at, node_id, starred, version FROM evidence WHERE id = ?',
       )
       .get(id) as EvidenceRow | undefined;
   }
@@ -517,6 +540,48 @@ export class WebResultsService extends Service {
     const row = this.evidenceRow(id);
     if (row === undefined) throw webNotFound(`Evidence not found: ${id}`);
     return this.evidenceView(row);
+  }
+
+  starEvidence(
+    evidenceId: string,
+    input: { starred: boolean },
+    ifMatch: unknown,
+    idempotencyKey: string,
+  ): EvidenceView {
+    const expected = parseIfMatch(ifMatch);
+    const result = this.idempotent(
+      `PUT /api/evidence/${evidenceId}/bookmark|${idempotencyKey}`,
+      webRequestHash({ evidenceId, ifMatch: expected, starred: input.starred }),
+      () => {
+        const row = this.evidenceRow(evidenceId);
+        if (row === undefined) throw webNotFound(`Evidence not found: ${evidenceId}`);
+        if (row.version !== expected) {
+          throw new WebApplicationError(412, 'VERSION_CONFLICT', '证据版本已变化，请重新读取', {
+            extras: { currentVersion: row.version },
+          });
+        }
+        const wanted = input.starred ? 1 : 0;
+        if (row.starred !== wanted) {
+          const updated = this.db()
+            .prepare('UPDATE evidence SET starred = ?, version = version + 1 WHERE id = ? AND version = ?')
+            .run(wanted, evidenceId, expected);
+          if (updated.changes !== 1) {
+            throw new WebApplicationError(412, 'VERSION_CONFLICT', '证据版本已变化，请重新读取', {
+              extras: { currentVersion: row.version },
+            });
+          }
+          this.host.screwStore.appendActivity({
+            kind: 'evidence.bookmarked',
+            actor: 'operator',
+            taskId: row.task_id,
+            message: input.starred ? `收藏证据 ${evidenceId}。` : `取消收藏证据 ${evidenceId}。`,
+            data: { evidenceId, starred: input.starred },
+          });
+        }
+        return { statusCode: 200, body: this.evidenceView(this.evidenceRow(evidenceId) as EvidenceRow) };
+      },
+    );
+    return result.body;
   }
 
   previewEvidence(id: string): {
@@ -615,7 +680,7 @@ export class WebResultsService extends Service {
       .all(taskId);
     const evidence = db
       .prepare(
-        'SELECT id, task_id, sha256, media_type, size, metadata_json, created_at, node_id FROM evidence WHERE task_id = ? ORDER BY id',
+        'SELECT id, task_id, sha256, media_type, size, metadata_json, created_at, node_id, starred, version FROM evidence WHERE task_id = ? ORDER BY id',
       )
       .all(taskId);
     const approvals = db.prepare('SELECT * FROM approvals WHERE task_id = ? ORDER BY id').all(taskId);
@@ -674,6 +739,21 @@ export class WebResultsService extends Service {
       total,
       counts,
     };
+  }
+
+  exportFindings(query: Query): WebFindingView[] {
+    const db = this.db();
+    const filter = this.findingWhere(query, true);
+    const rows = db
+      .prepare(
+        `SELECT f.* FROM findings f ${filter.sql} ORDER BY f.created_at DESC, f.id DESC`,
+      )
+      .all(...filter.params) as unknown as FindingRow[];
+    const stale = new Map<string, string[]>();
+    return rows.map((row) => {
+      if (!stale.has(row.task_id)) stale.set(row.task_id, this.staleReportIdsForTask(row.task_id));
+      return this.findingView(row, stale.get(row.task_id));
+    });
   }
 
   private findingWhere(
@@ -843,7 +923,7 @@ export class WebResultsService extends Service {
       .all(taskId) as unknown as FindingRow[]).map((row) => this.findingView(row, []));
     const evidenceRows = db
       .prepare(
-        'SELECT id, task_id, sha256, media_type, size, metadata_json, created_at, node_id FROM evidence WHERE task_id = ? ORDER BY created_at ASC, id ASC',
+        'SELECT id, task_id, sha256, media_type, size, metadata_json, created_at, node_id, starred, version FROM evidence WHERE task_id = ? ORDER BY created_at ASC, id ASC',
       )
       .all(taskId) as unknown as EvidenceRow[];
     const evidence = evidenceRows.map((row) => this.evidenceView(row));

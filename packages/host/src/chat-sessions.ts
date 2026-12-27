@@ -366,6 +366,31 @@ export class ChatSessionService extends Service {
     return state;
   }
 
+  /**
+   * Replace the task's configured allocation while keeping its used/reserved
+   * accounting and any top-up count untouched (TSK-10).
+   */
+  setTaskBudgetAllocation(
+    sessionId: string,
+    taskId: string,
+    turns: number,
+    toolCalls: number,
+  ): ChatBudgetState {
+    if (!this.sessions.get(sessionId)) throw new DomainValidationError('Chat session not found');
+    if (!Number.isInteger(turns) || turns < 0 || !Number.isInteger(toolCalls) || toolCalls < 0) {
+      throw new DomainValidationError('Task budget allocation must be non-negative integers');
+    }
+    const current = this.taskBudgets.get(taskId) ?? { allocatedTurns: 0, allocatedToolCalls: 0, topups: 0 };
+    const state: ChatBudgetState = {
+      allocatedTurns: turns,
+      allocatedToolCalls: toolCalls,
+      topups: current.topups,
+    };
+    this.taskBudgets.put(taskId, state);
+    this.mirrorTaskBudget(sessionId, state);
+    return state;
+  }
+
   private mirrorTaskBudget(sessionId: string, state: ChatBudgetState): void {
     const session = this.sessions.get(sessionId);
     if (session === undefined) return;

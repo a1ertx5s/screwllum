@@ -40,7 +40,7 @@ export interface TaskView {
   phase: string;
   waitReason: string | null;
   pendingApprovals: number;
-  actions: Array<'start' | 'pause' | 'resume' | 'end'>;
+  actions: Array<'start' | 'pause' | 'resume' | 'end' | 'configure'>;
   version: number;
   updatedAt: string;
 }
@@ -117,11 +117,11 @@ export function presentTask(db: DatabaseSync, row: TaskRowForView): TaskView {
     .get(row.id) as { message: string } | undefined;
   const actions: TaskView['actions'] =
     row.status === 'draft'
-      ? ['start']
+      ? ['start', 'configure']
       : row.status === 'active'
         ? ['pause', 'end']
         : row.status === 'paused'
-          ? ['resume', 'end']
+          ? ['resume', 'end', 'configure']
           : [];
   const phase =
     row.status === 'draft'

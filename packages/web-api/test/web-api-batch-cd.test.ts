@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { Service, type Plugin } from '@deepseek-ai/cordis';
 import type {
@@ -43,7 +43,7 @@ import {
   type FakePiService,
   type TempWorkspace,
 } from '@screwllum/testkit';
-import { WebApiPlugin, loadContract, type ContractValidator, type ProblemBody } from '../src/index.js';
+import { WebApiPlugin, findOpenApiContractPath, loadContract, type ContractValidator, type ProblemBody } from '../src/index.js';
 
 interface ScriptedChatScript {
   deltas?: string[];
@@ -226,7 +226,7 @@ async function createHarness(options: {
   await ctx.plugin(WebResultsPlugin);
   await ctx.plugin(WebApiPlugin, { host: '127.0.0.1', port: 0, heartbeatMs: 100 });
   const base = ctx.screwWebApi.url;
-  const { validator } = loadContract();
+  const { validator } = loadContract(join(dirname(findOpenApiContractPath()), 'openapi.ops.yaml'));
   const api: Harness['api'] = async (path, init) => {
     const { json, ...rest } = init ?? {};
     const response = await fetch(base + path, {
@@ -651,7 +651,7 @@ test('M4 task lifecycle, execution projection and approvals', async (t) => {
       assert.equal(detail.status, 200);
       assertSchema(validator, 'TaskDetail', detail.body);
       assert.equal(detail.body.task.version, 1);
-      assert.deepEqual(detail.body.task.actions, ['start']);
+      assert.deepEqual(detail.body.task.actions, ['start', 'configure']);
 
       const execution = await api(`/api/tasks/${taskId}/execution`);
       assert.equal(execution.status, 200);
@@ -704,7 +704,7 @@ test('M4 task lifecycle, execution projection and approvals', async (t) => {
         return current.body.task.status === 'paused' ? current.body : undefined;
       });
       assert.equal(paused.task.status, 'paused');
-      assert.deepEqual(paused.task.actions, ['resume', 'end']);
+      assert.deepEqual(paused.task.actions, ['resume', 'end', 'configure']);
       version = paused.task.version;
       assert.ok(version > 2);
     });

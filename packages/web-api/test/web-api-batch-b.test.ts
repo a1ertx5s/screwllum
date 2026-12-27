@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createScrewllumRuntime } from '@screwllum/composition';
 import { createTempWorkspace } from '@screwllum/testkit';
-import { WebApiPlugin, loadContract, type ProblemBody } from '../src/index.js';
+import { WebApiPlugin, findOpenApiContractPath, loadContract, type ProblemBody } from '../src/index.js';
 
 function dayOffset(days: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -48,7 +48,7 @@ test('Batch B creates sessions, engagements, attachments and tasks transactional
   });
   await ctx.plugin(WebApiPlugin, { host: '127.0.0.1', port: 0, staticDir, heartbeatMs: 50 });
   const base = ctx.screwWebApi.url;
-  const { validator } = loadContract();
+  const { validator } = loadContract(join(dirname(findOpenApiContractPath()), 'openapi.ops.yaml'));
   const assertSchema = (name: string, value: unknown): void => {
     const result = validator.validateSchema(name, value);
     assert.equal(result.valid, true, `${name}: ${JSON.stringify(result.errors.slice(0, 5))}`);
@@ -220,7 +220,7 @@ test('Batch B creates sessions, engagements, attachments and tasks transactional
     assertSchema('TaskDetail', created.body);
     assert.equal(created.body.objective, '核对文档清单，整理差异。');
     assert.equal(created.body.task.status, 'draft');
-    assert.deepEqual(created.body.task.actions, ['start']);
+    assert.deepEqual(created.body.task.actions, ['start', 'configure']);
     assert.equal(created.body.config.source, 'custom');
     assert.deepEqual(created.body.config.budget, { workers: 2, turns: 20, calls: 80 });
     assert.deepEqual(created.body.attachmentIds, [attachmentId]);

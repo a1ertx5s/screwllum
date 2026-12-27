@@ -709,6 +709,15 @@ const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX report_jobs_task_idx ON report_jobs (task_id, created_at);
     `,
   },
+  {
+    version: 16,
+    name: 'evidence_bookmarks',
+    sql: `
+      ALTER TABLE evidence ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE evidence ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+      CREATE INDEX evidence_starred_idx ON evidence (starred);
+    `,
+  },
 ];
 
 /**

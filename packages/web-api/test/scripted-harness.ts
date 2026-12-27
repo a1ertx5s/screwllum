@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Context, Service, type Plugin } from '@deepseek-ai/cordis';
 import type {
   AgentRunResult,
@@ -39,7 +40,7 @@ import {
   type FakePiService,
   type TempWorkspace,
 } from '@screwllum/testkit';
-import { WebApiPlugin, loadContract, type ContractValidator } from '../src/index.js';
+import { WebApiPlugin, findOpenApiContractPath, loadContract, type ContractValidator } from '../src/index.js';
 
 export interface ScriptedChatScript {
   deltas?: string[];
@@ -180,7 +181,7 @@ export async function createHarness(options: {
   await ctx.plugin(WebResultsPlugin);
   await ctx.plugin(WebApiPlugin, { host: '127.0.0.1', port: 0, heartbeatMs: 100 });
   const base = ctx.screwWebApi.url;
-  const { validator } = loadContract();
+  const { validator } = loadContract(join(dirname(findOpenApiContractPath()), 'openapi.ops.yaml'));
   const api: Harness['api'] = async (path, init) => {
     const { json, ...rest } = init ?? {};
     const response = await fetch(base + path, {

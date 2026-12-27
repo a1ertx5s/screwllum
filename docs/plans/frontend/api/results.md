@@ -1,5 +1,7 @@
 # Web API v0.4.0-results.1 · 结果闭环增量草案
 
+> 后续增量 `0.5.0-ops.1` 已新增 5 个操作，见 [ops-integration.md](ops-integration.md)。
+
 [范围与数据决策](../../web-mvp2-results-scope.md) · [OpenAPI](openapi.results.yaml) ·
 [冻结点 0.3.0-mvp.1](openapi.yaml) · [full 历史草案](full/README.md)
 

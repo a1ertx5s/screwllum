@@ -24,6 +24,10 @@ export const WEB_MVP_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.y
 export const WEB_RESULTS_CONTRACT_VERSION = '0.4.0-results.1';
 export const WEB_RESULTS_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.results.yaml';
 
+/** Draft increment for the operation/export closure (TSK-10, EVD-05/06, FND-04, APR-04). */
+export const WEB_OPS_CONTRACT_VERSION = '0.5.0-ops.1';
+export const WEB_OPS_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.ops.yaml';
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface OpenApiInfo {
