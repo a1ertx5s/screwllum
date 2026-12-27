@@ -11,7 +11,8 @@ import {
   ArrowUpRight,
   Pencil,
 } from 'lucide-react'
-import { api, cache, mutationHeaders, unwrap, useOverview, versionHeaders, type S } from '../api/client'
+import { useSubmissionKey } from '../api/creation'
+import { api, cache, web, mockMode, unwrap, useOverview, versionHeaders, type S } from '../api/client'
 import { Modal, QueryState, useNarrow } from '../components/ui/common'
 import { Empty, Header, Filters, Tabs, TaskLink, Timestamp, useCatalog } from '../components/Catalog'
 
@@ -124,7 +125,11 @@ export function GrantEditor({
   close: () => void
   done: (g: Grant) => void
 }) {
-  const today = useOverview().data?.asOf.slice(0, 10)
+  const asOf = useOverview().data?.asOf
+  const today = mockMode
+    ? asOf?.slice(0, 10)
+    : new Date(asOf ?? Date.now()).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+  const submissionKey = useSubmissionKey()
   const [message, report] = useState('')
   const [baseVersion, accept] = useState(original?.version)
   const changed = original && baseVersion !== original.version
@@ -140,7 +145,7 @@ export function GrantEditor({
               body,
             }),
           )
-        : unwrap(api.POST('/engagements', { params: { header: mutationHeaders() }, body })),
+        : unwrap(web.POST('/engagements', { params: { header: submissionKey(body) }, body })),
     onSuccess: async (g) => {
       await cache.invalidateQueries()
       done(g)

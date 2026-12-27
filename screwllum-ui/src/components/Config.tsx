@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { RotateCcw } from 'lucide-react'
-import { api, cache, unwrap, versionHeaders, type S } from '../api/client'
+import { api, cache, mockMode, unwrap, versionHeaders, type S } from '../api/client'
 import { refreshExecution, updateTask } from '../api/executionEvents'
 import { useOptions } from '../api/workspace'
 import { Modal, QueryState } from './ui/common'
@@ -11,6 +11,24 @@ export const budgets = { workers: '并行上限', turns: '执行轮次', calls: 
 const keys = <T extends object>(o: T) => Object.keys(o) as (keyof T)[]
 export function overrides(value: S['ConfigOverrides']) {
   return Object.values(value).some((part) => Object.keys(part).length) ? value : undefined
+}
+export function RoleDefaults({ config }: { config: S['ResolvedConfig'] }) {
+  return (
+    <div className="stack">
+      {keys(roles).map((k) => (
+        <div className="apart wrap" key={k}>
+          <small>{roles[k]}</small>
+          <small>
+            温度 {config.parameters[k].temperature} · 最多 {config.parameters[k].maxTokens} Tokens
+          </small>
+        </div>
+      ))}
+      {keys(roles).some(
+        (k) =>
+          config.models[k] === 'unconfigured' || config.unavailableModelIds.includes(config.models[k]),
+      ) && <small className="warning">部分模型未配置或不可用，仍可保存草稿。</small>}
+    </div>
+  )
 }
 export function ConfigEditor({
   options,
@@ -43,35 +61,42 @@ export function ConfigEditor({
           恢复继承
         </button>
       </div>
-      <div className="fields-three">
-        {keys(roles).map((k) => (
-          <label key={k}>
-            <span>
-              {roles[k]}
-              {value.models?.[k] && <em>覆盖</em>}
-            </span>
-            <select
-              aria-label={roles[k] + ' 模型'}
-              value={value.models?.[k] ?? defaults.models[k]}
-              onChange={(e) =>
-                update('models', k, e.target.value, e.target.value === defaults.models[k])
-              }
-            >
-              {value.models?.[k] && !options.models.some((m) => m.modelId === value.models?.[k]) && (
-                <option disabled value={value.models[k]}>
-                  原模型已移除
-                </option>
-              )}
-              {options.models.map((m) => (
-                <option key={m.modelId} value={m.modelId} disabled={!m.available}>
-                  {m.label}
-                  {!m.available ? ' · ' + m.reason : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-      </div>
+      {!mockMode ? (
+        <>
+          <small>模型和参数由工作空间提供，创建时保存快照。</small>
+          <RoleDefaults config={defaults} />
+        </>
+      ) : (
+        <div className="fields-three">
+          {keys(roles).map((k) => (
+            <label key={k}>
+              <span>
+                {roles[k]}
+                {value.models?.[k] && <em>覆盖</em>}
+              </span>
+              <select
+                aria-label={roles[k] + ' 模型'}
+                value={value.models?.[k] ?? defaults.models[k]}
+                onChange={(e) =>
+                  update('models', k, e.target.value, e.target.value === defaults.models[k])
+                }
+              >
+                {value.models?.[k] && !options.models.some((m) => m.modelId === value.models?.[k]) && (
+                  <option disabled value={value.models[k]}>
+                    原模型已移除
+                  </option>
+                )}
+                {options.models.map((m) => (
+                  <option key={m.modelId} value={m.modelId} disabled={!m.available}>
+                    {m.label}
+                    {!m.available ? ' · ' + m.reason : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
       <div className="fields-three">
         {keys(budgets).map((k) => (
           <label key={k}>
@@ -123,9 +148,11 @@ export function ConfigSummary({
         <div className="apart" key={k}>
           <small>{roles[k]}</small>
           <span>
-            {models?.find((m) => m.modelId === assignments[k])?.label ??
-              config.modelSnapshots.find((m) => m.modelId === assignments[k])?.modelName ??
-              assignments[k]}
+            {assignments[k] === 'unconfigured'
+              ? '尚未配置模型'
+              : (config.modelSnapshots.find((m) => m.modelId === assignments[k])?.modelName ??
+                models?.find((m) => m.modelId === assignments[k])?.label ??
+                assignments[k])}
           </span>
         </div>
       ))}

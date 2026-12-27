@@ -1,6 +1,7 @@
+import { readLocal, writeLocal } from './workspace'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import type { S } from './client'
+import { mockMode, type S } from './client'
 export type Draft = {
   citations?: (S['CiteInput'] & { title: string })[]
   text: string
@@ -23,9 +24,24 @@ export const useDrafts = create<Drafts>()(
       edit: (key, value) =>
         set((s) => ({ drafts: { ...s.drafts, [key]: { ...draftValue(s.drafts[key]), ...value } } })),
     }),
-    { name: 'screwllum.drafts', storage: createJSONStorage(() => sessionStorage) },
+    {
+      name: mockMode ? 'screwllum.drafts' : 'screwllum.live.drafts',
+      storage: createJSONStorage(() => sessionStorage),
+    },
   ),
 )
+
+// Keep unsent messages when an existing live tab upgrades to the shared composer.
+export function importLiveDraft(sessionId: string, taskId = 'session') {
+  const scope = sessionId + ':' + taskId
+  const { drafts, edit } = useDrafts.getState()
+  if (drafts[scope] !== undefined) return
+  const oldKey = 'live-chat.' + sessionId + '.' + taskId
+  const old = readLocal<{ text: string; ids: string[]; reply?: { id: string } } | null>(oldKey, null)
+  if (typeof old?.text !== 'string' || !Array.isArray(old.ids)) return
+  edit(scope, { text: old.text, attachmentIds: old.ids, replyTo: old.reply?.id })
+  writeLocal(oldKey, null)
+}
 
 export function addCitation(scope: string, rev: S['Revision']) {
   const { edit, drafts } = useDrafts.getState()

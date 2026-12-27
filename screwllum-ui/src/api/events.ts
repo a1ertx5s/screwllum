@@ -1,6 +1,7 @@
+import { applyLiveEvent } from './liveEvents'
 import { applyBusinessEvent, useBusinessFeed } from './businessEvents'
 import { create } from 'zustand'
-import { api, apiBase, cache, ApiError, type S } from './client'
+import { web, mockMode, apiBase, cache, ApiError, type S, type Live } from './client'
 import { applyChatEvent } from './turnEvents'
 import { applyExecutionEvent } from './executionEvents'
 
@@ -54,11 +55,11 @@ const names = [
   'stream.reset',
 ] satisfies Frame['type'][]
 
-const consumers = new Set<(event: Frame) => void | Promise<void>>([
-  applyChatEvent,
-  applyExecutionEvent,
-  applyBusinessEvent,
-])
+const consumers = new Set<(event: Frame) => void | Promise<void>>(
+  mockMode
+    ? [applyChatEvent, applyExecutionEvent, applyBusinessEvent]
+    : [(frame) => applyLiveEvent(frame as Live['EventEnvelope'])],
+)
 export function subscribeEvents(consume: (event: Frame) => void | Promise<void>) {
   consumers.add(consume)
   return () => {
@@ -141,7 +142,7 @@ function retry() {
 }
 
 async function loadSnapshot(run: number) {
-  const snapshot = await api.GET('/dashboard')
+  const snapshot = await web.GET('/dashboard')
   if (run !== generation) return
   if (snapshot.error) throw new ApiError(snapshot.response.status, snapshot.error)
   const after = snapshot.response.headers.get('X-Event-Cursor')
@@ -156,7 +157,9 @@ async function loadSnapshot(run: number) {
   }
   cache.setQueryData(['dashboard'], snapshot.data)
   if (needsSnapshot || failures) {
-    await cache.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'dashboard' })
+    await cache.invalidateQueries({
+      predicate: (q) => q.queryKey[0] !== 'dashboard' && (mockMode || q.queryKey[0] !== 'preview'),
+    })
     if (run !== generation) return
   }
   cursor = new EventCursor(after)

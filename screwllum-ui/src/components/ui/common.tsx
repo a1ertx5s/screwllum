@@ -121,7 +121,22 @@ export function useNarrow(query = '(max-width: 1080px)') {
   }, [query])
   return narrow
 }
-export const clock = (value: string) => value.slice(11, 19)
+const localTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  hour12: false,
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+})
+const localDay = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  month: '2-digit',
+  day: '2-digit',
+})
+export const monthDay = (value: string) =>
+  value.endsWith('Z') ? localDay.format(new Date(value)).replace('/', '-') : value.slice(5, 10)
+export const clock = (value: string) =>
+  value.endsWith('Z') ? localTime.format(new Date(value)) : value.slice(11, 19)
 export function Pi({ size = 32 }: { size?: number }) {
   return <img src="/pi.svg" width={size} height={size} alt="" className="pi" />
 }

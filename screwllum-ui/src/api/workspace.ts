@@ -1,16 +1,26 @@
+import { choices } from './creation'
 import { useQuery } from '@tanstack/react-query'
-import { api, unwrap, mockMode } from './client'
+import { api, unwrap, mockMode, web } from './client'
 
 export function useRooms(query = '', state: 'all' | 'open' | 'archived' = 'open') {
   return useQuery({
     queryKey: ['rooms', state, query],
     queryFn: ({ signal }) =>
-      unwrap(
-        api.GET('/sessions', {
-          params: { query: { state, limit: 100, query: query.trim() || undefined } },
-          signal,
-        }),
-      ),
+      !mockMode
+        ? choices((cursor) =>
+            unwrap(
+              web.GET('/sessions', {
+                params: { query: { state, limit: 100, cursor, query: query.trim() || undefined } },
+                signal,
+              }),
+            ),
+          )
+        : unwrap(
+            api.GET('/sessions', {
+              params: { query: { state, limit: 100, query: query.trim() || undefined } },
+              signal,
+            }),
+          ),
   })
 }
 export function useAttachments(sessionId: string) {
@@ -18,18 +28,27 @@ export function useAttachments(sessionId: string) {
     queryKey: ['attachments', sessionId],
     enabled: !!sessionId,
     queryFn: ({ signal }) =>
-      unwrap(
-        api.GET('/sessions/{sessionId}/attachments', {
-          params: { path: { sessionId }, query: { limit: 100 } },
-          signal,
-        }),
-      ),
+      !mockMode
+        ? choices((cursor) =>
+            unwrap(
+              web.GET('/sessions/{sessionId}/attachments', {
+                params: { path: { sessionId }, query: { limit: 100, cursor } },
+                signal,
+              }),
+            ),
+          )
+        : unwrap(
+            api.GET('/sessions/{sessionId}/attachments', {
+              params: { path: { sessionId }, query: { limit: 100 } },
+              signal,
+            }),
+          ),
   })
 }
 export function useOptions() {
   return useQuery({
     queryKey: ['create-options'],
-    queryFn: () => unwrap(api.GET('/tasks/create-options')),
+    queryFn: ({ signal }) => unwrap(web.GET('/tasks/create-options', { signal })),
   })
 }
 export function simulation(scenario: string) {
@@ -55,8 +74,19 @@ export function toggleId(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]
 }
 
+// The MVP notifications endpoint projects pending approvals only.
+export function useTodos() {
+  return useQuery({
+    queryKey: mockMode ? ['todos'] : ['notifications', 'todos'],
+    queryFn: async ({ signal }) => {
+      if (mockMode) return unwrap(api.GET('/dashboard/todos', { signal }))
+      const { items } = await unwrap(web.GET('/notifications', { signal }))
+      return { items }
+    },
+  })
+}
 export function useSettings() {
-  return useQuery({ queryKey: ['settings'], queryFn: () => unwrap(api.GET('/settings')) })
+  return useQuery({ queryKey: ['settings'], queryFn: () => unwrap(web.GET('/settings')) })
 }
 export function useDocuments(
   query: {

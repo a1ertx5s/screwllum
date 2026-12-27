@@ -18,35 +18,38 @@ import {
   Plus,
   Sparkles,
 } from 'lucide-react'
-import { api, unwrap, useOverview, type S, type Task } from '../api/client'
-import { QueryState, Status, statusText } from '../components/ui/common'
+import { useTodos } from '../api/workspace'
+import { api, unwrap, mockMode, useOverview, type S, type Task } from '../api/client'
+import { clock, QueryState, Status, statusText } from '../components/ui/common'
 
 function Trend() {
   const [days, setDays] = useState<7 | 14>(7)
   const query = useQuery({
     queryKey: ['trend', days],
+    enabled: mockMode,
     placeholderData: keepPreviousData,
     queryFn: () => unwrap(api.GET('/dashboard/trend', { params: { query: { days } } })),
   })
   const data = query.data
-  if (!data)
+  if (mockMode && !data)
     return (
       <div className="card">
         <QueryState query={query} />
       </div>
     )
+  const pointsByDay = data?.points ?? []
   const max = Math.max(
     4,
-    Math.ceil(Math.max(...data.points.map((p) => Math.max(p.facts, p.evidence))) / 4 / 5) * 20,
+    Math.ceil(Math.max(...pointsByDay.map((p) => Math.max(p.facts, p.evidence))) / 4 / 5) * 20,
   )
-  const gap = 612 / Math.max(1, data.points.length - 1)
+  const gap = 612 / Math.max(1, pointsByDay.length - 1)
   return (
     <section className="card panel trend">
       <div className="apart panel-head">
         <h2>采集趋势</h2>
         <SwitchGroup className="tabs">
           {([7, 14] as const).map((n) => (
-            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>
+            <button key={n} disabled={!mockMode} aria-pressed={days === n} onClick={() => setDays(n)}>
               近 {n} 天
             </button>
           ))}
@@ -54,70 +57,78 @@ function Trend() {
       </div>
       <div className="row legends">
         <i className="dot accent" />
-        证据采集 <b>{data.evidence}</b>
+        证据采集 <b>{data?.evidence ?? '—'}</b>
         <i className="dot online" />
-        事实记录 <b>{data.facts}</b>
+        事实记录 <b>{data?.facts ?? '—'}</b>
       </div>
-      <svg
-        key={data.points.length}
-        className="trend-chart pane-enter"
-        viewBox="0 0 660 210"
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={'近 ' + days + ' 天证据与事实每日采集量'}
-      >
-        {[0, 1, 2, 3, 4].map((n) => (
-          <g key={n}>
-            <path stroke="#dfe7fa" strokeDasharray="4 4" d={'M34 ' + (176 - n * 41) + 'h612'} />
-            <text x="2" y={180 - n * 41}>
-              {(n * max) / 4}
-            </text>
-          </g>
-        ))}
-        {(['evidence', 'facts'] as const).map((k, j) => {
-          const color = j ? '#18bda5' : '#4779ff'
-          const points = data.points.map((p, i) => ({ x: 34 + gap * i, y: 176 - (p[k] * 164) / max }))
-          const line = points
-            .map(({ x, y }, i) =>
-              i
-                ? 'C' + [x - gap * 0.49, points[i - 1].y, x - gap * 0.51, y, x, y].join(' ')
-                : 'M' + x + ' ' + y,
-            )
-            .join(' ')
-          return (
-            <g key={k} stroke={color}>
-              <defs>
-                <linearGradient id={k} x2="0" y2="1">
-                  <stop stopColor={color} stopOpacity=".18" />
-                  <stop offset="1" stopColor={color} stopOpacity=".01" />
-                </linearGradient>
-              </defs>
-              <path d={line + 'V176H34Z'} fill={'url(#' + k + ')'} stroke="none" />
-              <path d={line} fill="none" strokeWidth="2.4" vectorEffect="non-scaling-stroke" />
-              {points.map(({ x, y }, i) => (
-                <circle key={i} cx={x} cy={y} r={4} fill="white" strokeWidth={2} />
-              ))}
+      {!data ? (
+        <div className="trend-chart state">当前工作空间暂未提供采集趋势</div>
+      ) : (
+        <svg
+          key={data.points.length}
+          className="trend-chart pane-enter"
+          viewBox="0 0 660 210"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={'近 ' + days + ' 天证据与事实每日采集量'}
+        >
+          {[0, 1, 2, 3, 4].map((n) => (
+            <g key={n}>
+              <path stroke="#dfe7fa" strokeDasharray="4 4" d={'M34 ' + (176 - n * 41) + 'h612'} />
+              <text x="2" y={180 - n * 41}>
+                {(n * max) / 4}
+              </text>
             </g>
-          )
-        })}
-        {data.points.map((p, i) => (
-          <g key={p.date}>
-            <text x={34 + gap * i} textAnchor={i === data.points.length - 1 ? 'end' : 'middle'} y="205">
-              {days === 14 && i % 2 === 0 ? '' : p.date.slice(5).replace('-', '/')}
-            </text>
-            <rect
-              x={34 + gap * i - (i === 0 ? 0 : gap / 2)}
-              width={i === 0 || i === data.points.length - 1 ? gap / 2 : gap}
-              height="190"
-              fill="transparent"
-            >
-              <title>
-                {p.date}　证据 {p.evidence}　事实 {p.facts}
-              </title>
-            </rect>
-          </g>
-        ))}
-      </svg>
+          ))}
+          {(['evidence', 'facts'] as const).map((k, j) => {
+            const color = j ? '#18bda5' : '#4779ff'
+            const points = data.points.map((p, i) => ({ x: 34 + gap * i, y: 176 - (p[k] * 164) / max }))
+            const line = points
+              .map(({ x, y }, i) =>
+                i
+                  ? 'C' + [x - gap * 0.49, points[i - 1].y, x - gap * 0.51, y, x, y].join(' ')
+                  : 'M' + x + ' ' + y,
+              )
+              .join(' ')
+            return (
+              <g key={k} stroke={color}>
+                <defs>
+                  <linearGradient id={k} x2="0" y2="1">
+                    <stop stopColor={color} stopOpacity=".18" />
+                    <stop offset="1" stopColor={color} stopOpacity=".01" />
+                  </linearGradient>
+                </defs>
+                <path d={line + 'V176H34Z'} fill={'url(#' + k + ')'} stroke="none" />
+                <path d={line} fill="none" strokeWidth="2.4" vectorEffect="non-scaling-stroke" />
+                {points.map(({ x, y }, i) => (
+                  <circle key={i} cx={x} cy={y} r={4} fill="white" strokeWidth={2} />
+                ))}
+              </g>
+            )
+          })}
+          {data.points.map((p, i) => (
+            <g key={p.date}>
+              <text
+                x={34 + gap * i}
+                textAnchor={i === data.points.length - 1 ? 'end' : 'middle'}
+                y="205"
+              >
+                {days === 14 && i % 2 === 0 ? '' : p.date.slice(5).replace('-', '/')}
+              </text>
+              <rect
+                x={34 + gap * i - (i === 0 ? 0 : gap / 2)}
+                width={i === 0 || i === data.points.length - 1 ? gap / 2 : gap}
+                height="190"
+                fill="transparent"
+              >
+                <title>
+                  {p.date}　证据 {p.evidence}　事实 {p.facts}
+                </title>
+              </rect>
+            </g>
+          ))}
+        </svg>
+      )}
     </section>
   )
 }
@@ -126,6 +137,7 @@ function EvidenceCount({ id }: { id: string }) {
     queryKey: ['execution', id],
     queryFn: () => unwrap(api.GET('/tasks/{taskId}/execution', { params: { path: { taskId: id } } })),
   })
+  if (!mockMode) return <span className="muted progress">{result.data?.evidence ?? '—'} 条证据</span>
   return (
     <Link className="muted progress" to={'/library?taskId=' + id}>
       {result.data?.evidence ?? '—'} 条证据
@@ -185,9 +197,11 @@ function Distribution({ values }: { values: S['SeverityCounts'] }) {
     <section className="card panel">
       <div className="apart panel-head">
         <h2>发现分布</h2>
-        <Link className="link" to="/issues">
-          查看全部 <ChevronRight />
-        </Link>
+        {mockMode && (
+          <Link className="link" to="/issues">
+            查看全部 <ChevronRight />
+          </Link>
+        )}
       </div>
       <div className="distribution">
         <div
@@ -201,7 +215,16 @@ function Distribution({ values }: { values: S['SeverityCounts'] }) {
         </div>
         <div>
           {keys.map((k) => (
-            <Link className="row" key={k} to={'/issues?severity=' + k}>
+            <Link
+              className="row"
+              key={k}
+              aria-disabled={!mockMode}
+              tabIndex={mockMode ? 0 : -1}
+              to={mockMode ? '/issues?severity=' + k : '/dash'}
+              onClick={(e) => {
+                if (!mockMode) e.preventDefault()
+              }}
+            >
               <i className="dot" style={{ color: colors[k] }} />
               {risks[k]}
               <b className="ml-auto">{values[k]}</b>
@@ -214,7 +237,7 @@ function Distribution({ values }: { values: S['SeverityCounts'] }) {
 }
 export function Dashboard() {
   const query = useOverview()
-  const todos = useQuery({ queryKey: ['todos'], queryFn: () => unwrap(api.GET('/dashboard/todos')) })
+  const todos = useTodos()
   const d = query.data
   if (!d) return <QueryState query={query} />
   const first = d.recentTasks[0]
@@ -224,7 +247,7 @@ export function Dashboard() {
     ['安全发现', Object.values(d.findings).reduce((n, v) => n + v, 0), Flag, 'orange', 'issues'],
     ['知识文档', d.documents, BookOpen, 'purple', 'wiki'],
   ] as const
-  const hour = Number(d.asOf.slice(11, 13))
+  const hour = Number(clock(d.asOf).slice(0, 2))
   return (
     <div className="stack dashboard">
       <section className="card hero">
@@ -260,7 +283,15 @@ export function Dashboard() {
       </section>
       <section className="card metrics">
         {metrics.map(([name, value, Icon, color, path]) => (
-          <Link key={path} to={'/' + path}>
+          <Link
+            key={path}
+            aria-disabled={!mockMode && path !== 'tasks'}
+            tabIndex={mockMode || path === 'tasks' ? 0 : -1}
+            to={mockMode || path === 'tasks' ? '/' + path : '/dash'}
+            onClick={(e) => {
+              if (!mockMode && path !== 'tasks') e.preventDefault()
+            }}
+          >
             <span className={'tile ' + color}>
               <Icon />
             </span>
@@ -268,17 +299,22 @@ export function Dashboard() {
               {name}
               <b>{value}</b>
             </span>
-            <ChevronRight className="ml-auto" />
+            {(mockMode || path === 'tasks') && <ChevronRight className="ml-auto" />}
           </Link>
         ))}
       </section>
-      <BusinessUpdates />
+      {mockMode && <BusinessUpdates />}
       <div className="dash-grid">
         <Trend />
         <section className="card panel todos">
           <div className="row panel-head">
             <h2>我的待办</h2>
             <span className="badge orange">{d.todos}</span>
+            {!mockMode && (
+              <Link className="link ml-auto" to="/reviews?status=pending">
+                全部待审批 <ChevronRight />
+              </Link>
+            )}
           </div>
           {todos.data ? (
             todos.data.items.map(({ kind, target, title }, i) => {
@@ -326,6 +362,7 @@ export function Dashboard() {
             </Link>
           </div>
           <TaskRows tasks={d.recentTasks} />
+          {!d.recentTasks.length && <p className="state">暂无任务</p>}
         </section>
         <Distribution values={d.findings} />
       </div>

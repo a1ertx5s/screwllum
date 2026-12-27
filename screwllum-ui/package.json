@@ -9,12 +9,16 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:live": "vite --mode live --port 5174 --strictPort",
+    "build:live": "pnpm typecheck && vite build --mode live",
     "build": "pnpm typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "api:generate": "openapi-typescript ../docs/plans/frontend/api/full/openapi.yaml -o src/api/schema.d.ts",
-    "api:check": "pnpm api:generate --check",
+    "api:generate:mvp": "openapi-typescript ../docs/plans/frontend/api/openapi.yaml -o src/api/mvp-schema.d.ts",
+    "api:check": "pnpm api:generate --check && pnpm api:generate:mvp --check",
     "test": "vitest run",
+    "test:live": "node --test --test-concurrency=2 tests/batch-*.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

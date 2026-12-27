@@ -1,8 +1,19 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, FileText, Paperclip, Upload } from 'lucide-react'
-import { api, unwrap, type S, mutationHeaders, cache, versionHeaders, mockMode } from '../api/client'
+import { safePreview } from '../api/creation'
+import {
+  api,
+  web,
+  ApiError,
+  unwrap,
+  type S,
+  mutationHeaders,
+  cache,
+  versionHeaders,
+  mockMode,
+} from '../api/client'
 import { useAttachments, toggleId } from '../api/workspace'
 import { Modal, QueryState } from './ui/common'
 
@@ -21,20 +32,33 @@ export function UploadFile({
   after?: (item: S['Attachment']) => void
 }) {
   const picker = useRef<HTMLInputElement>(null)
+  const latest = useRef(after)
+  useLayoutEffect(() => {
+    latest.current = after
+  }, [after])
+  const onSuccess = (item: S['Attachment']) => latest.current?.(item)
   const save = useMutation({
-    mutationFn: (file: File) => {
+    mutationKey: ['file-upload', sessionId],
+    mutationFn: ({ file, header }: { file: File; header: ReturnType<typeof mutationHeaders> }) => {
+      if (file.name.length > 255) throw Error('文件名不能超过 255 个字符。')
       if (!file.size || file.size > 20 * 1024 * 1024) throw Error('文件不能为空，单个文件最多 20 MiB。')
       const body = new FormData()
       body.append('file', file)
       return unwrap(
-        api.POST('/sessions/{sessionId}/attachments', {
-          params: { path: { sessionId }, header: mutationHeaders() },
+        web.POST('/sessions/{sessionId}/attachments', {
+          params: { path: { sessionId }, header },
           body: { file: file.name },
           bodySerializer: () => body,
         }),
       )
     },
-    onSuccess: () => cache.invalidateQueries(),
+    onSuccess: () =>
+      mockMode
+        ? cache.invalidateQueries()
+        : cache.invalidateQueries({
+            predicate: ({ queryKey: [kind, id] }) =>
+              ['session', 'attachments'].includes(String(kind)) && id === sessionId,
+          }),
   })
   return (
     <div className="upload">
@@ -45,7 +69,7 @@ export function UploadFile({
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0]
-          if (f) save.mutate(f, { onSuccess: after })
+          if (f) save.mutate({ file: f, header: mutationHeaders() }, { onSuccess })
           e.target.value = ''
         }}
       />
@@ -58,21 +82,46 @@ export function UploadFile({
         <Upload />
         {save.isPending ? '处理中…' : '添加附件'}
       </button>
-      {save.error && <p role="alert">{save.error.message}</p>}
+      {save.error && (
+        <p role="alert">
+          {save.error.message}
+          {!mockMode &&
+            save.variables &&
+            !(save.error instanceof ApiError && save.error.status < 500) &&
+            save.variables.file.size > 0 &&
+            save.variables.file.size <= 20 * 1024 * 1024 &&
+            save.variables.file.name.length <= 255 && (
+              <button
+                className="link"
+                type="button"
+                onClick={() => save.mutate(save.variables!, { onSuccess })}
+              >
+                重试上传
+              </button>
+            )}
+        </p>
+      )}
     </div>
   )
 }
 
 export function PreviewFile({ item, close }: { item: S['Attachment']; close: () => void }) {
   const { sessionId, attachmentId, file } = item
+  const [allowed, allow] = useState(mockMode)
   const preview = useQuery({
     queryKey: ['preview', sessionId, attachmentId],
-    queryFn: () =>
-      unwrap(
-        api.GET('/sessions/{sessionId}/attachments/{attachmentId}/preview', {
+    enabled: allowed,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const result = await unwrap(
+        web.GET('/sessions/{sessionId}/attachments/{attachmentId}/preview', {
           params: { path: { sessionId, attachmentId } },
+          signal,
+          cache: 'no-store',
         }),
-      ),
+      )
+      return mockMode ? result : safePreview(result)
+    },
   })
   return (
     <Modal title="附件预览" close={close}>
@@ -88,7 +137,16 @@ export function PreviewFile({ item, close }: { item: S['Attachment']; close: () 
             </small>
           </div>
         </div>
-        {preview.data ? (
+        {!allowed ? (
+          <>
+            <p className="notice">
+              服务端尚未对预览文本脱敏。请确认附件不含密码、密钥等敏感内容后再预览。
+            </p>
+            <button className="btn" type="button" onClick={() => allow(true)}>
+              确认无敏感内容，加载预览
+            </button>
+          </>
+        ) : preview.data ? (
           <>
             <pre className="preview">{preview.data.text ?? preview.data.reason}</pre>
             {preview.data.truncated && <small>仅显示部分内容</small>}
@@ -173,6 +231,7 @@ function BindFile({
 export function Attachments({ room, taskId }: { room: S['SessionDetail']; taskId?: string }) {
   const query = useAttachments(room.session.sessionId)
   const [q, search] = useState('')
+  const [reference, filterByTask] = useState('')
   const [only, setOnly] = useState(false)
   const [preview, show] = useState<S['Attachment']>()
   const [edit, manage] = useState<S['Attachment']>()
@@ -181,6 +240,7 @@ export function Attachments({ room, taskId }: { room: S['SessionDetail']; taskId
   const items = query.data.items.filter(
     (f) =>
       f.file.name.toLowerCase().includes(q.trim().toLowerCase()) &&
+      (!reference || f.taskIds.includes(reference)) &&
       (!taskId || !only || f.taskIds.includes(taskId)),
   )
   return (
@@ -196,10 +256,25 @@ export function Attachments({ room, taskId }: { room: S['SessionDetail']; taskId
       )}
       <input
         className="field"
+        aria-label="搜索附件"
         placeholder="搜索附件名称"
         value={q}
         onChange={(e) => search(e.target.value)}
       />
+      {!taskId && !mockMode && room.tasks.length > 0 && (
+        <select
+          value={reference}
+          onChange={(e) => filterByTask(e.target.value)}
+          aria-label="按引用任务筛选"
+        >
+          <option value="">全部任务</option>
+          {room.tasks.map((t) => (
+            <option key={t.taskId} value={t.taskId}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      )}
       {taskId && (
         <label className="row">
           <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />
@@ -231,7 +306,7 @@ export function Attachments({ room, taskId }: { room: S['SessionDetail']; taskId
             <button className="link accent" onClick={() => show(f)}>
               预览
             </button>
-            {!readOnly && (
+            {mockMode && !readOnly && (
               <button className="link accent" onClick={() => manage(f)}>
                 管理引用
               </button>
@@ -264,10 +339,14 @@ export function AttachmentChoices({
         <UploadFile
           key={sessionId}
           sessionId={sessionId}
-          after={(f) => change([...value, f.attachmentId])}
+          after={(f) => change([...new Set([...value, f.attachmentId])])}
         />
       </div>
-      {mockMode && <small>本地演示仅保存文件信息和文本预览。新增附件会先存到会话中。</small>}
+      {mockMode ? (
+        <small>本地演示仅保存文件信息和文本预览。新增附件会先存到会话中。</small>
+      ) : (
+        <small>单个文件最多 20 MiB，可在本会话的多个任务中复用。请勿上传敏感资料。</small>
+      )}
       {query.data.items.map((f) => (
         <div className="apart" key={f.attachmentId}>
           <label className="row">

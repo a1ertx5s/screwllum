@@ -15,7 +15,7 @@ import {
   LockKeyhole,
   MessageSquareText,
 } from 'lucide-react'
-import { api, mockMode, unwrap, type S } from '../api/client'
+import { web, mockMode, unwrap, type S } from '../api/client'
 import { StreamWarning } from './StreamStatus'
 import { clock, Pi, QueryState } from './ui/common'
 import { SwitchGroup } from './ui/SwitchGroup'
@@ -24,6 +24,8 @@ import '../styles/node-conversation.css'
 type Node = S['Node']
 type Resource = S['ResourceRef']
 type Props = {
+  round?: number
+  search?: string
   nodes: Node[]
   models: S['ModelSnapshot'][]
   followInitially: boolean
@@ -68,7 +70,7 @@ const icons = {
 }
 function Reference({ record, open, node }: { record: Resource; open: Props['openRecord']; node: Node }) {
   const { type, id, label } = record
-  if (!(type in icons))
+  if (!(type in icons) || (!mockMode && type !== 'approval' && type !== 'node'))
     return (
       <small>
         {label} · {id}
@@ -105,8 +107,12 @@ function Message({
   nodes,
   openRecord,
 }: Pick<Props, 'nodes' | 'openRecord'> & { event: S['NodeRecord']; node: Node }) {
-  const mine = event.sender === node.label
-  const from = nodes.find((n) => n.label === event.sender)
+  const from = nodes.find(
+    (n) =>
+      n.label === event.sender ||
+      (!mockMode && (n.nodeId === event.sender || n.role === event.sender.toLowerCase())),
+  )
+  const mine = from === node
   const time = (
     <time dateTime={event.occurredAt} title={event.occurredAt}>
       {clock(event.occurredAt)}
@@ -123,7 +129,7 @@ function Message({
       <Avatar role={from?.role} />
       <div>
         <div className="row process-author">
-          <b>{event.sender}</b>
+          <b>{from?.label ?? event.sender}</b>
           {mine && event.receiver !== event.sender && <span>发给 {event.receiver}</span>}
           {time}
         </div>
@@ -144,30 +150,46 @@ function Thread({
   models,
   followInitially,
   positions,
+  round,
+  search,
   openRecord,
-}: Pick<Props, 'nodes' | 'models' | 'followInitially' | 'positions' | 'openRecord'> & { node: Node }) {
+}: Pick<
+  Props,
+  'round' | 'search' | 'nodes' | 'models' | 'followInitially' | 'positions' | 'openRecord'
+> & { node: Node }) {
   const { nodeId, taskId } = node
   const { tone, title } = nodeStatus(node)
-  const model = models.find((m) => m.modelId === node.modelId)?.modelName ?? node.modelId
+  const model =
+    node.modelId === 'unconfigured'
+      ? '尚未配置模型'
+      : (models.find((m) => m.modelId === node.modelId)?.modelName ?? node.modelId)
   const log = useRef<HTMLDivElement>(null)
   const [jump, setJump] = useState<'start' | 'end' | null>(null)
   const query = useInfiniteQuery({
-    queryKey: ['node', taskId, nodeId],
+    queryKey: mockMode ? ['node', taskId, nodeId] : ['live-node', taskId, nodeId, round, search],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       unwrap(
-        api.GET('/tasks/{taskId}/nodes/{nodeId}/events', {
-          params: { path: { taskId, nodeId }, query: { cursor: pageParam } },
+        web.GET('/tasks/{taskId}/nodes/{nodeId}/events', {
+          params: {
+            path: { taskId, nodeId },
+            query: { cursor: pageParam, round, query: search, limit: mockMode ? undefined : 20 },
+          },
           signal,
         }),
       ),
     getNextPageParam: (page) => page.nextCursor,
   })
-  const records =
-    query.data?.pages
-      .slice()
-      .reverse()
-      .flatMap((page) => page.items) ?? []
+  const pages = query.data?.pages ?? []
+  const records = mockMode
+    ? pages
+        .slice()
+        .reverse()
+        .flatMap((p) => p.items)
+    : [...new Map(pages.flatMap((p) => p.items).map((r) => [r.eventId, r])).values()].sort(
+        (a, b) => a.sequence - b.sequence,
+      )
+  const positionKey = mockMode ? nodeId : JSON.stringify([nodeId, round, search])
   const [unread, setUnread] = useState(0)
   const lastSeen = useRef<number | undefined>(undefined)
   const latest = records.at(-1)?.sequence ?? 0
@@ -177,7 +199,7 @@ function Thread({
     const el = log.current!
     const overflow = el.scrollHeight - el.clientHeight
     const end = overflow - el.scrollTop < 24
-    positions.current.set(nodeId, end ? null : el.scrollTop)
+    positions.current.set(positionKey, end ? null : el.scrollTop)
     if (end || lastSeen.current === undefined) lastSeen.current = latest
     setUnread(records.filter((r) => r.sequence > lastSeen.current!).length)
     setJump(overflow <= 1 ? null : end ? 'start' : 'end')
@@ -186,7 +208,7 @@ function Thread({
     const el = log.current
     if (!el || !query.data) return
     const restore = () => {
-      const top = positions.current.get(nodeId)
+      const top = positions.current.get(positionKey)
       if (olderHeight.current !== null) {
         el.scrollTop += el.scrollHeight - olderHeight.current
         olderHeight.current = null
@@ -197,7 +219,7 @@ function Thread({
     const observer = new ResizeObserver(restore)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [query.data, nodeId, positions, followInitially])
+  }, [query.data, positionKey, positions, followInitially])
   return (
     <section className="process-view pane-enter">
       <header className="apart">
@@ -231,7 +253,7 @@ function Thread({
           <QueryState query={query} />
         ) : (
           <>
-            {query.hasNextPage && (
+            {mockMode && query.hasNextPage && (
               <button
                 className="link accent process-earlier"
                 disabled={query.isFetching}
@@ -252,12 +274,14 @@ function Thread({
             {!records.length && (
               <div className="process-empty">
                 <Avatar role={node.role} />
-                {node.waitReason ??
-                  (node.status === 'cancelled'
-                    ? '本节点未执行'
-                    : node.role === 'worker'
-                      ? '等待 Planner 分配任务'
-                      : '暂无执行消息')}
+                {search || round
+                  ? '没有匹配记录'
+                  : (node.waitReason ??
+                    (node.status === 'cancelled'
+                      ? '本节点未执行'
+                      : node.role === 'worker'
+                        ? '等待 Planner 分配任务'
+                        : '暂无执行消息'))}
               </div>
             )}
             {records.map((event, i) => (
@@ -268,6 +292,19 @@ function Thread({
                 <Message node={node} nodes={nodes} event={event} openRecord={openRecord} />
               </div>
             ))}
+            {!mockMode && query.hasNextPage && (
+              <button
+                className="link accent process-earlier"
+                disabled={query.isFetching}
+                onClick={() => query.fetchNextPage()}
+              >
+                {query.isFetchingNextPage
+                  ? '加载中…'
+                  : query.isFetchNextPageError
+                    ? '重试加载'
+                    : '加载更多记录'}
+              </button>
+            )}
           </>
         )}
       </div>
@@ -336,7 +373,12 @@ export function NodeConversation({ nodes, selected, choose, ...props }: Props) {
           })}
         </SwitchGroup>
       </aside>
-      <Thread key={node.nodeId} node={node} nodes={nodes} {...props} />
+      <Thread
+        key={JSON.stringify([node.nodeId, props.round, props.search])}
+        node={node}
+        nodes={nodes}
+        {...props}
+      />
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { patch, pending } from './eventCache'
-import { api, cache, unwrap, type S } from './client'
+import { refreshRoom, rememberTurn as rememberLive } from './liveEvents'
+import { web, mockMode, cache, unwrap, type S } from './client'
 
 type Message = S['Message']
 type Turn = S['Turn']
@@ -11,11 +12,12 @@ export type Step = S['ToolStartedEventData'] & { success?: boolean }
 
 export function readTurn(sessionId: string, turnId: string) {
   return unwrap(
-    api.GET('/sessions/{sessionId}/turns/{turnId}', { params: { path: { sessionId, turnId } } }),
+    web.GET('/sessions/{sessionId}/turns/{turnId}', { params: { path: { sessionId, turnId } } }),
   )
 }
 
 export function rememberTurn(turn: Turn) {
+  if (!mockMode) return rememberLive(turn)
   const { sessionId, turnId } = turn
   const key = turnKey(sessionId, turnId)
   const old = cache.getQueryData<Turn>(key)
@@ -31,6 +33,7 @@ export function rememberTurn(turn: Turn) {
 }
 
 export async function refreshChat(sessionId: string) {
+  if (!mockMode) return refreshRoom(sessionId).then(() => undefined)
   await Promise.all(
     ['session', 'messages'].map((key) => cache.invalidateQueries({ queryKey: [key, sessionId] })),
   )

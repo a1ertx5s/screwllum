@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
   ArrowUpRight,
@@ -22,14 +22,18 @@ import {
   Play,
   Sparkles,
 } from 'lucide-react'
-import { api, mockMode, changeTask, unwrap, useSession, type S } from '../api/client'
+import { api, web, mockMode, unwrap, useSession, type Live, type S } from '../api/client'
 import { clock, Modal, QueryState, Status, useNarrow } from '../components/ui/common'
 import { Attachments } from '../components/Attachments'
-import { TaskConfig, ConfigSummary } from '../components/Config'
+import { useTaskCommands } from '../api/taskCommands'
+import { Budget } from '../components/TaskActions'
+import { SessionPolicy } from './Sessions'
+import { Timestamp } from '../components/Catalog'
+import { TaskConfig, ConfigSummary, RoleDefaults } from '../components/Config'
 import { useSettings } from '../api/workspace'
 import { Chat } from '../components/Chat'
 import { useStream } from '../api/events'
-import { refreshExecution, updateTask } from '../api/executionEvents'
+import { refreshExecution } from '../api/executionEvents'
 import { nodeStatus } from '../components/NodeConversation'
 import { TaskData, useExecutionRecords, type DataKey } from './Resources'
 
@@ -123,7 +127,7 @@ function Graph({
           </button>
         ))}
       </div>
-      <button className="hub vault" onClick={showEvidence}>
+      <button className="hub vault" disabled={!mockMode} onClick={showEvidence}>
         <img src="/evidence.svg" alt="" />
         <strong>Evidence</strong>
         <small>证据库</small>
@@ -145,7 +149,8 @@ const cards = [
 ] as const
 export function TaskDetail() {
   const taskId = useParams().taskId!
-  const { state } = useLocation()
+  const { state, hash } = useLocation()
+  const [reason, setReason] = useState('')
   const narrow = useNarrow()
   const [search] = useSearchParams()
   const force = search.get('chat') === '1'
@@ -157,18 +162,27 @@ export function TaskDetail() {
   const setChat = narrow ? setMobileChat : setDesktopChat
   const [panel, set] = useState<
     DataKey | 'attachments' | 'config' | 'graph' | 'more' | 'end' | undefined
-  >(search.has('fact') ? 'facts' : undefined)
+  >(mockMode && search.has('fact') ? 'facts' : hash === '#grant' ? 'more' : undefined)
   const [node, choose] = useState<string | undefined>(search.get('node') || undefined)
   const [actor, filter] = useState('')
   const [copied, copy] = useState(false)
   const params = { path: { taskId } }
-  const info = useQuery({
+  const info = useQuery<S['TaskDetail']>({
     queryKey: ['task', taskId],
-    queryFn: () => unwrap(api.GET('/tasks/{taskId}', { params })),
+    staleTime: mockMode ? undefined : 0,
+    queryFn: ({ signal }) =>
+      mockMode
+        ? unwrap(api.GET('/tasks/{taskId}', { params, signal }))
+        : unwrap(web.GET('/tasks/{taskId}', { params, signal })),
+    refetchInterval: (q) => (!mockMode && q.state.data?.task.status === 'closing' ? 850 : false),
   })
-  const execution = useQuery({
+  const execution = useQuery<S['Execution'] | Live['Execution']>({
     queryKey: ['execution', taskId],
-    queryFn: () => unwrap(api.GET('/tasks/{taskId}/execution', { params })),
+    staleTime: mockMode ? undefined : 0,
+    queryFn: ({ signal }) =>
+      mockMode
+        ? unwrap(api.GET('/tasks/{taskId}/execution', { params, signal }))
+        : unwrap(web.GET('/tasks/{taskId}/execution', { params, signal })),
   })
   const sessionId = info.data?.task.sessionId ?? ''
   const session = useSession(sessionId)
@@ -176,15 +190,14 @@ export function TaskDetail() {
   const { activity, intents } = records
   const online = useStream((s) => s.status === 'online')
   const dataset = panel && panel in sections ? (panel as DataKey) : undefined
-  const action = useMutation({
-    mutationFn: (kind: 'start' | 'pause' | 'resume' | 'end') => changeTask(info.data!.task, kind),
-    onSuccess: async (task) => {
+  const action = useTaskCommands(
+    info.data?.task,
+    () => {
       set(undefined)
-      await updateTask(task)
-      if (useStream.getState().status !== 'online') await refreshExecution(taskId)
+      setReason('')
     },
-    onError: () => refreshExecution(taskId),
-  })
+    () => set(undefined),
+  )
   if (!info.data) return <QueryState query={info} />
   if (!execution.data) return <QueryState query={execution} />
   if (!session.data) return <QueryState query={session} />
@@ -203,7 +216,9 @@ export function TaskDetail() {
         ? 'resume'
         : undefined
   const metrics = {
-    intents: intents.data?.items.filter((i) => i.status === 'done').length ?? 0,
+    intents: !mockMode
+      ? data.intents
+      : (intents.data?.items.filter((i) => i.status === 'done').length ?? 0),
     library: data.evidence,
     facts: data.facts,
     issues: data.findings,
@@ -246,11 +261,13 @@ export function TaskDetail() {
       {!!config.unavailableModelIds.length && (
         <div className="notice">
           任务快照中的部分模型已不可用。
-          {t.actions.includes('configure')
-            ? '请在任务配置中更换模型或恢复继承。'
-            : t.status === 'active'
-              ? '可暂停任务后调整配置。'
-              : '已保留历史模型记录。'}
+          {!mockMode
+            ? '当前版本仅支持查看任务配置。'
+            : t.actions.includes('configure')
+              ? '请在任务配置中更换模型或恢复继承。'
+              : t.status === 'active'
+                ? '可暂停任务后调整配置。'
+                : '已保留历史模型记录。'}
         </div>
       )}
       <div className="apart wrap task-head">
@@ -294,7 +311,7 @@ export function TaskDetail() {
             <Sparkles />
             任务对话
           </button>
-          {t.actions.includes('configure') && (
+          {mockMode && t.actions.includes('configure') && (
             <button className="btn" onClick={() => set('config')}>
               任务配置
             </button>
@@ -302,8 +319,11 @@ export function TaskDetail() {
           {trigger && (
             <button
               className="btn"
-              disabled={action.isPending || (trigger !== 'pause' && !!config.unavailableModelIds.length)}
-              onClick={() => action.mutate(trigger)}
+              disabled={
+                action.isPending ||
+                (mockMode && trigger !== 'pause' && !!config.unavailableModelIds.length)
+              }
+              onClick={() => action.send(trigger)}
             >
               {trigger === 'pause' ? <Pause /> : <Play />}
               {trigger === 'start' && demo
@@ -311,16 +331,39 @@ export function TaskDetail() {
                 : { pause: '暂停任务', start: '开始任务', resume: '继续任务' }[trigger]}
             </button>
           )}
-          <Link className="btn primary" to={'/reports/' + taskId}>
-            <FileText />
-            查看报告
-          </Link>
+          {mockMode ? (
+            <Link className="btn primary" to={'/reports/' + taskId}>
+              <FileText />
+              查看报告
+            </Link>
+          ) : (
+            <button className="btn" disabled title="报告接口暂未开放">
+              <FileText />
+              查看报告
+            </button>
+          )}
           <button className="btn" aria-label="更多任务操作" onClick={() => set('more')}>
             <Ellipsis />
           </button>
         </div>
       </div>
-      {action.error && <p role="alert">{action.error.message}</p>}
+      {action.notice && <p role="alert">{action.notice}</p>}
+      {!mockMode && (
+        <div className="apart wrap task-summary">
+          <small>
+            {t.status === 'draft' ? '已保存为草稿' : t.waitReason || phase} · v{t.version}
+            {info.data.endedAt && (
+              <>
+                {' '}
+                · 结束于 <Timestamp value={info.data.endedAt} />　{info.data.endReason}
+              </>
+            )}
+          </small>
+          <Link className="link accent" to={'/reviews?taskId=' + t.taskId}>
+            任务审批 · {t.pendingApprovals} 待处理
+          </Link>
+        </div>
+      )}
       <div className="card row strip">
         <Link className="row accent" to={'/sessions/' + sessionId}>
           <MessageSquareText />
@@ -354,15 +397,20 @@ export function TaskDetail() {
         <div className="stack">
           <div className="card data-cards">
             {cards.map(([key, Icon, color]) => (
-              <button key={key} onClick={() => set(key)}>
+              <button
+                key={key}
+                disabled={!mockMode}
+                title={mockMode ? undefined : '当前服务仅提供统计数据'}
+                onClick={() => set(key)}
+              >
                 <span className="row">
                   <Icon color={color} />
-                  {sections[key]}
+                  {key === 'intents' && !mockMode ? '执行意图' : sections[key]}
                 </span>
                 <span className="apart">
                   <span>
                     <b>{metrics[key]}</b>
-                    {key === 'intents' && ' / ' + data.intents}
+                    {mockMode && key === 'intents' && ' / ' + data.intents}
                   </span>
                   <svg
                     viewBox="0 0 66 34"
@@ -479,13 +527,18 @@ export function TaskDetail() {
                 实时活动 <Activity className="accent" />
               </h2>
               <div className="row">
-                <select value={actor} onChange={(e) => filter(e.target.value)} aria-label="活动来源">
+                <select
+                  disabled={!mockMode && !activity.data?.items.length}
+                  value={actor}
+                  onChange={(e) => filter(e.target.value)}
+                  aria-label="活动来源"
+                >
                   <option value="">全部来源</option>
                   {Array.from(new Set(activity.data?.items.map((a) => a.actor))).map((a) => (
                     <option key={a}>{a}</option>
                   ))}
                 </select>
-                <button className="link" onClick={() => set('activity')}>
+                <button className="link" disabled={!mockMode} onClick={() => set('activity')}>
                   查看全部
                   <ChevronRight />
                 </button>
@@ -518,7 +571,21 @@ export function TaskDetail() {
                 )
               })}
             {activity.data?.total === 0 && <p className="state">任务开始后将显示活动</p>}
-            {!activity.data && <QueryState query={activity} />}
+            {mockMode && !activity.data && <QueryState query={activity} />}
+            {!mockMode && !activity.data?.items.length && (
+              <div className="row feed">
+                <small>{clock(t.updatedAt)}</small>
+                <i className="dot online" />
+                <strong>任务</strong>
+                <span>{t.status === 'draft' ? '已保存为草稿' : t.lastActivity || phase}</span>
+              </div>
+            )}
+            {!mockMode &&
+              t.pendingApprovalIds.map((id) => (
+                <Link key={id} className="link accent" to={'/reviews/' + id}>
+                  待审批 · {id}
+                </Link>
+              ))}
           </section>
         </div>
         {narrow ? (
@@ -538,7 +605,7 @@ export function TaskDetail() {
           data={data}
           records={records}
           models={config.modelSnapshots}
-          followInitially={demo || !!state?.followNode}
+          followInitially={!mockMode || demo || !!state?.followNode}
           initial={dataset}
           fact={search.get('fact') ?? undefined}
           node={node}
@@ -568,13 +635,19 @@ export function TaskDetail() {
               {t.engagementName} · {t.progressBasis}
             </small>
             <section className="catalog-reference">
-              <Link
-                className="link accent"
-                to={'/access/' + engagement.engagementId + '?version=' + engagement.version}
-              >
-                授权快照 · {engagement.engagementId} · v{engagement.version}
-                <ArrowUpRight />
-              </Link>
+              {mockMode ? (
+                <Link
+                  className="link accent"
+                  to={'/access/' + engagement.engagementId + '?version=' + engagement.version}
+                >
+                  授权快照 · {engagement.engagementId} · v{engagement.version}
+                  <ArrowUpRight />
+                </Link>
+              ) : (
+                <strong>
+                  授权快照 · {engagement.engagementId} · v{engagement.version}
+                </strong>
+              )}
               <p>{engagement.scope}</p>
               <small>
                 {engagement.validFrom} 至 {engagement.validTo} ·{' '}
@@ -583,6 +656,17 @@ export function TaskDetail() {
               <small>排除项　{engagement.exclusions.join('、') || '无'}</small>
             </section>
             <ConfigSummary config={config} />
+            {!mockMode && (
+              <>
+                <RoleDefaults config={config} />
+                {'allocatedTurns' in budget && <Budget budget={budget} />}
+                <SessionPolicy policy={room.session} />
+                <small>
+                  创建于 <Timestamp value={info.data.createdAt} /> · 创建请求编号{' '}
+                  {info.data.clientRequestId}
+                </small>
+              </>
+            )}
             {info.data.sourceMessageId && (
               <Link
                 className="link"
@@ -591,7 +675,7 @@ export function TaskDetail() {
                 查看来源消息 <ArrowUpRight />
               </Link>
             )}
-            {t.actions.includes('configure') && (
+            {mockMode && t.actions.includes('configure') && (
               <button className="btn" onClick={() => set('config')}>
                 调整模型与预算
               </button>
@@ -608,10 +692,21 @@ export function TaskDetail() {
         <Modal title="确认提前结束任务？" close={close}>
           <div className="stack">
             <p>将保留当前进度和已有记录，撤回未处理的审批。</p>
+            {!mockMode && (
+              <label>
+                结束原因（选填）
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </label>
+            )}
             <button
               className="btn danger"
               disabled={action.isPending}
-              onClick={() => action.mutate('end')}
+              onClick={() => action.send('end', reason)}
             >
               确认结束
             </button>

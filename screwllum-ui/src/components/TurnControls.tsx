@@ -1,15 +1,24 @@
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { RotateCcw, Unplug } from 'lucide-react'
-import { api, ApiError, mockMode, mutationHeaders, unwrap, type S } from '../api/client'
+import { web, ApiError, mockMode, mutationHeaders, unwrap, type S } from '../api/client'
 import { readTurn, refreshChat, rememberTurn, stepKey, turnKey, type Step } from '../api/turnEvents'
 
 export function useTurnCommands(sessionId: string) {
   return useMutation({
-    mutationFn: ({ action, turnId }: { action: 'stop' | 'retry'; turnId: string }) => {
-      const params = { path: { sessionId, turnId }, header: mutationHeaders() }
+    mutationFn: ({
+      action,
+      turnId,
+      header,
+    }: {
+      action: 'stop' | 'retry'
+      turnId: string
+      header: ReturnType<typeof mutationHeaders>
+    }) => {
+      const params = { path: { sessionId, turnId }, header }
+      const signal = mockMode ? undefined : AbortSignal.timeout(30000)
       return action === 'stop'
-        ? unwrap(api.POST('/sessions/{sessionId}/turns/{turnId}/stop', { params }))
-        : unwrap(api.POST('/sessions/{sessionId}/turns/{turnId}/retry', { params }))
+        ? unwrap(web.POST('/sessions/{sessionId}/turns/{turnId}/stop', { params, signal }))
+        : unwrap(web.POST('/sessions/{sessionId}/turns/{turnId}/retry', { params, signal }))
     },
     onSuccess: async (turn) => {
       rememberTurn(turn)
@@ -22,8 +31,8 @@ export async function recoverBusy(sessionId: string, err: Error) {
   if (err instanceof ApiError && err.problem.activeTurnId) {
     const turn = await readTurn(sessionId, err.problem.activeTurnId).catch(() => null)
     if (turn) rememberTurn(turn)
-    await refreshChat(sessionId)
   }
+  if (!mockMode || (err instanceof ApiError && err.problem.activeTurnId)) await refreshChat(sessionId)
 }
 
 export function Generating({ message, canInterrupt }: { message: S['Message']; canInterrupt: boolean }) {
@@ -34,6 +43,7 @@ export function Generating({ message, canInterrupt }: { message: S['Message']; c
       <span className="row" role="status">
         <i aria-hidden="true" />
         {step && step.success === undefined ? step.label : '生成中'}
+        {!mockMode && step?.summary && ' · ' + step.summary}
       </span>
       {mockMode && canInterrupt && (
         <button
@@ -69,16 +79,21 @@ export function RetryReply({
   const { state, sessionId, turnId } = message
   const { data: turn } = useQuery<S['Turn']>({
     queryKey: turnKey(sessionId, turnId),
-    queryFn: skipToken,
+    queryFn:
+      !mockMode && (state !== 'complete' || attempt !== 1)
+        ? () => readTurn(sessionId, turnId)
+        : skipToken,
   })
   const count = turn?.attempt ?? attempt
-  const retryable =
-    turn?.status === 'queued' || turn?.status === 'streaming' || turn?.retryable !== false
+  const retryable = !mockMode
+    ? !!turn?.retryable && !['queued', 'streaming'].includes(turn.status)
+    : turn?.status === 'queued' || turn?.status === 'streaming' || turn?.retryable !== false
   return (
     <>
       {state !== 'complete' && (
         <small className={'turn-result ' + state} title={turn?.reason ?? undefined}>
           {reasons[state]}
+          {!mockMode && turn?.reason && ' · ' + turn.reason}
         </small>
       )}
       {count > 1 && <small>第 {count} 次回复</small>}

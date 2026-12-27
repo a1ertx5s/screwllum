@@ -78,7 +78,7 @@ pnpm dev
 
 | 位置 | 职责 |
 | --- | --- |
-| [src/main.tsx](src/main.tsx) 与 [App.tsx](src/App.tsx) | 启动模拟服务、查询缓存、路由与工作空间导航 |
+| [src/main.tsx](src/main.tsx) 与 [App.tsx](src/App.tsx) | 按构建模式选择数据源，管理查询缓存、共用路由与工作空间导航 |
 | [src/api](src/api/) | OpenAPI 生成类型、openapi-fetch 客户端、错误、公共查询及 SSE 事件处理 |
 | [src/mocks](src/mocks/) | MSW 拦截、共享会话和任务数据、模拟执行、事件补发与节点历史 |
 | [src/components](src/components/) | 对话、状态标签、Radix 弹窗和加载反馈 |
@@ -91,19 +91,42 @@ pnpm dev
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm typecheck` | 检查前端、配置与测试的类型 |
-| `pnpm test` | 在 Node 环境下运行模拟接口测试 |
+| `pnpm test` | 在 Node 环境下验证模拟接口、MVP 创建参数与事件合并 |
 | `pnpm test:e2e` | 使用已安装的 Chrome，在 4186 端口启动测试实例。可用环境变量 `PW_CHANNEL` 指定浏览器通道 |
 | `pnpm build` | 类型检查并构建到 dist |
 | `pnpm preview` | 在本地访问 dist 中的生产版本 |
-| `pnpm api:check` | 检查生成类型是否匹配第五阶段全量模拟契约 |
+| `pnpm api:check` | 检查全量模拟和 MVP 两份生成类型是否与对应契约一致 |
 | `pnpm api:generate` | 根据全量模拟契约生成 src/api/schema.d.ts |
+| `pnpm api:generate:mvp` | 生成首版 Web API 类型到 src/api/mvp-schema.d.ts |
+| `pnpm dev:live` | 本地真实模式，默认前端 5174，后端 3840 |
+| `pnpm build:live` | 生成可由本地 Web API 服务直接托管的真实联调前端 |
+| `pnpm test:live` | 隔离工作区内启动真实后端、Vite 和 Chrome，验证 Batch A 至 D |
 
-只有生成和核对类型需要仓库内的 [全量模拟 OpenAPI](../docs/plans/frontend/api/full/openapi.yaml)。前端可单独复制，保留 `src/api/schema.d.ts`、`pnpm-lock.yaml` 和 `pnpm-workspace.yaml` 即可按上述步骤安装和构建。不要手工修改生成的类型与 `public/mockServiceWorker.js`。
+生成类型需要仓库内的 [全量模拟 OpenAPI](../docs/plans/frontend/api/full/openapi.yaml)和 [MVP OpenAPI](../docs/plans/frontend/api/openapi.yaml)。前端可单独复制，保留 `src/api/schema.d.ts`、`src/api/mvp-schema.d.ts`、`pnpm-lock.yaml` 和 `pnpm-workspace.yaml` 即可按上述步骤安装和构建。不要手工修改生成的类型与 `public/mockServiceWorker.js`。
 
 ## 接口边界
 
-后端首版已冻结为 [Web API v0.3.0-mvp.1](../docs/plans/frontend/api/openapi.yaml)。当前模拟应用继续使用旧版全量类型，保留暂缓页面。接入真实地址之前还需按[首版范围](../docs/plans/frontend/api/coverage.md)限制请求、适配类型并联调，切换环境变量本身不会完成适配。
+[6.5 共用界面](../docs/plans/frontend/phase-6.md#ui-parity)由同一组页面、聊天框、弹窗和动效组成。`pnpm dev` 和 `pnpm build` 使用 MSW。`pnpm dev:live` 和 `pnpm build:live` 使用真实接口。真实模式接入 [Web API v0.3.0-mvp.1](../docs/plans/frontend/api/openapi.yaml) 的 [Batch A 至 D 共 30 个操作](../docs/plans/frontend/phase-6.md)。真实模式不启动模拟服务。工作台、AI 会话、任务中心、审批中心、只读设置和通知使用同一条工作空间 SSE 连接。创建操作会写入指定的本地测试目录。
 
-默认启用模拟服务。后续联调可在本目录的 `.env.local` 设置 `VITE_MOCK=false`，可选的 `VITE_API_BASE` 指向包含 `/api` 的服务地址。重启 Vite 后生效。客户端环境变量会进入浏览器构建，不能包含密钥。当前没有可联调的后端接口。
+真实模式暂时隐藏授权管理、证据库、安全发现、报告中心、知识库、全局搜索及演示操作。采集趋势和缺少明细接口的统计卡禁用。系统设置中可查看模型分配、服务商、预算和偏好。保存和编辑控件禁用。直接打开延后页面的地址会回到工作台，数据管理会回到模型分配。
 
-模拟接口覆盖页面实际使用的操作，列表主要基于当前加载的数据筛选。授权、证据和发现的列表与导出共用筛选条件。报告作业由模拟服务独立推进，页面通过事件接收进度，文档修订、报告快照和配置保存在当前标签页。达到浏览器存储上限后，新增内容可能只保留在内存中。同一条 SSE 连接接收模拟的会话、任务执行和业务事件，尚未对接真实事件服务、任务调度或模型。详见[第五阶段记录](../docs/plans/frontend/phase-5.md)、[第四阶段记录](../docs/plans/frontend/phase-4.md)与[第三阶段记录](../docs/plans/frontend/phase-3.md)。
+从 [AI 会话](http://127.0.0.1:5174/#/sessions) 新建会话、添加非敏感示例文件，再点“新建任务”。可在表单内登记授权、选择附件并调整初始预算。也可从 [任务中心](http://127.0.0.1:5174/#/tasks) 同时新建会话和无附件的任务。会话可复用附件，已创建任务保留配置和授权快照。预览服务仍待补齐脱敏，请只使用非敏感文件。新任务默认保存为草稿。
+
+- 在会话输入框选择发送目标，或输入 `@` 选择关联任务。顶部可只看会话级消息，选中任务后还可只看该任务。右侧上下文可切换任务、附件、授权和设置。任务详情中的 Pi 对话固定发给当前任务。可停止生成，并重试允许重试的回复。
+- 在任务列表或详情按服务端提供的操作开始、暂停、恢复或结束任务。点击 Pi、Planner 或 Worker 打开居中的只读对话。打开“更多任务操作”查看业务授权快照和详细预算。审批通过后已暂停的任务需要手动恢复。
+- 在[审批中心](http://127.0.0.1:5174/#/reviews)按任务、会话、节点、授权、日期或状态检索。通知与任务待办可直接跳转审批详情。
+
+从仓库根目录构建并运行真实接口，使用独立测试目录。
+
+```bash
+pnpm run build
+node apps/server/dist/src/index.js --home "$(mktemp -d)" --port 3840
+```
+
+在前端目录另开终端执行 `pnpm dev:live`，访问 [联调工作台](http://127.0.0.1:5174/#/dash)。也可通过 `VITE_MOCK=false pnpm dev` 启用真实模式。开发代理默认指向 `http://127.0.0.1:3840/api`，自定义后端端口时通过 `VITE_API_BASE` 指定本机地址并包含 `/api`。构建后推荐同源托管，保持默认相对路径 `/api`。不要将密钥放入 Vite 环境变量。
+
+空白工作区可以查看页面与创建草稿。实际生成回复需要在后端的独立工作区配置 `<home>/pi/models.json`，启动时传入 `--model provider/model`。缺少模型时发送可被受理，随后 Turn 进入失败状态。前端设置只读。本机 Web API 仅限回环访问。详见[适配指南](../docs/integration/web-mvp/frontend-adaptation-guide.md)。
+
+`pnpm test:live` 依赖已编译的 `apps/server` 和 `packages/web-api` 测试工具。C、D 使用真实 HTTP、SQLite、SSE 和脚本化回复，无需模型密钥。该命令自己启动临时端口和独立数据目录。无需提前启动服务。可用 `PW_CHANNEL` 指定浏览器通道，`LIVE_SHOTS` 指定本地测试截图目录。
+
+模拟接口覆盖页面实际使用的操作，列表主要基于当前加载的数据筛选。授权、证据和发现的列表与导出共用筛选条件。报告作业由模拟服务独立推进，页面通过事件接收进度，文档修订、报告快照和配置保存在当前标签页。达到浏览器存储上限后，新增内容可能只保留在内存中。同一条 SSE 连接接收模拟的会话、任务执行和业务事件，该模拟连接不访问真实任务调度或模型。详见[第五阶段记录](../docs/plans/frontend/phase-5.md)、[第四阶段记录](../docs/plans/frontend/phase-4.md)与[第三阶段记录](../docs/plans/frontend/phase-3.md)。

@@ -1,7 +1,9 @@
+import { refreshReviews } from '../api/liveEvents'
+import { useCursor } from '../components/ui/Pager'
 import { syncApproval } from '../api/businessEvents'
 import { useStream } from '../api/events'
 import { SwitchGroup } from '../components/ui/SwitchGroup'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
@@ -14,17 +16,20 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from 'lucide-react'
 import {
   api,
+  web,
+  ApiError,
   cache,
   unwrap,
   versionHeaders,
   useTasks,
   useSession,
   mockMode,
-  type S,
+  type Live,
 } from '../api/client'
 import { simulation, readLocal, writeLocal } from '../api/workspace'
 import { Modal, QueryState } from '../components/ui/common'
@@ -56,7 +61,7 @@ function Badge({ status }: { status: State }) {
     </span>
   )
 }
-function Countdown({ approval: a, received }: { approval: S['Approval']; received: number }) {
+function Countdown({ approval: a, received }: { approval: Live['Approval']; received: number }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -80,16 +85,38 @@ function Countdown({ approval: a, received }: { approval: S['Approval']; receive
 function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) {
   const info = useQuery({
     queryKey: ['approval', id],
-    queryFn: () => unwrap(api.GET('/approvals/{approvalId}', { params: { path: { approvalId: id } } })),
+    staleTime: mockMode ? undefined : 0,
+    queryFn: ({ signal }) =>
+      unwrap(web.GET('/approvals/{approvalId}', { params: { path: { approvalId: id } }, signal })),
   })
   const a = info.data
   const thread = useLocation().state?.thread
   const session = useSession(a?.sessionId ?? '')
-  const [decision, setDecision] = useState<S['Decision']['decision']>()
+  const [decision, setDecision] = useState<Live['Decision']['decision']>()
   const [scenario, setScenario] = useState('')
-  const key = 'approval.' + id
+  const key = (mockMode ? 'approval.' : 'live-approval.') + id
   const [note, edit] = useState(() => readLocal(key, ''))
   const [notice, show] = useState('')
+  const confirmation = useRef<{ header: ReturnType<typeof versionHeaders>; body: Live['Decision'] }>(
+    undefined,
+  )
+  const [expired, setExpired] = useState(false)
+  useEffect(() => {
+    if (mockMode || a?.status !== 'pending') return
+    const remaining =
+      Date.parse(a.expiresAt) - Date.parse(a.serverTime) - (Date.now() - info.dataUpdatedAt)
+    setExpired(remaining <= 0)
+    const timer = setTimeout(
+      () => {
+        setExpired(true)
+        setDecision(undefined)
+        void cache.invalidateQueries({ queryKey: ['approval', id] })
+        void refreshReviews()
+      },
+      Math.min(2147483647, Math.max(remaining + 100, 1000)),
+    )
+    return () => clearTimeout(timer)
+  }, [a, id, info.dataUpdatedAt])
   const task = session.data?.tasks.find((t) => t.taskId === a?.taskId)
   useEffect(() => {
     if (a && a.status !== 'pending') {
@@ -103,21 +130,40 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
   const save = useMutation({
     mutationFn: () =>
       unwrap(
-        api.POST('/approvals/{approvalId}/decision', {
-          params: { path: { approvalId: id }, header: versionHeaders(a!.version) },
-          headers: simulation(scenario),
-          body: { decision: decision!, note: note.trim() || undefined },
+        web.POST('/approvals/{approvalId}/decision', {
+          params: { path: { approvalId: id }, header: confirmation.current!.header },
+          headers: mockMode ? simulation(scenario) : undefined,
+          body: confirmation.current!.body,
+          signal: mockMode ? undefined : AbortSignal.timeout(30000),
         }),
       ),
     onSuccess: (result) => {
       setDecision(undefined)
-      if (useStream.getState().status !== 'online') void syncApproval(result)
+      confirmation.current = undefined
+      if (!mockMode) {
+        cache.setQueryData(['approval', id], result)
+        void refreshReviews()
+      } else if (useStream.getState().status !== 'online') void syncApproval(result)
       else cache.setQueryData(['approval', id], result)
       writeLocal(key, null)
       show('决定已提交。')
     },
     onError: (error) => {
       setDecision(undefined)
+      if (!mockMode && error instanceof ApiError) {
+        if (error.status < 500) confirmation.current = undefined
+        const { currentApproval, currentVersion, code } = error.problem
+        if (code === 'APPROVAL_CLOSED' && currentApproval) {
+          cache.setQueryData(['approval', id], currentApproval)
+          void refreshReviews()
+          show('审批已结束，已同步最新决定。')
+          return
+        }
+        if (code === 'VERSION_CONFLICT') {
+          show('审批版本已变化（v' + currentVersion + '），请核对后重新确认。')
+          return
+        }
+      }
       show(error.message)
     },
     onSettled: (_, error) => {
@@ -167,6 +213,14 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
           )}
         </div>
         <div>
+          {!mockMode && thread?.taskId !== a.taskId && (
+            <Link
+              className="link accent"
+              to={'/tasks/' + a.taskId + '?node=' + encodeURIComponent(a.nodeId)}
+            >
+              查看执行节点 <ChevronRight />
+            </Link>
+          )}
           <small>所属会话</small>
           <Link className="link accent" to={'/sessions/' + a.sessionId}>
             {session.data?.session.title ?? a.sessionId}
@@ -190,7 +244,11 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
           </span>
           <Link
             className="link accent"
-            to={'/access/' + a.engagementId + '?version=' + a.engagementVersion}
+            to={
+              mockMode
+                ? '/access/' + a.engagementId + '?version=' + a.engagementVersion
+                : '/tasks/' + a.taskId + '#grant'
+            }
           >
             <ShieldCheck />
             {a.engagementId} · v{a.engagementVersion}
@@ -201,6 +259,11 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
       {status === 'pending' ? (
         <>
           <Countdown approval={a} received={info.dataUpdatedAt} />
+          {!mockMode && (
+            <small>
+              服务器时间 {formatTime(a.serverTime)} · 北京时间{expired ? ' · 正在确认到期状态' : ''}
+            </small>
+          )}
           <label>
             处理意见（选填）
             <textarea
@@ -221,11 +284,21 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
                 <button
                   key={d}
                   className={'btn ' + (d === 'approved' ? 'primary' : 'danger')}
-                  disabled={save.isPending}
+                  disabled={save.isPending || expired}
                   onClick={() => {
                     onConfirm()
                     setScenario('')
                     show('')
+                    const previous = confirmation.current
+                    const body = { decision: d, note: note.trim() || undefined }
+                    const header = versionHeaders(a.version)
+                    if (
+                      mockMode ||
+                      previous?.body.decision !== d ||
+                      previous.body.note !== body.note ||
+                      previous.header['If-Match'] !== header['If-Match']
+                    )
+                      confirmation.current = { header, body }
                     setDecision(d)
                   }}
                 >
@@ -250,7 +323,7 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
           <section className="resolution">
             <h3>
               {labels[status]} ·{' '}
-              {a.result.actor ?? (a.result.source === 'timeout' ? '系统到期关闭' : '任务结束撤回')}
+              {a.result.source === 'withdrawn' ? '任务结束撤回' : (a.result.actor ?? '系统到期关闭')}
             </h3>
             <small>{formatTime(a.result.decidedAt)}</small>
             <p>{a.result.note || '未填写意见'}</p>
@@ -261,7 +334,7 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
           </section>
         )
       )}
-      {decision && status === 'pending' && (
+      {decision && !expired && status === 'pending' && (
         <Modal
           title="确认审批决定"
           close={() => {
@@ -311,16 +384,52 @@ function ReviewDetail({ id, onConfirm }: { id: string; onConfirm: () => void }) 
 
 export function Reviews() {
   const { approvalId } = useParams()
-  const [params] = useSearchParams()
+  const [url] = useSearchParams()
+  const [params, update] = useState(url)
+  useLayoutEffect(() => update(url), [url])
   const navigate = useNavigate()
   const [processed, remember] = useState<string>()
   const status = (params.get('status') ?? '') as State | ''
   const search = params.get('query') ?? ''
-  const query = { status: status || undefined, query: search.trim() || undefined }
+  const filters = {
+    taskId: '任务编号',
+    sessionId: '会话编号',
+    nodeId: '节点编号',
+    engagementId: '授权编号',
+    from: '起始日',
+    to: '截止日',
+  }
+  const get = (key: string) => params.get(key)?.trim() || undefined
+  const activeFilters = Object.keys(filters).filter((k) => get(k)).length
+  const [expanded, expand] = useState<boolean>()
+  const showFilters = expanded ?? activeFilters > 0
+  const from = get('from'),
+    to = get('to')
+  const invalid = !mockMode && !!from && !!to && from > to
+  const pager = useCursor(params.toString(), () => {
+    remember(undefined)
+    if (approvalId) navigate({ pathname: '/reviews', search: params.toString() }, { replace: true })
+  })
+  const query = {
+    status: status || undefined,
+    query: search.trim() || undefined,
+    ...(!mockMode && {
+      taskId: get('taskId'),
+      sessionId: get('sessionId'),
+      nodeId: get('nodeId'),
+      engagementId: get('engagementId'),
+      from,
+      to,
+      cursor: pager.cursor,
+    }),
+  }
   const list = useQuery({
     queryKey: ['approvals', query],
+    enabled: !invalid,
     queryFn: ({ signal }) =>
-      unwrap(api.GET('/approvals', { params: { query: { ...query, limit: 100 } }, signal })),
+      unwrap(
+        web.GET('/approvals', { params: { query: { ...query, limit: mockMode ? 100 : 20 } }, signal }),
+      ),
   })
   const tasks = useTasks()
   const exportData = useMutation({
@@ -340,6 +449,7 @@ export function Reviews() {
     if (v) next.set(k, v)
     else next.delete(k)
     remember(undefined)
+    update(next)
     navigate({ pathname: '/reviews', search: next.toString() }, { replace: true })
   }
 
@@ -350,16 +460,28 @@ export function Reviews() {
           <h1>审批中心</h1>
           <small>按截止时间处理待办，核对任务范围与决定记录。</small>
         </div>
-        <div className="row">
-          <Link to="/tasks/new?demo=1" className="btn">
-            <Plus />
-            新建演示任务
-          </Link>
-          <button className="btn" disabled={exportData.isPending} onClick={() => exportData.mutate()}>
-            <Download />
-            导出记录
+        {mockMode ? (
+          <div className="row">
+            <Link to="/tasks/new?demo=1" className="btn">
+              <Plus />
+              新建演示任务
+            </Link>
+            <button className="btn" disabled={exportData.isPending} onClick={() => exportData.mutate()}>
+              <Download />
+              导出记录
+            </button>
+          </div>
+        ) : (
+          <button
+            className={'btn' + (showFilters || activeFilters ? ' soft' : '')}
+            aria-expanded={showFilters}
+            aria-label="更多筛选"
+            onClick={() => expand(!showFilters)}
+          >
+            <SlidersHorizontal />
+            更多筛选{activeFilters > 0 && <span className="badge blue">{activeFilters}</span>}
           </button>
-        </div>
+        )}
       </div>
       {exportData.error && <p role="alert">{exportData.error.message}</p>}
       <div className="card apart wrap approval-filters">
@@ -384,13 +506,39 @@ export function Reviews() {
           />
         </div>
       </div>
+      {!mockMode && showFilters && (
+        <div className="card pad live-review-filters pane-enter">
+          {Object.entries(filters).map(([key, label]) => (
+            <label key={key}>
+              {label}
+              <input
+                type={['from', 'to'].includes(key) ? 'date' : 'search'}
+                value={params.get(key) ?? ''}
+                onChange={(e) => change(key, e.target.value)}
+              />
+            </label>
+          ))}
+          <button
+            className="btn"
+            onClick={() => {
+              remember(undefined)
+              expand(false)
+              update(new URLSearchParams())
+              navigate('/reviews', { replace: true })
+            }}
+          >
+            清空筛选
+          </button>
+          {invalid && <p role="alert">起始日不能晚于截止日（北京时间）</p>}
+        </div>
+      )}
       <div className="review-grid">
         <section className="card queue">
           <div className="apart">
             <h2>审批队列</h2>
             <span className="badge gray">{list.data?.total ?? 0}</span>
           </div>
-          {!list.data && <QueryState query={list} />}
+          {!invalid && !list.data && <QueryState query={list} />}
           {list.data?.items.map((a) => (
             <Link
               to={'/reviews/' + a.approvalId + '?' + params.toString()}
@@ -415,6 +563,7 @@ export function Reviews() {
             </Link>
           ))}
           {list.data?.total === 0 && <p className="state">暂无匹配记录</p>}
+          {!mockMode && list.data && pager.controls(list.data.nextCursor)}
         </section>
         {id ? (
           <ReviewDetail key={id} id={id} onConfirm={() => remember(id)} />

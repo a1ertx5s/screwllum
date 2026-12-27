@@ -1,7 +1,7 @@
 import { SwitchGroup } from '../components/ui/SwitchGroup'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import {
   Settings2,
   Server,
@@ -16,8 +16,8 @@ import {
   Split,
   Layers,
 } from 'lucide-react'
-import { api, cache, unwrap, versionHeaders, type S } from '../api/client'
-import { useSettings, useOptions } from '../api/workspace'
+import { api, mockMode, cache, unwrap, versionHeaders, type S } from '../api/client'
+import { useTodos, useSettings, useOptions } from '../api/workspace'
 import { Header, DownloadButton, Timestamp, TaskLink } from '../components/Catalog'
 import { Modal, QueryState } from '../components/ui/common'
 import { sections, navigation } from './navigation'
@@ -44,6 +44,7 @@ export function Settings() {
   const settings = useSettings()
   const [saved, notice] = useState<number>()
   if (!settings.data) return <QueryState query={settings} />
+  if (!mockMode && current === 'data') return <Navigate replace to="/settings/models" />
   const s = settings.data
   const done = (next: State) => {
     cache.setQueryData(['settings'], next)
@@ -61,26 +62,35 @@ export function Settings() {
   }[current]
   return (
     <div className="stack phase-final">
-      <Header title="系统设置" subtitle="配置模型服务、任务默认值与工作空间偏好。">
+      <Header
+        title="系统设置"
+        subtitle={
+          mockMode
+            ? '配置模型服务、任务默认值与工作空间偏好。'
+            : '查看模型服务、任务默认值与工作空间偏好。'
+        }
+      >
         <span className="row muted">
           <Settings2 />
-          设置 v{s.version} · <Timestamp value={s.updatedAt} />
+          {!mockMode && '只读 · '}设置 v{s.version} · <Timestamp value={s.updatedAt} />
         </span>
       </Header>
       <div className="settings-layout">
         <SwitchGroup as="nav" className="card settings-nav" label="设置分类">
-          {sections.map(([id, label, Icon]) => (
-            <Link
-              key={id}
-              to={'/settings/' + id}
-              aria-current={id === current ? 'page' : undefined}
-              className="row"
-              onClick={() => notice(undefined)}
-            >
-              <Icon />
-              {label}
-            </Link>
-          ))}
+          {sections
+            .filter(([id]) => mockMode || id !== 'data')
+            .map(([id, label, Icon]) => (
+              <Link
+                key={id}
+                to={'/settings/' + id}
+                aria-current={id === current ? 'page' : undefined}
+                className="row"
+                onClick={() => notice(undefined)}
+              >
+                <Icon />
+                {label}
+              </Link>
+            ))}
         </SwitchGroup>
         <div className="stack pane-enter" key={current}>
           {saved === s.version && (
@@ -89,7 +99,9 @@ export function Settings() {
               设置已保存 · v{s.version}
             </p>
           )}
-          <Panel key={s.version} s={s} done={done} />
+          <fieldset disabled={!mockMode} className="settings-fields">
+            <Panel key={s.version} s={s} done={done} />
+          </fieldset>
         </div>
       </div>
     </div>
@@ -276,6 +288,7 @@ function Allocation({ s, done }: Props) {
           </button>
         ))}
       </div>
+      {!s.providers.length && <p className="notice">尚未配置模型</p>}
       {slots.map((k) => {
         const Icon = icons[k],
           options = a.options[k]
@@ -294,6 +307,9 @@ function Allocation({ s, done }: Props) {
                   value={a.assignment[k]}
                   onChange={(e) => set({ ...a, assignment: { ...a.assignment, [k]: e.target.value } })}
                 >
+                  {!mockMode && a.assignment[k] === 'unconfigured' && (
+                    <option value="unconfigured">尚未配置模型</option>
+                  )}
                   {s.providers
                     .filter((p) => p.enabled)
                     .map((p) => (
@@ -301,7 +317,10 @@ function Allocation({ s, done }: Props) {
                         {p.models
                           .filter((m) => m.enabled)
                           .map((m) => (
-                            <option key={m.modelId} value={m.modelId}>
+                            <option
+                              key={m.modelId}
+                              value={mockMode ? m.modelId : p.providerId + '/' + m.modelId}
+                            >
                               {m.name} · {p.name}
                             </option>
                           ))}
@@ -339,7 +358,11 @@ function Allocation({ s, done }: Props) {
         )
       })}
       <div className="save-bar apart wrap">
-        <small>应用于新任务。切换模式会保留另一套分配。</small>
+        <small>
+          {mockMode
+            ? '应用于新任务。切换模式会保留另一套分配。'
+            : '模型由服务端配置，当前工作区仅支持查看。'}
+        </small>
         <button className="btn primary" disabled={JSON.stringify(a) === JSON.stringify(s.allocation)}>
           保存模型分配
         </button>
@@ -381,6 +404,7 @@ function Providers({ s, done }: Props) {
           添加服务商
         </button>
       </div>
+      {!s.providers.length && <p className="state">尚未配置模型服务商</p>}
       {s.providers.map((p) => (
         <article className="card pad stack provider-card" key={p.providerId}>
           <div className="apart wrap">
@@ -694,7 +718,7 @@ function Limits({ s, done }: Props) {
 }
 
 function NotificationPreview({ prefs }: { prefs: State['preferences'] }) {
-  const todos = useQuery({ queryKey: ['todos'], queryFn: () => unwrap(api.GET('/dashboard/todos')) })
+  const todos = useTodos()
   const notes = useQuery({
     queryKey: ['notifications'],
     queryFn: () => unwrap(api.GET('/notifications')),
@@ -816,7 +840,7 @@ function Preferences({ s, done }: Props) {
       {notices && <NotificationPreview prefs={v} />}
       {save.error && <p role="alert">{save.error.message}</p>}
       <div className="save-bar apart wrap">
-        <small>保存后应用到当前工作空间。</small>
+        <small>{mockMode ? '保存后应用到当前工作空间。' : '当前工作空间的偏好设置仅供查看。'}</small>
         <button
           className="btn primary"
           disabled={save.isPending || JSON.stringify(v) === JSON.stringify(s.preferences)}

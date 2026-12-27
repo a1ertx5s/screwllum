@@ -14,7 +14,7 @@ import {
   MessageSquareText,
   Search,
 } from 'lucide-react'
-import { api, unwrap, type S } from '../api/client'
+import { api, mockMode, unwrap, type S } from '../api/client'
 import { clock, Modal, QueryState } from '../components/ui/common'
 import { SwitchGroup } from '../components/ui/SwitchGroup'
 import { Bookmark, EvidenceBody, FindingBody, fileTypes, verdicts } from '../components/ArchiveDetails'
@@ -54,14 +54,17 @@ type Row = {
 export function useExecutionRecords(taskId: string) {
   const params = { path: { taskId }, query: { limit: 100 } }
   const intents = useQuery({
+    enabled: mockMode,
     queryKey: ['intents', taskId],
     queryFn: ({ signal }) => unwrap(api.GET('/tasks/{taskId}/intents', { params, signal })),
   })
   const facts = useQuery({
+    enabled: mockMode,
     queryKey: ['facts', taskId],
     queryFn: ({ signal }) => unwrap(api.GET('/tasks/{taskId}/facts', { params, signal })),
   })
   const activity = useQuery({
+    enabled: mockMode,
     queryKey: ['activity', taskId],
     queryFn: ({ signal }) => unwrap(api.GET('/tasks/{taskId}/activity', { params, signal })),
   })
@@ -149,6 +152,8 @@ export function TaskData({
   close: () => void
 }) {
   const [tab, select] = useState(initial)
+  const [round, setRound] = useState('')
+  const [search, setSearch] = useState('')
   const [process, inspect] = useState(!!node)
   const [selectedNode, choose] = useState(node)
   const offsets = useRef(new Map<string, number | null>())
@@ -168,7 +173,7 @@ export function TaskData({
   const archived = useQuery({
     queryKey: ['taskRecords', taskId, tab],
     queryFn: () => archiveRows(tab, taskId),
-    enabled: archive && !process,
+    enabled: mockMode && archive && !process,
   })
   const query = archive ? archived : records[tab]
   const rows = archive ? (archived.data ?? []) : liveRows(tab, records, data.nodes)
@@ -235,7 +240,30 @@ export function TaskData({
     <Modal
       title={process ? '节点执行过程' : '任务数据'}
       subtitle={data.task.name}
-      tools={toggle}
+      tools={
+        mockMode ? (
+          toggle
+        ) : (
+          <div className="row node-filters">
+            <select aria-label="筛选轮次" value={round} onChange={(e) => setRound(e.target.value)}>
+              <option value="">全部轮次</option>
+              {[...new Set(data.nodes.map((n) => n.round))].map((r) => (
+                <option key={r} value={r}>
+                  第 {r} 轮
+                </option>
+              ))}
+            </select>
+            <input
+              type="search"
+              className="field"
+              placeholder="搜索执行摘要"
+              aria-label="搜索执行摘要"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        )
+      }
       close={close}
       wide
     >
@@ -243,6 +271,8 @@ export function TaskData({
         <NodeConversation
           nodes={data.nodes}
           models={models}
+          round={round ? Number(round) : undefined}
+          search={search.trim() || undefined}
           followInitially={followInitially}
           selected={selectedNode ?? 'planner'}
           choose={choose}

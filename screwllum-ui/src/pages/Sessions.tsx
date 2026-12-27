@@ -1,3 +1,4 @@
+import { defaultEnvelope, useSubmissionKey } from '../api/creation'
 import { SwitchGroup } from '../components/ui/SwitchGroup'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -17,10 +18,13 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Settings2,
   Sparkles,
 } from 'lucide-react'
 import {
   api,
+  web,
+  type Live,
   cache,
   unwrap,
   useSession,
@@ -31,7 +35,7 @@ import {
   type Task,
 } from '../api/client'
 import { useOptions, useRooms, useAttachments } from '../api/workspace'
-import { Pi, Modal, QueryState, Status, useNarrow } from '../components/ui/common'
+import { Pi, Modal, QueryState, Status, useNarrow, monthDay } from '../components/ui/common'
 import { Chat } from '../components/Chat'
 import { Attachments, PreviewFile, sizeText } from '../components/Attachments'
 import { ConfigSummary } from '../components/Config'
@@ -117,7 +121,14 @@ function TaskContext({ taskId, tab }: { taskId: string; tab: string }) {
       <strong>{task.name}</strong>
       {tab === '授权' ? (
         <>
-          <Link className="link accent" to={'/access/' + e.engagementId + '?version=' + e.version}>
+          <Link
+            className="link accent"
+            to={
+              mockMode
+                ? '/access/' + e.engagementId + '?version=' + e.version
+                : '/tasks/' + taskId + '#grant'
+            }
+          >
             {e.name}
             <ArrowUpRight />
           </Link>
@@ -144,6 +155,37 @@ function TaskContext({ taskId, tab }: { taskId: string; tab: string }) {
     </section>
   )
 }
+export function SessionPolicy({ policy: p }: { policy: Live['SessionPolicy'] }) {
+  return (
+    <section className="context-card">
+      <h2 className="row">
+        <Settings2 />
+        会话策略
+      </h2>
+      <div className="config-summary">
+        <div className="apart">
+          <small>审批方式</small>
+          {p.approvalMode === 'human' ? '人工审批' : '自动审批'}
+        </div>
+        <div className="apart">
+          <small>运行模式</small>
+          {p.loopMode === 'single' ? '单轮' : '自主循环'} · 循环上限 {p.maxLoopIterations}
+        </div>
+        <div className="apart">
+          <small>每个任务上限</small>
+          <span>
+            {p.budgetEnvelope.maxTotalTurns} 轮 · {p.budgetEnvelope.maxTotalToolCalls} 次调用
+          </span>
+        </div>
+        <div className="apart">
+          <small>可追加次数</small>
+          {p.budgetEnvelope.maxTopups} 次
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function SessionDefaults({ focus }: { focus?: string }) {
   const options = useOptions()
   if (!options.data) return <QueryState query={options} />
@@ -169,7 +211,7 @@ function Context({
   select,
   close,
 }: {
-  room: S['SessionDetail']
+  room: Live['SessionDetail']
   tab: string
   select: (tab: string) => void
   close: () => void
@@ -198,6 +240,7 @@ function Context({
           <Attachments key={s.sessionId} room={room} />
         ) : (
           <>
+            {!mockMode && tab === '设置' && <SessionPolicy policy={s} />}
             {tab === '设置' && (
               <SessionDefaults focus={tasks.find((t) => t.taskId === s.activeTaskId)?.name} />
             )}
@@ -307,6 +350,11 @@ export function Sessions() {
   }, [drawer, shade])
   const [dialog, prompt] = useState<'管理会话' | '重命名会话' | '归档会话'>()
   const [title, setTitle] = useState('')
+  const [pin, setPin] = useState('')
+  const [showAll, setAll] = useState(false)
+  const [page, setPage] = useState(0)
+  const creation = useRef<HTMLFormElement>(null)
+  const submissionKey = useSubmissionKey()
   const all = useRooms('', 'all')
   const results = useRooms(search, 'all')
   const id = fresh
@@ -320,7 +368,36 @@ export function Sessions() {
   const s = room?.session
   const [archived, filter] = useState<boolean>()
   const showArchive = archived ?? s?.state === 'archived'
-  const list = results.data?.items.filter((x) => x.state === (showArchive ? 'archived' : 'open'))
+  const matches = results.data?.items.filter(
+    (x) =>
+      (showAll || x.state === (showArchive ? 'archived' : 'open')) && (!pin || String(x.pinned) === pin),
+  )
+  const lastPage = Math.max(0, Math.ceil((matches?.length ?? 0) / 20) - 1)
+  const current = Math.min(page, lastPage)
+  const list = mockMode ? matches : matches?.slice(current * 20, (current + 1) * 20)
+  useEffect(() => setPage(0), [search, showArchive, pin, showAll])
+  function createSession() {
+    if (mockMode)
+      return unwrap(
+        api.POST('/sessions', {
+          params: { header: mutationHeaders() },
+          body: { title: title.trim() || '新会话' },
+        }),
+      )
+    const data = new FormData(creation.current!)
+    const body: Live['NewSession'] = {
+      title: title.trim(),
+      approvalMode: 'human',
+      loopMode: 'single',
+      maxLoopIterations: Number(data.get('iterations')),
+      budgetEnvelope: {
+        maxTotalTurns: Number(data.get('turns')),
+        maxTotalToolCalls: Number(data.get('calls')),
+        maxTopups: Number(data.get('topups')),
+      },
+    }
+    return unwrap(web.POST('/sessions', { params: { header: submissionKey(body) }, body }))
+  }
   const target = room?.tasks.find((t) => t.taskId === params.get('task'))
   const save = useMutation({
     mutationFn: (body: S['EditSession'] | null) =>
@@ -331,17 +408,17 @@ export function Sessions() {
               body,
             }),
           )
-        : unwrap(
-            api.POST('/sessions', {
-              params: { header: mutationHeaders() },
-              body: { title: title.trim() || '新会话' },
-            }),
-          ),
+        : createSession(),
     onSuccess: async (result, body) => {
       await cache.invalidateQueries()
       prompt(undefined)
       view(undefined)
-      if (!body) setSearch('')
+      if (!body) {
+        setSearch('')
+        setPin('')
+        setAll(false)
+        setPage(0)
+      }
       filter(result.state === 'archived')
       navigate('/sessions/' + result.sessionId)
     },
@@ -376,6 +453,7 @@ export function Sessions() {
     return (
       <div className="session-shell hide-context">
         <form
+          ref={creation}
           className="new-session stack pane-enter"
           onSubmit={(e) => {
             e.preventDefault()
@@ -397,6 +475,65 @@ export function Sessions() {
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
+          {!mockMode && (
+            <details className="session-policy">
+              <summary>会话策略与任务预算 · 人工审批</summary>{' '}
+              <div className="config-summary">
+                <div className="apart">
+                  <small>会话策略</small>人工审批 · 单轮
+                </div>
+                <small>同一会话可关联多个任务，每个任务独立计算预算。</small>
+              </div>
+              <div className="fields-two">
+                <label>
+                  任务轮次上限
+                  <input
+                    type="number"
+                    name="turns"
+                    className="field"
+                    required
+                    min={3}
+                    defaultValue={defaultEnvelope.maxTotalTurns}
+                  />
+                </label>
+                <label>
+                  工具调用上限
+                  <input
+                    type="number"
+                    name="calls"
+                    className="field"
+                    required
+                    min={1}
+                    defaultValue={defaultEnvelope.maxTotalToolCalls}
+                  />
+                </label>
+                <label>
+                  可追加次数
+                  <input
+                    type="number"
+                    name="topups"
+                    className="field"
+                    required
+                    min={0}
+                    defaultValue={defaultEnvelope.maxTopups}
+                  />
+                </label>
+                <label>
+                  循环上限
+                  <input
+                    type="number"
+                    name="iterations"
+                    className="field"
+                    required
+                    min={1}
+                    max={100}
+                    defaultValue={8}
+                  />
+                </label>
+              </div>
+              <small>新任务至少需要 3 轮。循环上限在单轮模式下不生效。</small>
+            </details>
+          )}
           {save.error && <p role="alert">{save.error.message}</p>}
           <div className="row">
             <Link to="/sessions" className="btn">
@@ -436,21 +573,35 @@ export function Sessions() {
         <div className="finder">
           <Search />
           <input
-            placeholder="搜索会话、任务、附件"
-            aria-label="搜索会话、任务、附件"
+            type="search"
+            maxLength={120}
+            placeholder={mockMode ? '搜索会话、任务、附件' : '搜索会话标题或编号'}
+            aria-label={mockMode ? '搜索会话、任务、附件' : '搜索会话标题或编号'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <SwitchGroup>
           {[false, true].map((a) => (
-            <button key={String(a)} aria-pressed={a === showArchive} onClick={() => filter(a)}>
+            <button
+              key={String(a)}
+              aria-pressed={!showAll && a === showArchive}
+              onClick={() => {
+                setAll(false)
+                filter(a)
+              }}
+            >
               {a ? '已归档' : '会话'}{' '}
               {results.data?.items.filter((x) => x.state === (a ? 'archived' : 'open')).length ?? 0}
             </button>
           ))}
+          {!mockMode && (
+            <button aria-pressed={showAll} onClick={() => setAll(true)}>
+              全部
+            </button>
+          )}
         </SwitchGroup>
-        <SwitchGroup key={String(showArchive)} className="room-links pane-enter">
+        <SwitchGroup key={String(showArchive) + showAll + pin} className="room-links pane-enter">
           {list ? (
             list.map((x) => (
               <Link
@@ -465,7 +616,7 @@ export function Sessions() {
                   <span className="truncate">{x.title}</span>
                 </strong>
                 <small className="apart">
-                  {x.taskIds.length} 个任务 <span>{x.lastActivityAt.slice(5, 10)}</span>
+                  {x.taskIds.length} 个任务 <span>{monthDay(x.lastActivityAt)}</span>
                 </small>
               </Link>
             ))
@@ -478,7 +629,38 @@ export function Sessions() {
             </small>
           )}
         </SwitchGroup>
-        <small className="room-foot">{mockMode ? '本地演示 · 仅当前标签页' : '会话工作区'}</small>
+        {mockMode ? (
+          <small className="room-foot">本地演示 · 仅当前标签页</small>
+        ) : (
+          <div className="room-foot apart">
+            <select aria-label="置顶筛选" value={pin} onChange={(e) => setPin(e.target.value)}>
+              <option value="">不限置顶</option>
+              <option value="true">仅置顶</option>
+              <option value="false">未置顶</option>
+            </select>
+            <small>共 {matches?.length ?? 0} 个</small>
+            {lastPage > 0 && (
+              <div className="row">
+                <button
+                  className="icon"
+                  disabled={!current}
+                  aria-label="上一页"
+                  onClick={() => setPage(current - 1)}
+                >
+                  ‹
+                </button>
+                <button
+                  className="icon"
+                  disabled={current === lastPage}
+                  aria-label="下一页"
+                  onClick={() => setPage(current + 1)}
+                >
+                  ›
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </aside>
       <div className="room-center" inert={shade}>
         <div className="apart session-heading">
@@ -510,7 +692,8 @@ export function Sessions() {
             <button
               className="icon"
               aria-label="管理会话"
-              disabled={!s}
+              disabled={!s || !mockMode}
+              title={mockMode ? '管理会话' : '当前服务暂不支持修改会话'}
               onClick={() => {
                 save.reset()
                 prompt('管理会话')

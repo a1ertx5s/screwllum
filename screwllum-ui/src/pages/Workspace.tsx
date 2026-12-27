@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
   Undo2,
 } from 'lucide-react'
+import { TaskActions } from '../components/TaskActions'
 import { api, mockMode, unwrap, useTasks, type Task, type S } from '../api/client'
 import { readLocal, toggleId, useRooms, writeLocal } from '../api/workspace'
 import { Pi, QueryState, Status, statusText } from '../components/ui/common'
@@ -26,13 +27,21 @@ import { SwitchGroup } from '../components/ui/SwitchGroup'
 import { useCatalog } from '../components/Catalog'
 import { kinds } from './taskKinds'
 
-const states = ['active', 'draft', 'paused', 'completed', 'closing', 'cancelled', 'failed'] as const
+export const states = [
+  'active',
+  'draft',
+  'paused',
+  'completed',
+  'closing',
+  'cancelled',
+  'failed',
+] as const
 
 function draftRoute() {
-  const key = readLocal('last-task-draft', 'new-task.')
-  if (key.startsWith('new-task.') && readLocal(key, null))
-    return '/tasks/new?' + key.slice('new-task.'.length)
-  return readLocal('new-task.', null) ? '/tasks/new' : ''
+  const prefix = mockMode ? 'new-task.' : 'live-task.'
+  const key = readLocal(mockMode ? 'last-task-draft' : 'live-last-task-draft', prefix)
+  if (key.startsWith(prefix) && readLocal(key, null)) return '/tasks/new?' + key.slice(prefix.length)
+  return readLocal(prefix, null) ? '/tasks/new' : ''
 }
 
 function Brief({ items, draft }: { items: Task[]; draft: string }) {
@@ -102,12 +111,26 @@ function Brief({ items, draft }: { items: Task[]; draft: string }) {
   )
 }
 
-function TaskRow({ task: t, room, back }: { task: Task; room?: S['Session']; back: string }) {
+export function taskActivity(t: Task) {
+  return t.lastActivity === 'Task ' + t.taskId + ' created for engagement ' + t.engagementId + '.'
+    ? '已创建任务草稿'
+    : t.lastActivity
+}
+export function TaskRow({ task: t, room, back }: { task: Task; room?: S['Session']; back: string }) {
   const Icon =
     t.kind === 'code_audit' || t.name.includes('API') ? CodeXml : t.kind === 'web' ? Globe : BookOpen
-  const path = '/tasks/' + t.taskId
+  const path = '/tasks/' + encodeURIComponent(t.taskId)
   const state = { taskList: back }
-  const time = t.updatedAt.slice(5, 10).replace('-', '/') + ' ' + t.updatedAt.slice(11, 16)
+  const time = !mockMode
+    ? new Date(t.updatedAt).toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+    : t.updatedAt.slice(5, 10).replace('-', '/') + ' ' + t.updatedAt.slice(11, 16)
   return (
     <div className="task-line task-entry">
       <Link className="row task-primary" title={t.name} to={path} state={state}>
@@ -121,11 +144,20 @@ function TaskRow({ task: t, room, back }: { task: Task; room?: S['Session']; bac
           </small>
         </span>
       </Link>
-      <Link className="row task-room" to={'/sessions/' + t.sessionId} title={room?.title}>
+      <Link
+        className="row task-room"
+        to={'/sessions/' + encodeURIComponent(t.sessionId)}
+        title={room?.title}
+      >
         <MessageSquareText />
         <span>{room?.title ?? '会话不可用'}</span>
       </Link>
-      <Link className="task-grant" to={'/access/' + t.engagementId} title={t.engagementName}>
+      <Link
+        className="task-grant"
+        to={mockMode ? '/access/' + t.engagementId : path + '#grant'}
+        state={state}
+        title={t.engagementName}
+      >
         <span>{t.engagementName}</span>
         <small>{t.engagementId}</small>
       </Link>
@@ -153,7 +185,7 @@ function TaskRow({ task: t, room, back }: { task: Task; room?: S['Session']; bac
             to={
               t.pendingApprovals === 1
                 ? '/reviews/' + t.pendingApprovalIds[0]
-                : '/reviews?status=pending&query=' + t.taskId
+                : '/reviews?status=pending&' + (mockMode ? 'query=' : 'taskId=') + t.taskId
             }
           >
             <Clock />
@@ -163,8 +195,8 @@ function TaskRow({ task: t, room, back }: { task: Task; room?: S['Session']; bac
           <span>—</span>
         )}
       </div>
-      <div className="task-event" title={t.lastActivity}>
-        <span>{t.pendingApprovals ? '等待审批' : t.lastActivity}</span>
+      <div className="task-event" title={taskActivity(t)}>
+        <span>{t.pendingApprovals ? '等待审批' : taskActivity(t)}</span>
         <small>{time}</small>
       </div>
       <div className="row task-line-actions">
@@ -177,9 +209,13 @@ function TaskRow({ task: t, room, back }: { task: Task; room?: S['Session']; bac
         >
           <MessageSquareText />
         </Link>
-        <Link className="icon" aria-label={'任务详情 · ' + t.name} to={path} state={state}>
-          <ChevronRight />
-        </Link>
+        {!mockMode && t.actions.length ? (
+          <TaskActions task={t} />
+        ) : (
+          <Link className="icon" aria-label={'任务详情 · ' + t.name} to={path} state={state}>
+            <ChevronRight />
+          </Link>
+        )}
       </div>
     </div>
   )
@@ -209,18 +245,20 @@ export function Tasks() {
   const all = tasks.data.items,
     draft = draftRoute()
   const grouped = value('group') === 'session'
-  const pending = !!value('pending'),
+  const pending = value('pending') === 'true' ? '1' : value('pending'),
+    sessionId = value('sessionId'),
     grant = value('grant'),
-    status = value('status'),
+    status = value('status') === 'all' ? '' : value('status'),
     order = value('order')
-  const filters = [pending, grant, order].filter(Boolean).length
+  const filters = [pending, grant, order, sessionId].filter(Boolean).length
   const expanded = !!value('filters')
   const query = value('query').trim().toLowerCase()
   const folded = value('fold').split(',').filter(Boolean)
   // The mock collection is stored newest first. Updates do not change creation order.
   const rows = all.filter(
     (t) =>
-      (!pending || t.pendingApprovals) &&
+      (!pending || (pending === 'false' ? !t.pendingApprovals : !!t.pendingApprovals)) &&
+      (!sessionId || sessionId === t.sessionId) &&
       (!status || t.status === status) &&
       (!grant || t.engagementId === grant) &&
       [
@@ -235,6 +273,8 @@ export function Tasks() {
   )
   if (order === 'oldest') rows.reverse()
   if (order === 'progress') rows.sort((a, b) => b.progress - a.progress)
+  if (order === 'name_asc') rows.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+  if (order === 'updated_desc') rows.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
   const row = (t: Task) => (
     <TaskRow key={t.taskId} task={t} room={roomMap.get(t.sessionId)} back={back} />
   )
@@ -312,6 +352,31 @@ export function Tasks() {
         </div>
         {expanded && (
           <div className="row wrap task-tools-extra pane-enter">
+            {!mockMode && (
+              <>
+                <select
+                  value={sessionId}
+                  aria-label="按会话筛选"
+                  onChange={(e) => change('sessionId', e.target.value)}
+                >
+                  <option value="">全部会话</option>
+                  {rooms.data.items.map((r) => (
+                    <option key={r.sessionId} value={r.sessionId}>
+                      {r.title}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="待审批筛选"
+                  value={pending}
+                  onChange={(e) => change('pending', e.target.value)}
+                >
+                  <option value="">全部审批状态</option>
+                  <option value="1">有待审批</option>
+                  <option value="false">无待审批</option>
+                </select>
+              </>
+            )}
             <select
               aria-label="按授权筛选"
               value={grant}
@@ -327,12 +392,18 @@ export function Tasks() {
             <select aria-label="排序" value={order} onChange={(e) => change('order', e.target.value)}>
               <option value="">最近创建</option>
               <option value="oldest">最早创建</option>
+              {!mockMode && (
+                <>
+                  <option value="name_asc">名称升序</option>
+                  <option value="updated_desc">最近更新</option>
+                </>
+              )}
               <option value="progress">进度从高到低</option>
             </select>
             <button
-              className={'btn ' + (pending ? 'soft' : '')}
-              aria-pressed={pending}
-              onClick={() => change('pending', pending ? '' : '1')}
+              className={'btn ' + (pending === '1' ? 'soft' : '')}
+              aria-pressed={pending === '1'}
+              onClick={() => change('pending', pending === '1' ? '' : '1')}
             >
               <Inbox />
               仅看待审批

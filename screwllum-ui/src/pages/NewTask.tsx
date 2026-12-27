@@ -1,7 +1,7 @@
 import { kinds } from './taskKinds'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useIsMutating, useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
   ChevronRight,
@@ -10,7 +10,8 @@ import {
   SlidersHorizontal,
   Paperclip,
 } from 'lucide-react'
-import { api, cache, ApiError, unwrap, mockMode, type S } from '../api/client'
+import { limitBudget, taskPayload } from '../api/creation'
+import { useSession, api, web, cache, ApiError, unwrap, mockMode, type S } from '../api/client'
 import {
   readLocal,
   writeLocal,
@@ -39,7 +40,7 @@ export function NewTask() {
   const [params] = useSearchParams()
   const rooms = useRooms(),
     options = useOptions()
-  const source = params.get('sourceMessageId'),
+  const source = mockMode ? params.get('sourceMessageId') : null,
     id = params.get('sessionId') ?? ''
   const messages = useQuery({
     queryKey: ['messages', id, 'all'],
@@ -55,8 +56,10 @@ export function NewTask() {
   if (!rooms.data) return <QueryState query={rooms} />
   if (source && id && !messages.data) return <QueryState query={messages} />
   const origin = messages.data?.items.find((m) => m.messageId === source && m.role === 'user')
-  const demo = params.has('demo')
-  const key = 'new-task.' + params.toString()
+  const demo = mockMode && params.has('demo')
+  const key = mockMode
+    ? 'new-task.' + params.toString()
+    : 'live-task.' + (id ? new URLSearchParams({ sessionId: id }).toString() : '')
   return (
     <Editor
       key={key}
@@ -118,55 +121,94 @@ function Editor({
   const [busy, working] = useState(false)
   const [scenario, simulate] = useState('')
   const [error, report] = useState('')
+  const [retry, allowRetry] = useState(false)
+  const [unknown, setUnknown] = useState(false)
+  const uploading = useIsMutating({ mutationKey: ['file-upload', d.sessionId] }) > 0
+  const [delay, defer] = useState(0)
+  const [versions, freeze] = useState('')
+  const currentRoom = useSession(mockMode ? '' : d.sessionId)
+  const envelope = currentRoom.data?.session.budgetEnvelope
+  const bounds = mockMode ? options.bounds : limitBudget(options.bounds, envelope)
   const files = useAttachments(d.sessionId)
   const room = rooms.find((r) => r.sessionId === d.sessionId)
   const auth = options.engagements.find((e) => e.snapshot.engagementId === d.engagementId)
   const selected = files.data?.items.filter((f) => d.attachmentIds.includes(f.attachmentId)) ?? []
   const snapshot = auth?.snapshot
+  const versionKey = [
+    options.defaults.defaultsVersion,
+    snapshot?.version,
+    snapshot?.engagementId,
+    currentRoom.data?.session.version,
+  ].join('/')
+  const roomReady =
+    !d.sessionId ||
+    (!!room && (mockMode || (currentRoom.data?.session.state === 'open' && !currentRoom.error)))
+  const validFiles = selected.length === d.attachmentIds.length && (!d.sessionId || !files.error)
+  const validBudget = (Object.keys(bounds.min) as (keyof S['Budget'])[]).every((k) => {
+    const v = d.custom.budget?.[k] ?? options.defaults.budget[k]
+    return Number.isInteger(v) && v >= bounds.min[k] && v <= bounds.max[k]
+  })
+  useEffect(() => {
+    if (!delay) return
+    const timer = setTimeout(() => defer(0), delay)
+    return () => clearTimeout(timer)
+  }, [delay])
   function patch(p: Partial<Draft>) {
     const next = { ...d, ...p }
     set(next)
     writeLocal(storageKey, next)
-    writeLocal('last-task-draft', storageKey)
+    writeLocal(mockMode ? 'last-task-draft' : 'live-last-task-draft', storageKey)
     report('')
   }
   async function complete(result: S['TaskDetail']) {
     writeLocal(storageKey, null)
-    await cache.invalidateQueries()
-    navigate('/tasks/' + result.task.taskId, { replace: true, state })
+    void cache.invalidateQueries()
+    navigate('/tasks/' + encodeURIComponent(result.task.taskId), { replace: true, state })
   }
   async function check(request: S['NewTask']) {
     const data = await unwrap(
-      api.GET('/task-requests/{clientRequestId}', {
+      web.GET('/task-requests/{clientRequestId}', {
+        signal: AbortSignal.timeout(15000),
         params: { path: { clientRequestId: request.clientRequestId } },
       }),
     )
     if (data.status === 'created' && data.result) return complete(data.result)
     if (data.status === 'not_created') {
-      patch({ pending: undefined })
+      if (mockMode) patch({ pending: undefined })
+      else allowRetry(true)
       report('已核对，本次任务未创建，可以重新提交。')
-    } else report('请求仍在处理中，请稍后重新核对。')
+    } else {
+      if (!mockMode) defer(data.retryAfterMs ?? 1000)
+      report('请求仍在处理中，请稍后重新核对。')
+    }
   }
   async function submit() {
-    if (busy) return
+    if (busy || delay) return
+    if (!mockMode && !navigator.onLine) {
+      report('网络离线，操作未提交。恢复连接后请重新确认。')
+      return
+    }
     working(true)
     report('')
     try {
-      if (d.pending) {
+      setUnknown(false)
+      if (d.pending && !retry) {
         await check(d.pending)
         return
       }
       if (
-        !snapshot ||
-        !auth?.usable ||
-        (!room && d.sessionId) ||
-        selected.length !== d.attachmentIds.length
+        !d.pending &&
+        (!snapshot ||
+          !auth?.usable ||
+          !roomReady ||
+          !validFiles ||
+          (!mockMode && (versions !== versionKey || !validBudget)))
       ) {
         review(false)
-        report('会话、授权或附件已变化，请重新选择。')
+        report('会话、授权、配置或附件已变化，请重新核对。')
         return
       }
-      const payload: S['NewTask'] = {
+      const payload: S['NewTask'] = d.pending ?? {
         clientRequestId: crypto.randomUUID(),
         sessionId: d.sessionId || null,
         sourceMessageId: d.sourceMessageId,
@@ -174,30 +216,50 @@ function Editor({
         name: d.name.trim(),
         objective: d.objective.trim(),
         kind: d.kind,
-        engagementId: snapshot.engagementId,
-        engagementVersion: snapshot.version,
+        engagementId: d.engagementId,
+        engagementVersion: snapshot!.version,
         defaultsVersion: options.defaults.defaultsVersion,
         overrides: overrides(d.custom),
       }
-      patch({ pending: payload })
+      const liveBody = mockMode ? undefined : taskPayload(payload, payload.overrides?.budget)
+      patch({ pending: liveBody ?? payload })
+      allowRetry(false)
       try {
-        const result = await unwrap(
-          api.POST('/tasks', {
-            body: payload,
-            headers: { ...simulation(scenario), ...(walkthrough ? { 'X-Demo-Walkthrough': '1' } : {}) },
-          }),
-        )
+        const result = liveBody
+          ? await unwrap(web.POST('/tasks', { body: liveBody, signal: AbortSignal.timeout(30000) }))
+          : await unwrap(
+              api.POST('/tasks', {
+                body: payload,
+                headers: {
+                  ...simulation(scenario),
+                  ...(walkthrough ? { 'X-Demo-Walkthrough': '1' } : {}),
+                },
+              }),
+            )
         await complete(result)
       } catch (e) {
-        if (e instanceof ApiError && e.status < 500) {
+        if (
+          !mockMode &&
+          e instanceof ApiError &&
+          ['STATE_CHANGED', 'IDEMPOTENCY_CONFLICT'].includes(e.problem.code)
+        ) {
+          report(e.message + ' 请先核对本次请求的创建结果。')
+        } else if (e instanceof ApiError && e.status < 500) {
           patch({ pending: undefined })
           review(false)
           report(e.message)
           await cache.invalidateQueries()
+          if (!mockMode && e.problem.code === 'STALE_OPTIONS')
+            hint('创建选项已更新。请重新核对授权和默认预算，再确认创建。')
         } else report('未收到创建回执。请先核对结果，避免重复创建。')
       }
-    } catch {
-      report('无法核对创建结果，请稍后再次核对。')
+    } catch (e) {
+      setUnknown(!mockMode && e instanceof ApiError && e.status === 404)
+      report(
+        e instanceof ApiError && e.status === 404
+          ? '暂无创建记录，无法确认是否已创建。请稍后核对或先查看任务列表，系统不会自动重建。'
+          : '无法核对创建结果，请稍后再次核对。',
+      )
     } finally {
       working(false)
       simulate('')
@@ -216,9 +278,11 @@ function Editor({
         <div>
           {!state?.taskList && <h1>新建任务</h1>}
           <small>
-            {walkthrough
-              ? '本地流程演示 · 创建后在详情页手动开始'
-              : '创建后保留为未开始，确认开始后再进入执行。'}
+            {!mockMode
+              ? '创建后保存为草稿，暂不执行。'
+              : walkthrough
+                ? '本地流程演示 · 创建后在详情页手动开始'
+                : '创建后保留为未开始，确认开始后再进入执行。'}
           </small>
         </div>
         <div className="row steps">
@@ -235,7 +299,7 @@ function Editor({
             report('请填写有效的名称和目标。')
             return
           }
-          if (d.sessionId && !room) {
+          if (!roomReady) {
             report('所属会话已归档或不存在，请重新选择。')
             return
           }
@@ -243,11 +307,13 @@ function Editor({
             report('请选择有效的业务授权。')
             return
           }
-          if (selected.length !== d.attachmentIds.length) {
+          if (!mockMode && !validBudget) return report('预算超出当前会话上限，请修改后重试。')
+          if (!validFiles) {
             report('附件已失效，请重新选择。')
             return
           }
           report('')
+          freeze(versionKey)
           review(true)
         }}
       >
@@ -304,6 +370,7 @@ function Editor({
                   {rooms.map((r) => (
                     <option key={r.sessionId} value={r.sessionId}>
                       {r.title}
+                      {!mockMode && ' · ' + r.sessionId.slice(-6)}
                     </option>
                   ))}
                 </select>
@@ -323,6 +390,21 @@ function Editor({
               </label>
             </div>
             {note && <p className="notice">{note}</p>}
+            {!mockMode && !d.sessionId && (
+              <small>同时创建新会话时不能附带文件。如需附件，请先在 AI 会话中创建会话。</small>
+            )}
+            {currentRoom.error && <QueryState query={currentRoom} />}
+            {envelope && (
+              <small>
+                本会话每个任务最多 {envelope.maxTotalTurns} 轮、{envelope.maxTotalToolCalls} 次调用、
+                {envelope.maxTopups} 次追加。
+              </small>
+            )}
+            {!mockMode && files.data && !validFiles && (
+              <button type="button" className="link" onClick={() => patch({ attachmentIds: [] })}>
+                清空失效的附件选择
+              </button>
+            )}
             {room && (
               <AttachmentChoices
                 key={room.sessionId}
@@ -337,7 +419,14 @@ function Editor({
               <SlidersHorizontal />
               模型与预算
             </h2>
-            <ConfigEditor options={options} value={d.custom} change={(custom) => patch({ custom })} />
+            {!mockMode && !validBudget && (
+              <p className="notice">预算超出可用范围，请调整各项额度或切换会话。</p>
+            )}
+            <ConfigEditor
+              options={{ ...options, bounds }}
+              value={d.custom}
+              change={(custom) => patch({ custom })}
+            />
           </section>
         </div>
         <aside className="stack">
@@ -364,7 +453,7 @@ function Editor({
               ))}
             </select>
             {!auth?.usable && (
-              <p className="notice">{auth?.reason ?? '没有选中可用授权'}，请切换或前往授权管理登记。</p>
+              <p className="notice">{auth?.reason ?? '没有选中可用授权'}，请切换或在下方登记新授权。</p>
             )}
             {snapshot && (
               <div className="stack text-sm">
@@ -384,9 +473,11 @@ function Editor({
             <button type="button" className="link accent" onClick={() => createGrant(true)}>
               登记新授权
             </button>
-            <Link to="/access" className="link">
-              查看授权管理 <ChevronRight />
-            </Link>
+            {mockMode && (
+              <Link to="/access" className="link">
+                查看授权管理 <ChevronRight />
+              </Link>
+            )}
           </section>
           <section className="card pad stack">
             <h2>本次配置</h2>
@@ -396,7 +487,10 @@ function Editor({
               已选择 {d.attachmentIds.length} 份附件
             </small>
             {error && !confirm && <p role="alert">{error}</p>}
-            <button className="btn primary" disabled={busy}>
+            <button
+              className="btn primary"
+              disabled={busy || currentRoom.isLoading || files.isLoading || uploading}
+            >
               核对并创建任务 <ChevronRight />
             </button>
             <button type="button" className="link" onClick={() => ask(true)}>
@@ -492,12 +586,37 @@ function Editor({
             )}
             {error && <p role="alert">{error}</p>}
             {d.pending && <small>请求编号　{d.pending.clientRequestId}</small>}
+            {unknown && d.pending && (
+              <div className="stack">
+                <Link className="link" to="/tasks" target="_blank" rel="noreferrer">
+                  在新标签页核对任务列表
+                </Link>
+                <button
+                  className="link"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        '清除本地请求记录后将无法继续核对。请先确认任务列表，重新提交可能产生重复任务。',
+                      )
+                    )
+                      return
+                    setUnknown(false)
+                    patch({ pending: undefined })
+                    review(false)
+                  }}
+                >
+                  放弃本次核对，返回编辑
+                </button>
+              </div>
+            )}
             <div className="apart">
               <button className="btn" disabled={busy} onClick={d.pending ? back : () => review(false)}>
                 {d.pending ? '稍后核对' : '返回修改'}
               </button>
-              <button className="btn primary" disabled={busy} onClick={submit}>
-                {busy ? '处理中…' : d.pending ? '核对创建结果' : '创建任务'}
+              <button className="btn primary" disabled={busy || !!delay} onClick={submit}>
+                {busy ? '处理中…' : retry ? '按原请求重试' : d.pending ? '核对创建结果' : '创建任务'}
               </button>
             </div>
           </div>

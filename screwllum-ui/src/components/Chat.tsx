@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useHistory } from '../api/history'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { useDrafts, draftValue, addCitation, type Draft } from '../api/drafts'
+import { useDrafts, draftValue, addCitation, importLiveDraft, type Draft } from '../api/drafts'
 import { KnowledgePicker, RevisionDialog } from './Knowledge'
 import { useDocuments, useSettings } from '../api/workspace'
 import { Generating, recoverBusy, RetryReply, useTurnCommands } from './TurnControls'
@@ -26,7 +27,16 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import { api, cache, mutationHeaders, unwrap, type Task, type S } from '../api/client'
+import {
+  web,
+  mockMode,
+  ApiError,
+  cache,
+  mutationHeaders,
+  unwrap,
+  type Task,
+  type S,
+} from '../api/client'
 import { useAttachments } from '../api/workspace'
 import { AttachmentChoices, PreviewFile } from './Attachments'
 import { clock, Pi, Modal, QueryState } from './ui/common'
@@ -56,10 +66,20 @@ export function Chat({
   const [params] = useSearchParams()
   const taskId = task?.taskId
   const scope = sessionId + ':' + (taskId ?? 'session')
+  useLayoutEffect(() => {
+    if (!mockMode) importLiveDraft(sessionId, taskId)
+  }, [sessionId, taskId])
   const draft = draftValue(useDrafts((s) => s.drafts[scope]))
   const [picker, choose] = useState(false)
   const [original, openOriginal] = useState<S['CiteInput']>()
-  const preferences = useSettings().data?.preferences
+  const settings = useSettings().data
+  const preferences = settings?.preferences
+  const allocation = settings?.allocation
+  const missingModel =
+    !mockMode &&
+    settings &&
+    (!settings.providers.length ||
+      allocation?.assignment[allocation.mode === 'shared' ? 'shared' : 'pi'] === 'unconfigured')
   const refs = draft.citations ?? []
   const active = useDocuments({}, !!refs.length)
   const outdated = refs.some(
@@ -80,27 +100,17 @@ export function Chat({
   ]
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
-  const messages = useQuery({
-    queryKey: ['messages', sessionId, embedded ? taskId : 'all'],
-    queryFn: ({ signal }) =>
-      unwrap(
-        api.GET('/sessions/{sessionId}/messages', {
-          params: {
-            path: { sessionId },
-            query: {
-              scope: embedded ? 'task' : 'all',
-              taskId: embedded ? taskId : undefined,
-              limit: 100,
-            },
-          },
-          signal,
-        }),
-      ),
-  })
-  const items = messages.data?.items ?? []
+  const messages = useHistory(sessionId, embedded ? taskId : undefined, filter, taskId)
+  const items = messages.items
   const visible = items.filter(
     (m) => embedded || filter === 'all' || m.taskId === (filter === 'session' ? null : taskId),
   )
+  const earlier = useRef<number | null>(null)
+  function loadEarlier() {
+    if (!messages.hasNextPage || messages.isFetchingNextPage) return
+    earlier.current = log.current?.scrollHeight ?? null
+    void messages.fetchNextPage()
+  }
   const command = useTurnCommands(sessionId)
   const online = useStream((s) => s.status === 'online')
   const live = room?.activeTurn
@@ -109,6 +119,7 @@ export function Chat({
     queryKey: turnKey(sessionId, runningId),
     enabled: !!runningId,
     queryFn: () => readTurn(sessionId, runningId),
+    refetchInterval: mockMode ? false : 2000,
   })
   useEffect(() => {
     if (turn.data && turn.data.status !== 'queued' && turn.data.status !== 'streaming')
@@ -126,16 +137,28 @@ export function Chat({
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }
   const send = useMutation({
-    mutationFn: ({ value, id }: { value: Draft; id: string | undefined; key: string }) =>
+    mutationFn: ({
+      value,
+      id,
+      header,
+    }: {
+      value: Draft
+      id: string | undefined
+      key: string
+      header: ReturnType<typeof mutationHeaders>
+    }) =>
       unwrap(
-        api.POST('/sessions/{sessionId}/messages', {
-          params: { path: { sessionId }, header: mutationHeaders() },
+        web.POST('/sessions/{sessionId}/messages', {
+          signal: mockMode ? undefined : AbortSignal.timeout(30000),
+          params: { path: { sessionId }, header },
           body: {
-            ...value,
+            attachmentIds: value.attachmentIds,
+            replyTo: value.replyTo,
             text: value.text.trim(),
             taskId: id ?? null,
-            citations:
-              value.citations?.map(({ documentId, revision }) => ({ documentId, revision })) ?? [],
+            citations: !mockMode
+              ? []
+              : (value.citations?.map(({ documentId, revision }) => ({ documentId, revision })) ?? []),
           },
         }),
       ),
@@ -154,10 +177,18 @@ export function Chat({
       input.current?.focus()
     },
   })
-  useLayoutEffect(bottom, [scope, filter])
+  const error = send.error ?? command.error
+  const uncertain = !mockMode && !!error && (!(error instanceof ApiError) || error.status >= 500)
   useLayoutEffect(() => {
-    if (follow.current) bottom()
-  }, [messages.data, live?.turnId])
+    earlier.current = null
+    bottom()
+  }, [scope, filter])
+  useLayoutEffect(() => {
+    if (earlier.current !== null && !messages.isFetchingNextPage && log.current) {
+      log.current.scrollTop += log.current.scrollHeight - earlier.current
+      earlier.current = null
+    } else if (follow.current) bottom()
+  }, [messages.data, live?.turnId, messages.isFetchingNextPage])
   useEffect(() => {
     const id = params.get('message')
     if (!id || !messages.data) return
@@ -167,11 +198,11 @@ export function Chat({
     return () => element?.classList.remove('highlight')
   }, [params, !!messages.data])
   function submit() {
-    if (readOnly || outdated || !draft.text.trim() || send.isPending || blocked) return
+    if (readOnly || uncertain || outdated || !draft.text.trim() || send.isPending || blocked) return
     command.reset()
     bottom()
     if ((filter === 'session' && taskId) || (filter === 'task' && !taskId)) select('all')
-    send.mutate({ value: draft, key: scope, id: taskId })
+    send.mutate({ value: draft, key: scope, id: taskId, header: mutationHeaders() })
   }
   function target(id: string) {
     setMenu(-1)
@@ -186,7 +217,7 @@ export function Chat({
   function retryReply(m: S['Message']) {
     send.reset()
     bottom()
-    command.mutate({ action: 'retry', turnId: m.turnId })
+    command.mutate({ action: 'retry', turnId: m.turnId, header: mutationHeaders() })
   }
   const find = (id: string) => files.data?.items.find((f) => f.attachmentId === id)
   const orig = items.find((m) => m.messageId === draft.replyTo)
@@ -230,12 +261,21 @@ export function Chat({
         </div>
       )}
       <StreamWarning />
+      {missingModel && !readOnly && (
+        <small className="notice">
+          当前工作区尚未配置模型，发送后无法生成回复。{' '}
+          <Link to="/settings/models" className="link">
+            查看模型设置
+          </Link>
+        </small>
+      )}
       <div
         key={filter === 'task' ? scope : filter}
         onScroll={(e) => {
           const el = e.currentTarget
           follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 44
           setLatest(!follow.current)
+          if (el.scrollTop < 4 && earlier.current === null) loadEarlier()
         }}
         className="messages pane-enter"
         ref={log}
@@ -243,6 +283,11 @@ export function Chat({
         aria-label="Pi 消息"
       >
         {!messages.data && <QueryState query={messages} />}
+        {messages.hasNextPage && (
+          <button className="link accent" disabled={messages.isFetchingNextPage} onClick={loadEarlier}>
+            查看更早消息
+          </button>
+        )}
         {visible.map((m) => {
           const isUser = m.role === 'user'
           const streaming = m.state === 'streaming'
@@ -251,7 +296,12 @@ export function Chat({
           if (question) attempts.set(question, attempt)
           const parent = items.find((p) => p.messageId === m.replyTo)
           return (
-            <article className={'message ' + m.role} key={m.messageId} id={'message-' + m.messageId}>
+            <article
+              data-message={m.messageId}
+              className={'message ' + m.role}
+              key={m.messageId}
+              id={'message-' + m.messageId}
+            >
               <div className="row message-meta">
                 {!isUser && (
                   <>
@@ -325,7 +375,11 @@ export function Chat({
                       <ChevronRight />
                     </button>
                   ) : (
-                    <Link className="call" key={l.id} to={'/tasks/' + m.taskId}>
+                    <Link
+                      className="call"
+                      key={l.id}
+                      to={'/tasks/' + m.taskId + '?node=' + encodeURIComponent(l.id)}
+                    >
                       <Layers />
                       {l.label}
                       <ChevronRight />
@@ -335,21 +389,27 @@ export function Chat({
               )}
               {!readOnly && !streaming && (
                 <div className="row message-tools">
-                  {question && (
+                  {(question || (!mockMode && m.role === 'assistant')) && (
                     <RetryReply
                       message={m}
-                      attempt={attempt}
-                      disabled={blocked || send.isPending}
+                      attempt={
+                        mockMode
+                          ? attempt
+                          : items.some((r) => r.role === 'user' && r.turnId === m.turnId)
+                            ? 1
+                            : 0
+                      }
+                      disabled={uncertain || blocked || send.isPending}
                       onRetry={() => retryReply(m)}
                     />
                   )}
                   {!!m.text && (
-                    <button className="link" onClick={() => quote(m)}>
+                    <button className="link" disabled={uncertain} onClick={() => quote(m)}>
                       <Quote />
                       引用
                     </button>
                   )}
-                  {isUser && (
+                  {isUser && mockMode && (
                     <Link
                       className="link"
                       aria-label="从此消息创建"
@@ -408,7 +468,7 @@ export function Chat({
               )}
             </div>
           )}
-          {embedded && !live && (
+          {embedded && !live && !uncertain && (
             <div className="row suggestions">
               {['汇总进度', '待验证项', '补充要求'].map((s) => (
                 <button
@@ -434,6 +494,7 @@ export function Chat({
                 className="target-select"
                 data-target={taskId ? 'task' : 'session'}
                 aria-label="发送范围"
+                disabled={uncertain}
                 value={taskId ?? ''}
                 onChange={(e) => target(e.target.value)}
               >
@@ -471,7 +532,11 @@ export function Chat({
             {draft.replyTo && (
               <div className="apart quote-preview">
                 <span className="truncate">引用　{orig?.text ?? draft.replyTo}</span>
-                <button aria-label="取消引用" onClick={() => edit(scope, { replyTo: undefined })}>
+                <button
+                  aria-label="取消引用"
+                  disabled={uncertain}
+                  onClick={() => edit(scope, { replyTo: undefined })}
+                >
                   <X />
                 </button>
               </div>
@@ -481,6 +546,7 @@ export function Chat({
                 {draft.attachmentIds.map((id) => (
                   <button
                     className="link"
+                    disabled={uncertain}
                     key={id}
                     onClick={() =>
                       edit(scope, { attachmentIds: draft.attachmentIds.filter((x) => x !== id) })
@@ -493,7 +559,7 @@ export function Chat({
                 ))}
               </div>
             )}
-            {!embedded && menu >= 0 && (
+            {!embedded && !uncertain && menu >= 0 && (
               <div className="target-menu" role="listbox" aria-label="选择收件任务">
                 {targets.map((t, i) => (
                   <button
@@ -510,6 +576,7 @@ export function Chat({
             )}
             <textarea
               aria-label="发送给 Pi"
+              readOnly={uncertain}
               ref={input}
               maxLength={1800}
               placeholder={
@@ -525,7 +592,7 @@ export function Chat({
               }}
               onBlur={() => setMenu(-1)}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (uncertain || e.nativeEvent.isComposing || e.keyCode === 229) return
                 if (menu >= 0) {
                   if (e.key === 'Enter') {
                     e.preventDefault()
@@ -558,19 +625,26 @@ export function Chat({
               <div className="row">
                 <button
                   className="icon"
+                  disabled={!mockMode}
                   aria-label="引用知识"
                   title="引用知识"
                   onClick={() => choose(true)}
                 >
                   <BookOpen />
                 </button>
-                <button className="icon" aria-label="引用附件" onClick={() => setPick(true)}>
+                <button
+                  className="icon"
+                  aria-label="引用附件"
+                  disabled={uncertain}
+                  onClick={() => setPick(true)}
+                >
                   <Paperclip />
                 </button>
                 {!embedded && (
                   <button
                     className="icon"
                     aria-label="选择收件范围"
+                    disabled={uncertain}
                     onClick={() => {
                       input.current?.focus()
                       setMenu(0)
@@ -589,10 +663,10 @@ export function Chat({
                   className="icon stop-turn"
                   aria-label="停止回复"
                   title="停止回复，保留已生成的文字"
-                  disabled={command.isPending}
+                  disabled={uncertain || command.isPending}
                   onClick={() => {
                     send.reset()
-                    command.mutate({ action: 'stop', turnId: live.turnId })
+                    command.mutate({ action: 'stop', turnId: live.turnId, header: mutationHeaders() })
                   }}
                 >
                   <Square />
@@ -600,7 +674,7 @@ export function Chat({
               ) : (
                 <button
                   className="icon primary"
-                  disabled={outdated || !draft.text.trim() || send.isPending || blocked}
+                  disabled={uncertain || outdated || !draft.text.trim() || send.isPending || blocked}
                   onClick={submit}
                   aria-label="发送消息"
                 >
@@ -609,7 +683,37 @@ export function Chat({
               )}
             </div>
           </div>
-          {(send.error || command.error) && <p role="alert">{(send.error ?? command.error)?.message}</p>}
+          {error && (
+            <div role="alert">
+              {uncertain
+                ? '尚未收到回执，请先核对消息。'
+                : error instanceof ApiError && error.problem.code === 'TURN_BUSY'
+                  ? '会话已有回复进行中，已保留输入。'
+                  : error.message}
+              {uncertain && (
+                <div className="row">
+                  <button
+                    className="link"
+                    onClick={() => {
+                      if (send.error && send.variables) send.mutate(send.variables)
+                      else if (command.variables) command.mutate(command.variables)
+                    }}
+                  >
+                    按原请求重试
+                  </button>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      send.reset()
+                      command.reset()
+                    }}
+                  >
+                    已核对，返回编辑
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
       {picker && (
