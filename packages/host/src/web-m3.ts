@@ -1,12 +1,26 @@
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import type { DatabaseSync } from 'node:sqlite';
-import type { ChatTurnEvent, JsonValue } from '@screwllum/core';
+import type { ChatSessionRecord, ChatTurnEvent, JsonValue } from '@screwllum/core';
 import type {} from './contracts.js';
 import { newId } from './ids.js';
 import { presentSession, type SessionView, type TaskRowForView, type TaskView } from './web-presenters.js';
 import { WebApplicationError, webIdempotencyConflict, webNotFound, webReferenceInvalid } from './web-errors.js';
 import { webRequestHash } from './web-batch-b.js';
 import { presentTask } from './web-presenters.js';
+
+export const AUTO_CONTINUE_PREFIX = '[自动续跑]';
+export const AUTO_CONTINUE_PROMPT =
+  `${AUTO_CONTINUE_PREFIX} 继续推进当前会话的用户目标，不要请求用户确认。` +
+  '先调用 task_list 和 task_show 检查任务状态：继续处理暂停的任务（必要时补充意图或恢复任务），' +
+  '处理有证据支撑的发现、生成报告并在完成时关闭任务，再处理下一个未完成任务或创建必要的后续任务。' +
+  '不要把正在后台执行的任务当成已经完成；如果用户目标已经完成或目前只能等待外部条件，简要说明并结束本轮，不要虚构下一步。' +
+  'Web 模式下任务由后台执行，task_start 和 task_resume 会立即返回；不要调用不存在的 task_run，也不要在本轮等待后台结果。' +
+  '系统会在任务再次暂停或结束时自动触发下一轮。';
+
+export interface AutoContinueState {
+  sessionId: string;
+  enabled: boolean;
+}
 
 export interface WebTurnView {
   turnId: string;
@@ -87,6 +101,12 @@ interface ActiveRun {
   controller: AbortController;
   stopRequested: boolean;
   finished: boolean;
+  sessionId: string;
+}
+
+interface AutoTurn {
+  sessionId: string;
+  generation: number;
 }
 
 export function messageText(content: string): string {
@@ -125,6 +145,7 @@ function parseJsonArray(json: string | null): unknown[] {
 
 export class WebM3Service extends Service {
   private readonly active = new Map<string, ActiveRun>();
+  private readonly autoTurns = new Map<string, AutoTurn>();
   private disposed = false;
 
   constructor(private readonly host: Context) {
@@ -167,6 +188,14 @@ export class WebM3Service extends Service {
            WHERE t.turn_id = chat_messages.turn_id AND t.status NOT IN ('queued','streaming')
          )`,
     ).run();
+
+    const pendingAuto = db
+      .prepare(
+        `SELECT id FROM chat_sessions
+         WHERE status = 'open' AND auto_continue = 1 AND auto_continue_pending = 1`,
+      )
+      .all() as Array<{ id: string }>;
+    for (const row of pendingAuto) this.scheduleAutoCheck(row.id);
   }
 
   dispose(): void {
@@ -241,6 +270,188 @@ export class WebM3Service extends Service {
       )
       .get(sessionId) as TurnRow | undefined;
     return row === undefined ? null : this.presentTurn(row);
+  }
+
+  getAutoContinue(sessionId: string): AutoContinueState {
+    const session = this.host.screwChatSessions.getSession(sessionId);
+    if (session === undefined) throw webNotFound(`Session not found: ${sessionId}`);
+    return { sessionId, enabled: session.autoContinue };
+  }
+
+  setAutoContinue(sessionId: string, enabled: boolean): AutoContinueState {
+    const current = this.host.screwChatSessions.getSession(sessionId);
+    if (current === undefined) throw webNotFound(`Session not found: ${sessionId}`);
+    if (current.status !== 'open') {
+      throw webReferenceInvalid('sessionId', '会话已归档，不能修改自动续跑');
+    }
+    if (current.autoContinue === enabled) {
+      return { sessionId, enabled: current.autoContinue };
+    }
+    const changed = this.host.screwStore.transaction((db) => {
+      const result = this.host.screwChatSessions.setAutoContinue(sessionId, enabled);
+      if (!result.changed) return false;
+      if (enabled && !this.sessionHasActiveTask(sessionId)) {
+        this.host.screwChatSessions.markAutoContinueTrigger(sessionId);
+      }
+      const session = this.host.screwChatSessions.getSession(sessionId);
+      if (session === undefined) throw new Error('Chat session disappeared');
+      this.host.screwEvents.append({
+        type: 'session.updated',
+        sessionId,
+        payload: presentSession(db, session) as unknown as JsonValue,
+      });
+      return true;
+    });
+    if (changed) {
+      if (enabled) this.scheduleAutoCheck(sessionId);
+      else this.cancelAutoTurns(sessionId);
+    }
+    const session = this.host.screwChatSessions.getSession(sessionId);
+    return { sessionId, enabled: session?.autoContinue === true };
+  }
+
+  /**
+   * Called by the task state transition hook for Web sessions. User-initiated
+   * pauses do not trigger continuation; engine pauses and all terminal
+   * transitions do. The marker is coalesced per session and has no turn cap.
+   */
+  onTaskTransition(taskId: string, action: string, actor = 'operator'): void {
+    if (this.disposed) return;
+    if (!['pause', 'complete', 'fail', 'cancel'].includes(action)) return;
+    if (action === 'pause' && actor === 'operator') return;
+    const session = this.host.screwChatSessions.getSessionByTaskId(taskId);
+    if (session === undefined || session.status !== 'open' || !session.autoContinue) return;
+    if (!this.host.screwChatSessions.markAutoContinueTrigger(session.id)) return;
+    this.host.screwStore.afterCommit(() => this.scheduleAutoCheck(session.id));
+  }
+
+  private scheduleAutoCheck(sessionId: string): void {
+    if (this.disposed) return;
+    setImmediate(() => {
+      if (!this.disposed) this.maybeAutoContinue(sessionId);
+    });
+  }
+
+  private maybeAutoContinue(sessionId: string): void {
+    if (this.disposed) return;
+    const session = this.host.screwChatSessions.getSession(sessionId);
+    if (
+      session === undefined ||
+      session.status !== 'open' ||
+      !session.autoContinue ||
+      !session.autoContinuePending
+    )
+      return;
+    if (this.getActiveTurn(sessionId) !== null || this.hasActiveRun(sessionId)) return;
+    if (this.sessionHasActiveTask(sessionId)) return;
+    this.enqueueAutoTurn(session);
+  }
+
+  private hasActiveRun(sessionId: string): boolean {
+    for (const state of this.active.values()) {
+      if (state.sessionId === sessionId) return true;
+    }
+    return false;
+  }
+
+  private sessionHasActiveTask(sessionId: string): boolean {
+    return (
+      this.host.screwStore.database
+        .prepare(
+          `SELECT 1 AS found
+           FROM chat_session_tasks st
+           JOIN tasks t ON t.id = st.task_id
+           WHERE st.session_id = ? AND t.status IN ('active', 'closing')
+           LIMIT 1`,
+        )
+        .get(sessionId) !== undefined
+    );
+  }
+
+  private enqueueAutoTurn(session: ChatSessionRecord): void {
+    const now = new Date().toISOString();
+    const turnId = newId('turn');
+    const turn = this.host.screwStore.transaction((): TurnRow => {
+      const prompt = this.insertMessage({
+        sessionId: session.id,
+        turnId,
+        role: 'system',
+        text: AUTO_CONTINUE_PROMPT,
+        taskId: null,
+        state: 'complete',
+        replyTo: null,
+        attachments: [],
+        links: [],
+        now,
+      });
+      const assistant = this.insertMessage({
+        sessionId: session.id,
+        turnId,
+        role: 'assistant',
+        text: '',
+        taskId: null,
+        state: 'streaming',
+        replyTo: null,
+        attachments: [],
+        links: [],
+        now,
+      });
+      this.host.screwStore.database
+        .prepare(
+          `INSERT INTO chat_turns
+            (turn_id, session_id, task_id, user_message_id, assistant_message_id,
+             attempt, status, reason, retryable, version, retry_of, created_at, updated_at)
+           VALUES (?, ?, NULL, ?, ?, 1, 'queued', NULL, 0, 1, NULL, ?, ?)`,
+        )
+        .run(turnId, session.id, prompt.message_uid, assistant.message_uid, now, now);
+      this.host.screwStore.database
+        .prepare(
+          'UPDATE chat_sessions SET version = version + 1, updated_at = ?, last_activity_at = ? WHERE id = ?',
+        )
+        .run(now, now, session.id);
+      const created = this.getTurnRow(turnId) as TurnRow;
+      this.appendTurnEvent(created, 'turn.started');
+      this.emitMessage('user.message', created, prompt);
+      return created;
+    });
+    this.autoTurns.set(turnId, {
+      sessionId: session.id,
+      generation: session.autoContinueGeneration,
+    });
+    this.schedule(turn.turn_id);
+  }
+
+  private onTurnSettled(turnId: string): void {
+    const auto = this.autoTurns.get(turnId);
+    if (auto !== undefined) {
+      this.autoTurns.delete(turnId);
+      this.host.screwChatSessions.clearAutoContinueTrigger(auto.sessionId, auto.generation);
+    }
+    const row = this.getTurnRow(turnId);
+    if (row === undefined) return;
+    const session = this.host.screwChatSessions.getSession(row.session_id);
+    if (session !== undefined && session.autoContinue && session.autoContinuePending) {
+      this.scheduleAutoCheck(row.session_id);
+    }
+  }
+
+  private cancelAutoTurns(sessionId: string): void {
+    for (const [turnId, auto] of [...this.autoTurns]) {
+      if (auto.sessionId !== sessionId) continue;
+      const row = this.getTurnRow(turnId);
+      if (
+        row === undefined ||
+        row.status === 'completed' ||
+        row.status === 'failed' ||
+        row.status === 'stopped' ||
+        row.status === 'interrupted'
+      )
+        continue;
+      const active = this.active.get(turnId);
+      if (active !== undefined) active.stopRequested = true;
+      this.finalizeTurn(turnId, 'stopped', '自动续跑已关闭');
+      active?.controller.abort();
+    }
   }
 
   private insertMessage(input: {
@@ -458,9 +669,17 @@ export class WebM3Service extends Service {
     if (this.disposed) return;
     setImmediate(() => {
       if (this.disposed) return;
-      void this.runTurn(turnId).catch((error: unknown) => {
-        if (!this.disposed) this.failBackground(turnId, error);
-      });
+      void this.runTurn(turnId)
+        .catch((error: unknown) => {
+          if (!this.disposed) this.failBackground(turnId, error);
+        })
+        .finally(() => {
+          if (this.disposed) {
+            this.autoTurns.delete(turnId);
+            return;
+          }
+          this.onTurnSettled(turnId);
+        });
     });
   }
 
@@ -477,7 +696,12 @@ export class WebM3Service extends Service {
     if (row === undefined) return;
     if (row.status !== 'queued') return;
     const controller = new AbortController();
-    const active: ActiveRun = { controller, stopRequested: false, finished: false };
+    const active: ActiveRun = {
+      controller,
+      stopRequested: false,
+      finished: false,
+      sessionId: row.session_id,
+    };
     this.active.set(turnId, active);
     if (this.host.screwChatSessions.getSession(row.session_id) === undefined) return;
     this.host.screwStore.database

@@ -148,6 +148,7 @@ export class WebApiService extends Service {
   private readonly completeContract: ContractValidator;
   private readonly approvalContract: ContractValidator;
   private readonly onboardingContract: ContractValidator;
+  private readonly autoContinueContract: ContractValidator;
   private readonly streams = new Set<AbortController>();
   private started = false;
   private urlValue = '';
@@ -179,6 +180,9 @@ export class WebApiService extends Service {
     ).validator;
     this.onboardingContract = loadContract(
       join(dirname(findOpenApiContractPath()), 'openapi.model-setup.yaml'),
+    ).validator;
+    this.autoContinueContract = loadContract(
+      join(dirname(findOpenApiContractPath()), 'openapi.auto-continue.yaml'),
     ).validator;
     this.app = Fastify({
       logger: this.config.logger,
@@ -409,6 +413,28 @@ export class WebApiService extends Service {
       ]);
     }
     const result = this.completeContract.validateSchema(schemaName, value);
+    if (!result.valid) {
+      throw new ApiProblem(
+        422,
+        'VALIDATION_FAILED',
+        '请求字段校验失败',
+        false,
+        result.errors.slice(0, 8).map((issue) => ({
+          field: issue.path === '/' ? 'body' : issue.path.replace(/^\//, '').replaceAll('/', '.'),
+          reason: issue.message,
+        })),
+      );
+    }
+    return value as T;
+  }
+
+  private validateAutoContinueBody<T>(schemaName: string, value: unknown): T {
+    if (!this.isJsonRecord(value)) {
+      throw new ApiProblem(422, 'VALIDATION_FAILED', '请求体必须是 JSON 对象', false, [
+        { field: 'body', reason: '必须是 JSON 对象' },
+      ]);
+    }
+    const result = this.autoContinueContract.validateSchema(schemaName, value);
     if (!result.valid) {
       throw new ApiProblem(
         422,
@@ -1152,6 +1178,24 @@ export class WebApiService extends Service {
       const key = this.idempotencyKey(request);
       const turn = this.host.screwWebM3.retryTurn(sessionId, turnId, key);
       this.sendJson(reply, this.currentSnapshotMeta(), turn, 202);
+    });
+
+    this.app.get('/api/sessions/:sessionId/auto-continue', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const snapshot = this.snapshot(() => this.host.screwWebM3.getAutoContinue(sessionId));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.put('/api/sessions/:sessionId/auto-continue', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const sessionId = this.pathParam(request, 'sessionId');
+      const input = this.validateAutoContinueBody<{ enabled: boolean }>(
+        'SessionAutoContinueUpdate',
+        request.body,
+      );
+      const state = this.host.screwWebM3.setAutoContinue(sessionId, input.enabled);
+      this.sendJson(reply, this.currentSnapshotMeta(), state, 200);
     });
 
     this.app.get('/api/sessions/:sessionId/attachments', async (request, reply) => {

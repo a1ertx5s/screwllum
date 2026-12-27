@@ -95,6 +95,9 @@ export class ChatSessionService extends Service {
       approvalMode: input.approvalMode ?? 'human',
       loopMode: input.loopMode ?? 'single',
       maxLoopIterations: input.maxLoopIterations ?? 8,
+      autoContinue: false,
+      autoContinuePending: false,
+      autoContinueGeneration: 0,
       budgetEnvelope: normalizeEnvelope(input.budgetEnvelope),
       budgetState: { allocatedTurns: 0, allocatedToolCalls: 0, topups: 0 },
       activeTurnId: null,
@@ -320,6 +323,27 @@ export class ChatSessionService extends Service {
 
   getTaskBudgetState(taskId: string): ChatBudgetState | undefined {
     return this.taskBudgets.get(taskId);
+  }
+
+  setAutoContinue(
+    sessionId: string,
+    enabled: boolean,
+  ): { session: ChatSessionRecord; changed: boolean } {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) throw new DomainValidationError('Chat session not found');
+    if (session.status !== 'open') throw new DomainValidationError(`Chat session is ${session.status}`);
+    if (session.autoContinue === enabled) return { session, changed: false };
+    const updated = this.sessions.updateAutoContinue(sessionId, enabled, new Date().toISOString());
+    if (updated === undefined) throw new DomainValidationError('Auto-continue update failed');
+    return { session: updated, changed: true };
+  }
+
+  markAutoContinueTrigger(sessionId: string): boolean {
+    return this.sessions.markAutoContinueTrigger(sessionId);
+  }
+
+  clearAutoContinueTrigger(sessionId: string, generation: number): void {
+    this.sessions.clearAutoContinueTrigger(sessionId, generation);
   }
 
   initTaskBudget(

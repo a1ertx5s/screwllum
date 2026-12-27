@@ -353,6 +353,9 @@ export class EngagementService extends Service {
       (this.host.get('screwWebM4') as
         | { onTaskTransition?: (taskId: string, action: string) => void }
         | undefined)?.onTaskTransition?.(id, action);
+      (this.host.get('screwWebM3') as
+        | { onTaskTransition?: (taskId: string, action: string, actor: string) => void }
+        | undefined)?.onTaskTransition?.(id, action, actor);
       return updated;
     });
   }

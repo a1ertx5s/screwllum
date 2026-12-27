@@ -779,6 +779,15 @@ const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX knowledge_revisions_doc_idx ON knowledge_revisions (document_id, revision DESC);
     `,
   },
+  {
+    version: 20,
+    name: 'session_auto_continue',
+    sql: `
+      ALTER TABLE chat_sessions ADD COLUMN auto_continue INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE chat_sessions ADD COLUMN auto_continue_pending INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE chat_sessions ADD COLUMN auto_continue_generation INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 /**

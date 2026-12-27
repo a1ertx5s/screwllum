@@ -116,7 +116,7 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const server = await startWebServer(options);
   process.stdout.write(
-    `Screwllum Web API listening on ${server.url} (contract 0.3.0-mvp.1 + 0.4.0-results.1 + 0.5.0-ops.1 + 0.6.0-complete.1 + 0.7.0-approval.1 + 0.8.0-onboarding.1 + 0.9.0-model-setup.1 draft)\n`,
+    `Screwllum Web API listening on ${server.url} (contract 0.3.0-mvp.1 + 0.4.0-results.1 + 0.5.0-ops.1 + 0.6.0-complete.1 + 0.7.0-approval.1 + 0.8.0-onboarding.1 + 0.9.0-model-setup.1 + 0.10.0-auto-continue.1 draft)\n`,
   );
   const hostname = new URL(server.url).hostname.replace(/^\[|\]$/g, '');
   if (!LOOPBACK_HOSTS.has(hostname)) {

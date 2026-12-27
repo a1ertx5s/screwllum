@@ -26,6 +26,9 @@ interface ChatSessionRow {
   approval_mode: ChatApprovalMode;
   loop_mode: ChatLoopMode;
   max_loop_iterations: number;
+  auto_continue: number;
+  auto_continue_pending: number;
+  auto_continue_generation: number;
   budget_envelope_json: string;
   budget_state_json: string;
   active_turn_id: string | null;
@@ -73,9 +76,10 @@ export class ChatSessionRepository {
         `INSERT INTO chat_sessions
           (id, title, status, pinned, version, engagement_id, task_id, active_task_id, pi_session_file, model,
            approval_mode, loop_mode, max_loop_iterations,
+           auto_continue, auto_continue_pending, auto_continue_generation,
            budget_envelope_json, budget_state_json, active_turn_id,
            turn_lease_expires_at, created_at, updated_at, last_activity_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -91,6 +95,9 @@ export class ChatSessionRepository {
         record.approvalMode,
         record.loopMode,
         record.maxLoopIterations,
+        record.autoContinue ? 1 : 0,
+        record.autoContinuePending ? 1 : 0,
+        record.autoContinueGeneration,
         JSON.stringify(record.budgetEnvelope),
         JSON.stringify(record.budgetState),
         record.activeTurnId,
@@ -100,6 +107,40 @@ export class ChatSessionRepository {
         record.lastActivityAt,
         record.archivedAt,
       );
+  }
+
+  updateAutoContinue(id: string, enabled: boolean, updatedAt: string): ChatSessionRecord | undefined {
+    const result = this.db
+      .prepare(
+        `UPDATE chat_sessions
+         SET auto_continue = ?, auto_continue_pending = 0,
+             version = version + 1, updated_at = ?, last_activity_at = ?
+         WHERE id = ? AND status = 'open' AND auto_continue != ?`,
+      )
+      .run(enabled ? 1 : 0, updatedAt, updatedAt, id, enabled ? 1 : 0);
+    return result.changes === 0 ? undefined : this.get(id);
+  }
+
+  markAutoContinueTrigger(id: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE chat_sessions
+         SET auto_continue_pending = 1,
+             auto_continue_generation = auto_continue_generation + 1
+         WHERE id = ? AND status = 'open' AND auto_continue = 1`,
+      )
+      .run(id);
+    return result.changes > 0;
+  }
+
+  clearAutoContinueTrigger(id: string, generation: number): void {
+    this.db
+      .prepare(
+        `UPDATE chat_sessions
+         SET auto_continue_pending = 0
+         WHERE id = ? AND auto_continue = 1 AND auto_continue_generation = ?`,
+      )
+      .run(id, generation);
   }
 
   get(id: string): ChatSessionRecord | undefined {
@@ -322,6 +363,9 @@ export class ChatSessionRepository {
       approvalMode: row.approval_mode,
       loopMode: row.loop_mode,
       maxLoopIterations: row.max_loop_iterations,
+      autoContinue: row.auto_continue === 1,
+      autoContinuePending: row.auto_continue_pending === 1,
+      autoContinueGeneration: row.auto_continue_generation,
       budgetEnvelope: parseJson<ChatBudgetEnvelope>(row.budget_envelope_json),
       budgetState: parseJson<ChatBudgetState>(row.budget_state_json),
       activeTurnId: row.active_turn_id,

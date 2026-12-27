@@ -44,6 +44,10 @@ export const WEB_ONBOARDING_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/op
 export const WEB_MODEL_SETUP_CONTRACT_VERSION = '0.9.0-model-setup.1';
 export const WEB_MODEL_SETUP_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.model-setup.yaml';
 
+/** Additive session setting: automatic Operator continuation. */
+export const WEB_AUTO_CONTINUE_CONTRACT_VERSION = '0.10.0-auto-continue.1';
+export const WEB_AUTO_CONTINUE_CONTRACT_RELATIVE_PATH = 'docs/plans/frontend/api/openapi.auto-continue.yaml';
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface OpenApiInfo {
