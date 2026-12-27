@@ -3,7 +3,7 @@
 # Unattended Screwllum CLI image for TSecBench.
 # Build for the platform's runtime architecture, commonly:
 #   docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
-#     -f Dockerfile.tsecbench -t screwllum-tsecbench:0.1.1-amd64-max .
+#     -f Dockerfile.tsecbench -t screwllum-tsecbench:0.1.1-amd64-guide-parallel .
 #
 # Runtime secrets are supplied with -e / --env-file; they are never build args.
 

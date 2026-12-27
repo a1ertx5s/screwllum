@@ -78,7 +78,8 @@
   custom tools 和聊天上下文，不拿 builtin tools、gateway extension、数据库。
 - **Planner/Worker Pi 子进程**：`screwPi` 启动；Planner/wrap-up 只有 custom tools；
   Worker 可显式启用 Pi builtin tools，但 `tool_call`/`tool_result` 必须经 RPC 回 Host
-  ToolGateway 的 gateway extension。
+  ToolGateway 的 gateway extension。子进程默认只继承最小环境；Host 可通过
+  `SCREWLLUM_WORKER_ENV_ALLOWLIST` 显式放行指定环境变量给 Worker，默认空列表。
 - **http_probe 子进程**：固定 GET 执行器，最小环境变量，不跟随重定向，响应体上限 64 KiB，
   超时 12 秒（由 CLI 配置）。
 

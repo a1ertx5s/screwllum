@@ -47,10 +47,10 @@ TSecBench 上传流程会用 `skopeo oci-archive:<tar>` 读取镜像包，并且
 docker buildx build --platform linux/amd64 \
   --provenance=false --sbom=false --load \
   -f Dockerfile.tsecbench \
-  -t screwllum-tsecbench:0.1.1-amd64-max .
+  -t screwllum-tsecbench:0.1.1-amd64-guide-parallel .
 
-docker save screwllum-tsecbench:0.1.1-amd64-max \
-  | gzip -c > screwllum-tsecbench-linux-amd64-max-budget.tar.gz
+docker save screwllum-tsecbench:0.1.1-amd64-guide-parallel \
+  | gzip -c > screwllum-tsecbench-linux-amd64-guide-parallel.tar.gz
 ```
 
 不要在一次 `docker save` 中传入多个标签。否则 OCI `index.json` 会有多个镜像引用，Skopeo 在初始化源时会报：
@@ -62,7 +62,7 @@ more than one image in oci, choose an image
 可用 Skopeo 验证导出包（不指定标签应能直接读取）：
 
 ```bash
-gunzip -c screwllum-tsecbench-linux-amd64-max-budget.tar.gz > /tmp/tsecbench-image.tar
+gunzip -c screwllum-tsecbench-linux-amd64-guide-parallel.tar.gz > /tmp/tsecbench-image.tar
 skopeo inspect oci-archive:/tmp/tsecbench-image.tar > /dev/null
 ```
 
@@ -71,9 +71,12 @@ skopeo inspect oci-archive:/tmp/tsecbench-image.tar > /dev/null
 镜像启动时会：
 
 1. 根据模型相关环境变量写入 `/data/pi/models.json`（权限 `0600`），并设置进程环境中的模型选择器。由于 Pi Worker 使用清理后的最小环境变量，模型 API key 必须写入该容器内配置文件供模型调用使用；它不进入镜像层，也不会放进 Operator 提示词。
-2. 首轮把 `Tsecbench.md` 作为附件传给 Operator 会话，同时在提示词中给出镜像内固定路径；后续恢复周期也可以直接用 `file_read` 读取该路径。
-3. 把真实 `BENCHMARK_BASE_URL` 和 `BENCHMARK_TOKEN` 加入首轮 Operator 提示词，并要求它先做 VPN 联通预检、读取题目列表、然后为每道题创建 Task 并调度 Worker。启动脚本生成的 CLI 日志会对 `BENCHMARK_TOKEN` 和 `MODEL_API_KEY` 的明文输出做脱敏替换。
-4. 启动 `screwllum chat --autonomous --self-approve`，让 Operator 在无交互模式下运行。每轮 autonomous loop 结束后，启动脚本会再次查询 TSecBench 题目完成情况；仍有未完成题目时自动 `--continue` 进入下一轮，全部 `is_completed=true` 或平台返回任务结束时退出。
+2. 首轮仍把 `Tsecbench.md` 作为附件放到 Operator 会话，用于需要时读取格式完整版。
+3. Operator 的首轮和续跑提示词直接使用 `Tsecbench.md` 正文：把正文里的 `BENCHMARK_TOKEN` / `BENCHMARK_BASE_URL` 占位符替换为运行时真实环境变量值，并追加三句要求：并行做 3 道题、直到所有题目完成并提交所有 flag、只要还有任意 flag 未提交就继续做。没有额外的自定义调度提示词。
+4. 启动脚本把 Pi Worker 需要的 `BENCHMARK_TOKEN` / `BENCHMARK_BASE_URL` 通过 Worker 环境变量白名单传入，并让每个新建 Task 自动附带 `Tsecbench.md` 与 `/data/tsecbench-task.env`（权限 `0600`）。默认的单题 Engagement 预算也由运行时直接设为最高值，不再依赖提示词约束。
+5. 启动 `screwllum chat --autonomous --self-approve`，让 Operator 在无交互模式下运行。Operator 的并行指令会在同一回合并发调用三个 `task_run`；每个 Task 内部仍默认使用 3 个 Worker。每轮 autonomous loop 结束后，启动脚本先做 VPN 健康检查，再查询 TSecBench 题目完成情况；仍有未完成题目时自动 `--continue` 进入下一轮，全部 `is_completed=true` 或平台返回任务结束时退出。
+
+Operator 的 Pi Worker 环境白名单、默认 Task 附件、默认单题预算以及 3 题并行提示都由 TSecBench 启动脚本在容器内部配置；平台运行时只需要注入前述五个必需环境变量。
 
 本地验证时可以使用 `docker run`：
 
@@ -93,17 +96,14 @@ docker run --rm \
 
 ## Operator 与 Worker 的凭据传递
 
-Pi 的 Worker 子进程只继承最小运行环境，**不会继承 `BENCHMARK_TOKEN` 或 `BENCHMARK_BASE_URL`**。因此启动脚本会告诉 Operator：
+Pi 的 Worker 子进程只继承最小运行环境。启动脚本通过 `SCREWLLUM_WORKER_ENV_ALLOWLIST=BENCHMARK_TOKEN,BENCHMARK_BASE_URL` 显式把平台凭据传给 Worker；模型 API key 不在白名单内，也不会进入 Worker 或 Operator 提示词。
 
-- Operator 自己使用这两个真实值完成只读的挑战列表读取和规划；
-- 每个 Task 都必须通过 `localPaths` 附上凭据文件和指南，并告诉 Worker 先 `source ./tsecbench-task.env`，否则 Worker 无法调用 `start`、`submit`、`close` 等 POST 接口。
+为了不依赖提示词交代环境细节，启动脚本还会：
 
-为了便于传递，启动脚本还会生成 `/data/tsecbench-task.env`，内容是可供 Bash `source` 的 `BENCHMARK_BASE_URL` / `BENCHMARK_TOKEN` 导出语句。首轮提示词会指示 Operator 在创建每个 Task 时通过 `localPaths` 附加：
+- 设置 `SCREWLLUM_DEFAULT_TASK_INPUT_FILES`，让 Host 在创建每个 Task 时自动附带 `/app/docs/tsecbench/Tsecbench.md` 和 `/data/tsecbench-task.env`（内容为可 `source` 的 `BENCHMARK_BASE_URL` / `BENCHMARK_TOKEN` 导出语句，权限 `0600`）。
+- 设置 `SCREWLLUM_DEFAULT_ENGAGEMENT_TURNS` / `SCREWLLUM_DEFAULT_ENGAGEMENT_TOOL_CALLS`，让默认 Engagement/Task 预算就是最高值。
 
-- `/app/docs/tsecbench/Tsecbench.md`：完整平台说明；
-- `/data/tsecbench-task.env`：Worker 可直接 `source` 的平台凭据文件。
-
-这两个文件只会在本地容器和该会话 Task 中存在，不会发往外部目标。`BENCHMARK_TOKEN` 会进入 Operator 提示词、Task 附件和 Worker 上下文；`MODEL_API_KEY` 不进入提示词。请按敏感凭据处理评测容器、数据目录和日志（CLI 输出已对这两个变量做明文脱敏，但会话数据库和数据卷中仍可能保存原始值）。
+`BENCHMARK_TOKEN` 会进入 Operator 提示词、Task 附件和 Worker 上下文；`MODEL_API_KEY` 不进入提示词。请按敏感凭据处理评测容器、数据目录和日志（CLI 输出已对这两个变量做明文脱敏，但会话数据库和数据卷中仍可能保存原始值）。
 
 ## 调试
 
