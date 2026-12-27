@@ -9,6 +9,7 @@
 - [Batch C — 对话与 Turn](./batch-c-chat.md)
 - [Batch D — 任务执行、节点与审批](./batch-d-execution-approval.md)
 - [前端适配交接文档（Batch C/D）](./frontend-adaptation-guide.md) ← 交给前端同学的总入口
+- [M5 · 5 个补齐 MUST 事件前端适配单](./frontend-must-events-adaptation.md) ← 新增 5 个事件的增量适配
 
 ## 交付约定
 
@@ -34,7 +35,7 @@
 | `activity.created` | 追加任务活动（`activity.created` 的 payload.eventId 与 SSE eventId 相同，便于去重） |
 | `session.focus_changed` | `bindTask` 或显式切换 activeTask 时（session.version 同时递增） |
 
-补的回归断言在 `packages/web-api/test/web-api-batch-cd.test.ts`，逐条通过冻结的 OpenAPI EventEnvelope schema 校验。
+补的回归断言在 `packages/web-api/test/web-api-batch-cd.test.ts`，逐条通过冻结的 OpenAPI EventEnvelope schema 校验；前端逐事件适配项见 [frontend-must-events-adaptation.md](./frontend-must-events-adaptation.md)。
 
 ## 通用冒烟命令
 

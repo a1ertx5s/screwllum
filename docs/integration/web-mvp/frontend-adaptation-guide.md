@@ -251,6 +251,8 @@ If-Match: "3"                      TSK-06..09、APR-03，必须是带引号的�
 
 `src/api/events.ts` 已监听全部 30 种命名事件（含 22 MUST）。**不要新建第二个 EventSource**，继续用现有每页一条工作空间流。
 
+> 2026-12-27 更新：原先缺失的 5 个 MUST 事件已补齐并开始实际发送，逐事件的前端增量适配见 [frontend-must-events-adaptation.md](./frontend-must-events-adaptation.md)。
+
 live 模式目前只有 `refreshLiveViews` 的 query invalidation。你要加的内容（二选一即可）：
 
 - 简单方式：对 C/D 相关事件 `cache.invalidateQueries` 对应 live query；
