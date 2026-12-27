@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 import type {} from './contracts.js';
+import { WebApplicationError, webIdempotencyConflict, webNotFound, webValidationFailed } from './web-errors.js';
+import { webRequestHash } from './web-batch-b.js';
 
 export const WEB_DEFAULT_BUDGET = { workers: 3, turns: 15, calls: 70 } as const;
 
@@ -43,11 +45,11 @@ export interface SettingsView {
   };
   defaults: { workers: number; turns: number; calls: number };
   preferences: {
-    start: 'dash';
+    start: 'dash' | 'sessions' | 'tasks' | 'access' | 'reviews' | 'library' | 'issues' | 'wiki' | 'reports' | 'settings';
     motion: boolean;
     chatOpen: boolean;
     recents: boolean;
-    shortcut: 'enter';
+    shortcut: 'enter' | 'ctrl';
     notifyReview: boolean;
     notifyIssue: boolean;
     notifyExpiry: boolean;
@@ -217,6 +219,8 @@ export class SettingsService extends Service {
   }
 
   snapshot(now: string = new Date().toISOString()): SettingsView {
+    const persisted = readMeta(this.host.screwStore.database, 'settings_snapshot_json');
+    if (persisted !== undefined) return JSON.parse(persisted) as SettingsView;
     const providers = readProviders(this.config.modelsJsonPath);
     const available = providers.flatMap((provider) =>
       provider.models
@@ -295,6 +299,202 @@ export class SettingsService extends Service {
         preferences,
         updatedAt,
       };
+    });
+  }
+
+  private settingModelOptions(settings: SettingsView): Array<{
+    providerId: string; modelId: string; key: string; label: string; available: boolean; reason: string | null;
+  }> {
+    return settings.providers.flatMap((provider) => provider.models.map((model) => ({
+      providerId: provider.providerId,
+      modelId: model.modelId,
+      key: `${provider.providerId}/${model.modelId}`,
+      label: model.name,
+      available: provider.enabled && model.enabled,
+      reason: !provider.enabled ? '服务商已停用' : model.enabled ? null : '模型已停用',
+    })));
+  }
+
+  validateProvider(input: any): { valid: boolean; fields: Array<{ field: string; reason: string }> } {
+    const current = this.snapshot();
+    const fields: Array<{ field: string; reason: string }> = [];
+    if (current.providers.some((item) => item.providerId !== input.providerId && item.name === input.name)) {
+      fields.push({ field: 'name', reason: '服务商名称已存在' });
+    }
+    const modelIds = new Set<string>();
+    const names = new Set<string>();
+    const remotes = new Set<string>();
+    for (const [index, model] of (input.models ?? []).entries()) {
+      if (modelIds.has(model.modelId)) fields.push({ field: `models.${index}.modelId`, reason: '模型标识重复' });
+      if (names.has(model.name)) fields.push({ field: `models.${index}.name`, reason: '模型名称重复' });
+      if (remotes.has(model.remoteName)) fields.push({ field: `models.${index}.remoteName`, reason: '上游模型标识重复' });
+      modelIds.add(model.modelId); names.add(model.name); remotes.add(model.remoteName);
+    }
+    return { valid: fields.length === 0, fields };
+  }
+
+  previewSettings(input: any): {
+    version: number; affectedSlots: string[]; affectedTaskIds: string[]; alternatives: any[]; blockingReasons: string[];
+  } {
+    const current = this.snapshot();
+    let providers = current.providers.map((provider) => structuredClone(provider)) as typeof current.providers;
+    let assignment = { ...current.allocation.assignment };
+    if (input.action === 'save') {
+      providers = providers.some((p) => p.providerId === input.provider.providerId)
+        ? providers.map((p) => p.providerId === input.provider.providerId ? structuredClone(input.provider) : p)
+        : [...providers, structuredClone(input.provider)];
+    } else if (input.action === 'remove') {
+      providers = providers.filter((p) => p.providerId !== input.providerId);
+    } else if (input.action === 'allocate') {
+      assignment = { ...input.allocation.assignment };
+    }
+    const candidate: SettingsView = { ...current, providers, allocation: { ...current.allocation, ...(input.allocation ?? {}), assignment } };
+    const options = this.settingModelOptions(candidate);
+    const availableKeys = new Set(options.filter((item) => item.available).map((item) => item.key));
+    const affectedSlots: string[] = [];
+    if (input.action === 'reset' || input.action === 'allocate') {
+      for (const slot of ['shared', 'pi', 'planner', 'worker'] as const) {
+        if (assignment[slot] !== current.allocation.assignment[slot] || input.action === 'reset') affectedSlots.push(slot);
+      }
+    } else if (Object.values(assignment).some((key) => !availableKeys.has(key))) {
+      affectedSlots.push('shared', 'pi', 'planner', 'worker');
+    }
+    const blockingReasons = options.some((item) => item.available) ? [] : ['至少保留一个可用模型'];
+    return {
+      version: current.version,
+      affectedSlots,
+      affectedTaskIds: [],
+      alternatives: options.map((item) => ({
+        providerId: item.providerId, modelId: item.modelId, label: item.label, available: item.available, reason: item.reason,
+      })),
+      blockingReasons,
+    };
+  }
+
+  private mutateSettings(
+    scopeKey: string,
+    requestHash: string,
+    expected: number,
+    bumpDefaults: boolean,
+    apply: (next: SettingsView) => void,
+  ): SettingsView {
+    const idem = this.host.get('screwIdempotency') as {
+      lookup(scope: string, hash: string): { kind: 'conflict' } | { kind: 'replay'; record: { response: unknown } } | { kind: 'miss' };
+      save(record: { scopeKey: string; requestHash: string; statusCode: number; response: unknown }): unknown;
+    };
+    const existing = idem.lookup(scopeKey, requestHash);
+    if (existing.kind === 'conflict') throw webIdempotencyConflict();
+    if (existing.kind === 'replay') return existing.record.response as SettingsView;
+    return this.host.screwStore.transaction(() => {
+      const second = idem.lookup(scopeKey, requestHash);
+      if (second.kind === 'conflict') throw webIdempotencyConflict();
+      if (second.kind === 'replay') return second.record.response as SettingsView;
+      const current = this.snapshot();
+      if (current.version !== expected) {
+        throw new WebApplicationError(412, 'VERSION_CONFLICT', '设置版本已变化，请重新读取', {
+          extras: { currentVersion: current.version },
+        });
+      }
+      const db = this.host.screwStore.database;
+      if (readMeta(db, 'settings_snapshot_baseline_json') === undefined) {
+        writeMeta(db, 'settings_snapshot_baseline_json', JSON.stringify(current));
+      }
+      const next = structuredClone(current);
+      apply(next);
+      next.version = current.version + 1;
+      next.defaultsVersion = current.defaultsVersion + (bumpDefaults ? 1 : 0);
+      next.updatedAt = new Date().toISOString();
+      writeMeta(db, 'settings_snapshot_json', JSON.stringify(next));
+      idem.save({ scopeKey, requestHash, statusCode: 200, response: next });
+      return next;
+    });
+  }
+
+  private requireModelAssignments(settings: SettingsView, assignments: SettingsView['allocation']['assignment']): void {
+    const available = new Set(this.settingModelOptions(settings).filter((item) => item.available).map((item) => item.key));
+    const bad = (Object.entries(assignments) as Array<[string, string]>).filter(([, key]) => !available.has(key));
+    if (bad.length > 0) {
+      throw new WebApplicationError(409, 'MODEL_IN_USE', '存在无法使用的模型分配，请提供替代方案', {
+        fields: bad.map(([slot]) => ({ field: `assignment.${slot}`, reason: '模型不可用' })),
+      });
+    }
+  }
+
+  createProvider(input: any, ifMatch: unknown, key: string): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    const fields = this.validateProvider(input).fields;
+    if (fields.length > 0) throw webValidationFailed(fields);
+    return this.mutateSettings(`POST /api/settings/providers|${key}`, webRequestHash({ expected, input }), expected, true, (next) => {
+      if (next.providers.some((p) => p.providerId === input.providerId)) {
+        throw webValidationFailed([{ field: 'providerId', reason: '服务商编号已存在' }]);
+      }
+      next.providers = [...next.providers, structuredClone(input)];
+      this.requireModelAssignments(next, next.allocation.assignment);
+    });
+  }
+
+  saveProvider(providerId: string, input: any, ifMatch: unknown, key: string): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    if (input.provider.providerId !== providerId) throw webValidationFailed([{ field: 'provider.providerId', reason: '必须等于路径编号' }]);
+    const fields = this.validateProvider(input.provider).fields;
+    if (fields.length > 0) throw webValidationFailed(fields);
+    return this.mutateSettings(`PUT /api/settings/providers/${providerId}|${key}`, webRequestHash({ expected, input }), expected, true, (next) => {
+      if (!next.providers.some((p) => p.providerId === providerId)) throw webNotFound(`Provider not found: ${providerId}`);
+      next.providers = next.providers.map((p) => p.providerId === providerId ? structuredClone(input.provider) : p);
+      if (input.replacements !== undefined) next.allocation.assignment = { ...input.replacements };
+      this.requireModelAssignments(next, next.allocation.assignment);
+    });
+  }
+
+  removeProvider(providerId: string, input: any, ifMatch: unknown, key: string): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    return this.mutateSettings(`POST /api/settings/providers/${providerId}/remove|${key}`, webRequestHash({ expected, input }), expected, true, (next) => {
+      if (!next.providers.some((p) => p.providerId === providerId)) throw webNotFound(`Provider not found: ${providerId}`);
+      next.providers = next.providers.filter((p) => p.providerId !== providerId);
+      if (input.replacements !== undefined) next.allocation.assignment = { ...input.replacements };
+      this.requireModelAssignments(next, next.allocation.assignment);
+    });
+  }
+
+  saveAllocation(input: any, ifMatch: unknown, key: string): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    return this.mutateSettings(`PUT /api/settings/allocation|${key}`, webRequestHash({ expected, input }), expected, true, (next) => {
+      this.requireModelAssignments(next, input.assignment);
+      next.allocation = structuredClone(input);
+    });
+  }
+
+  saveDefaults(input: any, ifMatch: unknown, key: string): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    return this.mutateSettings(`PUT /api/settings/defaults|${key}`, webRequestHash({ expected, input }), expected, true, (next) => {
+      next.defaults = { ...input };
+    });
+  }
+
+  savePreferences(input: any, ifMatch: unknown, key: string): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    return this.mutateSettings(`PUT /api/settings/preferences|${key}`, webRequestHash({ expected, input }), expected, false, (next) => {
+      next.preferences = { ...input };
+    });
+  }
+
+  resetSettings(ifMatch: unknown, key: string): SettingsView {
+    const expected = Number(String(ifMatch).replace(/^"|"$/g, ''));
+    if (!Number.isSafeInteger(expected) || expected < 1) throw new WebApplicationError(400, 'BAD_REQUEST', 'If-Match 格式错误');
+    return this.mutateSettings(`POST /api/settings/reset|${key}`, webRequestHash({ expected }), expected, true, (next) => {
+      const baseline = readMeta(this.host.screwStore.database, 'settings_snapshot_baseline_json');
+      if (baseline === undefined) return;
+      const base = JSON.parse(baseline) as SettingsView;
+      next.providers = structuredClone(base.providers);
+      next.allocation = structuredClone(base.allocation);
+      next.defaults = structuredClone(base.defaults);
+      next.preferences = structuredClone(base.preferences);
     });
   }
 

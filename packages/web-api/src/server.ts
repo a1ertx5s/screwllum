@@ -94,6 +94,13 @@ function requirePositiveInt(value: string, field: string): number {
   return parsed;
 }
 
+function requireIfMatchHeader(value: unknown): string {
+  if (typeof value !== 'string' || !/^"[1-9][0-9]*"$/.test(value)) {
+    throw badRequest('If-Match 必须是带双引号的十进制正整数', 'If-Match');
+  }
+  return value;
+}
+
 function assertDateRange(query: Record<string, string | undefined>): void {
   for (const field of ['from', 'to'] as const) {
     const value = query[field];
@@ -596,6 +603,94 @@ export class WebApiService extends Service {
       assertAllowedQuery(request.query, []);
       const snapshot = this.snapshot(() => this.host.screwSettings.snapshot());
       this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/settings/providers/validate', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      this.validateCompleteBody<any>('Provider', request.body);
+      const snapshot = this.snapshot(() => this.host.screwSettings.validateProvider(request.body));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/settings/impact', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      this.validateCompleteBody<any>('ImpactInput', request.body);
+      const snapshot = this.snapshot(() => this.host.screwSettings.previewSettings(request.body));
+      this.sendJson(reply, snapshot, snapshot.data);
+    });
+
+    this.app.post('/api/settings/providers', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      this.validateCompleteBody<any>('Provider', request.body);
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.createProvider(request.body, ifMatch, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 201);
+    });
+
+    this.app.put('/api/settings/providers/:providerId', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const providerId = this.pathParam(request, 'providerId');
+      this.validateCompleteBody<any>('SaveProvider', request.body);
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.saveProvider(providerId, request.body, ifMatch, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
+    });
+
+    this.app.post('/api/settings/providers/:providerId/remove', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const providerId = this.pathParam(request, 'providerId');
+      this.validateCompleteBody<any>('RemoveProvider', request.body);
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.removeProvider(providerId, request.body, ifMatch, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
+    });
+
+    this.app.put('/api/settings/allocation', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      this.validateCompleteBody<any>('Allocation', request.body);
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.saveAllocation(request.body, ifMatch, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
+    });
+
+    this.app.put('/api/settings/defaults', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      this.validateCompleteBody<any>('Budget', request.body);
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.saveDefaults(request.body, ifMatch, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
+    });
+
+    this.app.put('/api/settings/preferences', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      this.validateCompleteBody<any>('Preferences', request.body);
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.savePreferences(request.body, ifMatch, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
+    });
+
+    this.app.post('/api/settings/reset', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const key = this.idempotencyKey(request);
+      const ifMatch = requireIfMatchHeader(request.headers['if-match']);
+      const settings = this.host.screwSettings.resetSettings(ifMatch, key);
+      this.sendJson(reply, this.currentSnapshotMeta(), settings, 200);
+    });
+
+    this.app.get('/api/settings/export', async (request, reply) => {
+      assertAllowedQuery(request.query, []);
+      const settings = this.host.screwSettings.snapshot();
+      this.sendDownload(reply, {
+        name: 'export.json',
+        mediaType: 'application/json; charset=utf-8',
+        bytes: Buffer.from(JSON.stringify(settings), 'utf8'),
+      });
     });
 
     this.app.get('/api/notifications', async (request, reply) => {
