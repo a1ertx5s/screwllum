@@ -504,16 +504,8 @@ export class OperatorService extends Service {
     const initial = this.getSession(sessionId);
     if (initial === undefined) throw new DomainValidationError(`Chat session not found: ${sessionId}`);
     if (initial.status !== 'open') throw new DomainValidationError(`Chat session is ${initial.status}`);
-    let selectedModel = initial.model;
-    if (selectedModel === null) {
-      const settings = (this.host.get('screwSettings') as { snapshot?: () => any } | undefined)?.snapshot?.();
-      const slot = settings?.allocation?.mode === 'shared' ? 'shared' : 'pi';
-      const configured = settings?.allocation?.assignment?.[slot];
-      if (typeof configured === 'string' && configured !== '' && configured !== 'unconfigured') {
-        selectedModel = configured;
-      }
-    }
-    if (selectedModel === null) selectedModel = this.config.defaultModel ?? null;
+    const settings = this.host.get('screwSettings') as Context['screwSettings'] | undefined;
+    const selectedModel = initial.model ?? settings?.runtimeModel('pi') ?? this.config.defaultModel ?? null;
 
     const prompt = text.trim();
     if (prompt === '') throw new DomainValidationError('Message must not be empty');

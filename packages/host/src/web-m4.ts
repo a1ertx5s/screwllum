@@ -288,6 +288,10 @@ export class WebM4Service extends Service {
     return presentTask(this.host.screwStore.database, row);
   }
 
+  roleModel(role: 'planner' | 'worker', taskId?: string): string | undefined {
+    return this.host.screwSettings.runtimeModel(role, taskId === undefined ? undefined : this.taskConfig(taskId));
+  }
+
   private taskConfig(taskId: string): Record<string, any> {
     const row = this.getTaskRow(taskId);
     if (row?.config_json === null || row?.config_json === undefined) return {};
@@ -513,53 +517,14 @@ export class WebM4Service extends Service {
     settings: SettingsView,
     change: TaskConfigChangeInput,
   ): ResolvedConfigView {
-    const defaults = this.host.screwSettings.resolvedDefaults(settings);
-    if (change.mode === 'inherit') return { ...defaults, source: 'inherited' };
+    if (change.mode === 'inherit') return this.host.screwSettings.resolvedDefaults(settings);
     const overrides = change.overrides ?? {};
-    const models = { ...defaults.models, ...(overrides.models ?? {}) };
-    const budget = { ...defaults.budget, ...(overrides.budget ?? {}) };
-    const parameters = overrides.parameters === undefined ? defaults.parameters : overrides.parameters;
-    const available = settings.providers.flatMap((provider) =>
-      provider.models
-        .filter((model) => model.enabled)
-        .map((model) => ({
-          providerId: provider.providerId,
-          providerName: provider.name,
-          modelId: model.modelId,
-          modelName: model.name,
-        })),
-    );
-    for (const role of ['pi', 'planner', 'worker'] as const) {
-      const requested = overrides.models?.[role];
-      if (requested !== undefined && !available.some((model) => model.modelId === requested)) {
-        throw webValidationFailed([
-          { field: `overrides.models.${role}`, reason: `模型不可用：${requested}` },
-        ]);
-      }
-    }
-    const selected = [...new Set(Object.values(models))];
-    const modelSnapshots = selected.flatMap((modelId) => {
-      const match = available.find((model) => model.modelId === modelId);
-      return match === undefined
-        ? []
-        : [{
-            providerId: match.providerId,
-            providerName: match.providerName,
-            modelId: match.modelId,
-            modelName: match.modelName,
-          }];
-    });
-    const unavailableModelIds = selected.filter(
-      (modelId) => !available.some((model) => model.modelId === modelId),
-    );
+    const defaults = this.host.screwSettings.resolvedDefaults(settings, overrides.models);
     return {
       ...defaults,
       source: 'custom',
-      models,
-      parameters,
-      budget,
-      modelSnapshots,
-      unavailableModelIds,
+      parameters: overrides.parameters ?? defaults.parameters,
+      budget: { ...defaults.budget, ...overrides.budget },
     };
   }
 

@@ -83,6 +83,12 @@ export interface ResolvedConfigView {
   unavailableModelIds: string[];
 }
 
+type ModelRole = keyof ResolvedConfigView['models'];
+
+function assignedKey({ allocation }: SettingsView, role: ModelRole): string {
+  return allocation.assignment[allocation.mode === 'shared' ? 'shared' : role];
+}
+
 export const SettingsPluginConfigSchema = Schema.object({
   modelsJsonPath: Schema.string(),
   defaultModel: Schema.string(),
@@ -751,12 +757,46 @@ export class SettingsService extends Service {
     });
   }
 
+  /** Web assignments use local IDs. Pi's catalog stores the upstream IDs written by writeModelsFile. */
+  runtimeModel(role: ModelRole, task?: Partial<ResolvedConfigView>): string | undefined {
+    const override = this.config.defaultModel?.trim();
+    if (override) return override;
+    const settings = this.snapshot();
+    let key = assignedKey(settings, role);
+    const id = task?.models?.[role];
+    if (id && id !== 'unconfigured') {
+      const matches = task?.modelSnapshots?.filter((model) => model.modelId === id) ?? [];
+      if (matches.length === 1) {
+        key = `${matches[0]!.providerId}/${id}`;
+      } else if (matches.length > 1) {
+        // The snapshot groups by provider/model. Only unchanged defaults can disambiguate roles.
+        if (task?.defaultsVersion !== settings.defaultsVersion ||
+            !matches.some((model) => `${model.providerId}/${id}` === key)) {
+          throw new Error(`${role} 的任务模型对应多个服务商，请重新保存任务的模型分配。`);
+        }
+      } else {
+        throw new Error(`${role} 的任务模型缺少服务商信息，请重新保存任务的模型分配。`);
+      }
+    }
+    if (!key || key === 'unconfigured') return undefined;
+    for (const provider of settings.providers) {
+      const model = provider.models.find((item) => `${provider.providerId}/${item.modelId}` === key);
+      if (provider.enabled && model?.enabled) {
+        return `${provider.providerId}/${model.remoteName || model.modelId}`;
+      }
+    }
+    throw new Error(`${role} 的模型或服务商不可用，请检查系统设置和任务的模型分配。`);
+  }
+
   /**
    * Resolve the current read-only model allocation into the task DTO shape.
    * The provider-prefixed assignment is converted to a modelId per role while
    * provider/model display names are kept in modelSnapshots.
    */
-  resolvedDefaults(settings: SettingsView = this.snapshot()): ResolvedConfigView {
+  resolvedDefaults(
+    settings: SettingsView = this.snapshot(),
+    overrides: Partial<ResolvedConfigView['models']> = {},
+  ): ResolvedConfigView {
     const roles = ['pi', 'planner', 'worker'] as const;
     const models: ResolvedConfigView['models'] = {
       pi: 'unconfigured',
@@ -766,7 +806,20 @@ export class SettingsService extends Service {
     const snapshots: ResolvedConfigView['modelSnapshots'] = [];
     const unavailable = new Set<string>();
     for (const role of roles) {
-      const assignment = settings.allocation.assignment[role];
+      let assignment = assignedKey(settings, role);
+      const requested = overrides[role];
+      if (requested !== undefined) {
+        const candidates = settings.providers.filter((provider) => provider.enabled &&
+          provider.models.some((model) => model.enabled && model.modelId === requested));
+        if (candidates.length === 1) {
+          assignment = `${candidates[0]!.providerId}/${requested}`;
+        } else if (!candidates.some((provider) => `${provider.providerId}/${requested}` === assignment)) {
+          throw webValidationFailed([{
+            field: `overrides.models.${role}`,
+            reason: candidates.length === 0 ? `模型不可用：${requested}` : '同名模型对应多个服务商，请先在系统设置中指定服务商',
+          }]);
+        }
+      }
       let found = false;
       for (const provider of settings.providers) {
         for (const model of provider.models) {
@@ -813,8 +866,8 @@ export class SettingsService extends Service {
         providerId: provider.providerId,
         modelId: model.modelId,
         label: model.name,
-        available: model.enabled,
-        reason: model.enabled ? null : '模型已停用',
+        available: provider.enabled && model.enabled,
+        reason: !provider.enabled ? '服务商已停用' : model.enabled ? null : '模型已停用',
       })),
     );
   }
