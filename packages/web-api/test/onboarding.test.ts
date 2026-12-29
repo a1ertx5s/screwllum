@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHarness } from './scripted-harness.js';
 import { findOpenApiContractPath, loadContract } from '../src/index.js';
@@ -17,12 +17,12 @@ test('0.8 onboarding contract adds SET-14/15 and is internally valid', () => {
 });
 
 test('fresh install setup: status -> atomic complete -> needsSetup false, replay safe', async () => {
-  const h = await createHarness({});
+  const h = await createHarness({ freshSetup: true });
   try {
     const { api, ctx } = h;
-    const modelsPath = h.workspace.path('models.json');
+    const modelsPath = h.workspace.path('pi', 'models.json');
     // A brand-new workspace has no pi directory at all. Setup must create it.
-    rmSync(dirname(modelsPath), { recursive: true, force: true });
+    assert.equal(existsSync(dirname(modelsPath)), false);
     const before = await api('/api/setup/status');
     assert.equal(before.status, 200, before.body);
     assertValid('SetupStatus', before.body);
@@ -76,7 +76,8 @@ test('fresh install setup: status -> atomic complete -> needsSetup false, replay
     assert(!JSON.stringify(failed.body).includes(body.apiKey));
     assert.equal(readFileSync(modelsPath, 'utf8'), broken);
     assert.deepEqual((await api('/api/setup/status')).body, before.body);
-    rmSync(dirname(modelsPath), { recursive: true, force: true });
+    unlinkSync(modelsPath);
+    rmdirSync(dirname(modelsPath));
 
     const done = await api('/api/setup/complete', {
       method: 'POST', headers: { 'idempotency-key': 'setup-1', 'if-match': `"${before.body.settingsVersion}"` }, json: body,
@@ -86,7 +87,7 @@ test('fresh install setup: status -> atomic complete -> needsSetup false, replay
     assert.equal(done.body.providers[0].credentialRef, 'pi:onboard-provider');
     assert.equal(done.body.allocation.assignment.worker, modelKey);
     assert.ok(done.body.version > before.body.settingsVersion);
-    const written = JSON.parse(readFileSync(h.workspace.path('models.json'), 'utf8'));
+    const written = JSON.parse(readFileSync(modelsPath, 'utf8'));
     assert.equal(written.providers['onboard-provider'].apiKey, 'onboard-secret');
     assert.equal(written.providers['onboard-provider'].models[0].id, 'onboard-model');
     const after = await api('/api/setup/status');
