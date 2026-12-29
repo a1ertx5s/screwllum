@@ -136,7 +136,7 @@ pnpm dev
 - 证据、发现、审批页面的[导出按钮](../docs/plans/frontend/phase-6.md#ops)会将当前筛选命中的全部记录保存为 JSON 数组。证据清单不含原始文件，审批记录不含未提交的意见草稿。
 - 在[审批中心](http://127.0.0.1:5174/#/reviews)按任务、会话、节点、授权、日期或状态检索。通知与任务待办可直接跳转审批详情。
 
-Windows 可从仓库根目录运行 [start-windows.cmd](../start-windows.cmd)，直接在服务端口使用真实界面。[Windows 部署指南](../docs/deployment.md#windows)包含端口设置和三模型初始化测试。
+Windows 可从仓库根目录运行 [start-windows.cmd](../start-windows.cmd)，直接在服务端口使用真实界面。[Windows 部署指南](../docs/windows.md)包含端口设置和三模型初始化测试。
 
 下列 macOS 和 Linux 命令从仓库根目录构建并运行真实接口，使用独立测试目录。
 

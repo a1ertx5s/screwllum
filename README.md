@@ -16,7 +16,9 @@
 
 ## 快速开始
 
-先获取源码。下面三种方式任选一种，命令均在仓库根目录执行。
+**Windows 用户**可以直接[下载 v0.1.2 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip)，按 [Windows 部署指南](docs/windows.md)安装依赖并启动。
+
+也可以用 Git 获取源码。下列命令均在仓库根目录执行。
 
 ```bash
 git clone https://github.com/a1ertx5s/screwllum.git
@@ -27,7 +29,7 @@ cd screwllum
 | --- | --- | --- |
 | [用示例数据体验界面](#本地演示) | Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:5173](http://127.0.0.1:5173) |
 | [部署完整工作区](#docker-compose) | Docker Engine、Docker Compose v2 | [127.0.0.1:3840](http://127.0.0.1:3840) |
-| [从源码运行](#本机运行) | Windows（原生启动试用）、macOS 或 Linux、Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
+| [从源码运行](#本机运行) | Windows、macOS 或 Linux、Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
 
 ### 本地演示
 
@@ -61,7 +63,7 @@ docker compose ps
 
 ### 本机运行
 
-**Windows** 安装 Node.js 和 pnpm 后，双击仓库根目录的 [start-windows.cmd](start-windows.cmd)。等待终端显示服务地址，保持窗口打开，访问 <http://127.0.0.1:3840>。脚本会检查端口、补装缺少的依赖、构建前后端并启动本机服务。详见 [Windows 部署与初始化排查](docs/deployment.md#windows)。
+**Windows** 安装 Node.js 和 pnpm 后，双击仓库根目录的 [start-windows.cmd](start-windows.cmd)。等待终端显示服务地址，保持窗口打开，访问 <http://127.0.0.1:3840>。脚本会检查端口、补装缺少的依赖、构建前后端并启动本机服务。详见 [Windows 部署与初始化排查](docs/windows.md)。
 
 以下命令适用于 macOS 和 Linux。
 

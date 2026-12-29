@@ -427,7 +427,7 @@ pnpm --dir screwllum-ui test:live
 
 ## 6.15 · Windows 本机启动与初始化恢复
 
-2026-12-29。沿用 Web API 草案 `0.10.0-auto-continue.1`。安装和端口配置见 [Windows 部署指南](../../deployment.md#windows)。
+2026-12-29。沿用 Web API 草案 `0.10.0-auto-continue.1`。安装和端口配置见 [Windows 部署指南](../../windows.md)。
 
 ### 问题与处理
 
@@ -448,4 +448,5 @@ pnpm --dir screwllum-ui test:live
 
 - 在 macOS 上构建本机服务和真实接口页面。使用带中文和空格的临时目录，配置三种模型，在提交前停止测试服务，恢复后先回查再手动提交。重启后验证模型分配、配置文件和 API 脱敏。见 [本机回归测试](../../../screwllum-ui/tests/native-setup.mjs)。
 - [浏览器联调](../../../screwllum-ui/tests/batch-onboarding.mjs)覆盖联网状态误判、浏览器缺少 UUID 接口、代理错误页面、保存回执丢失、版本冲突和手动重试。[文件测试](../../../packages/host/test/model-config-file.test.ts)注入共享冲突和磁盘错误，检查原文件保留与临时文件清理。[接口回归](../../../packages/web-api/test/onboarding.test.ts)检查配置文件损坏后的数据库回滚和同键重试。
-- 未在 Windows 宿主机执行启动脚本或验证真实文件占用。Windows 不适用 Unix 文件访问位断言，目录权限以本机访问控制列表为准。见 [Node.js 文件权限说明](https://nodejs.org/docs/latest-v22.x/api/fs.html#fschmodpath-mode-callback)。
+- [Windows Server 2025 验证](https://github.com/a1ertx5s/screwllum/actions/runs/52441620458)使用 Node.js 22.19.0 和 pnpm 10.32.1，从空目录启动 `start-windows.cmd`，检查中文数据路径、指定端口和模型文件共享锁。在 Edge 中验证断线恢复、三个角色分别保存和服务重启。首次测试发现清理配置目录时会尝试删除仍在使用的临时 SQLite 数据库，已将测试用的配置放进独立的 `pi` 子目录。
+- Windows 不适用 Unix 文件访问位断言，目录权限以本机访问控制列表为准。见 [Node.js 文件权限说明](https://nodejs.org/docs/latest-v22.x/api/fs.html#fschmodpath-mode-callback)。

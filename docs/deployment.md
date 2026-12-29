@@ -1,6 +1,6 @@
 # Screwllum 部署与使用指南
 
-[项目 README](../README.md) · [当前实现架构](architecture.md) · [前端说明](../screwllum-ui/README.md)
+[项目 README](../README.md) · [Windows 专用指南](windows.md) · [当前实现架构](architecture.md) · [前端说明](../screwllum-ui/README.md)
 
 本文面向第一次在 Docker 或本机 Node.js 环境部署 Screwllum 的使用者，覆盖容器部署、安装、首次配置、数据位置、后台运行、备份升级和常见问题。
 
@@ -10,7 +10,7 @@ Screwllum 当前是**单用户、本地运行**的应用：没有内置账号体
 
 | 项目 | 要求 |
 | --- | --- |
-| 操作系统 | Docker 方式由 Docker Engine 支持；本机方式支持 macOS 或 Linux，另提供 [Windows 原生启动试用](#windows) |
+| 操作系统 | Docker 方式由 Docker Engine 支持；本机方式支持 macOS 或 Linux，另提供 [Windows 原生启动](#windows) |
 | Docker | Docker 方式：Docker Engine 与 Docker Compose v2；当前 Release 提供本地构建，不依赖预构建镜像 |
 | Node.js | 本机方式：`>=22.19`；Docker 方式不需要 |
 | pnpm | 本机方式：`10.32.1`；Docker 方式不需要 |
@@ -126,39 +126,21 @@ docker compose up -d --build
 
 <a id="windows"></a>
 
-### Windows 原生启动（试用）
+### Windows 原生启动
 
-安装 Node.js 22.19 或更新版本和 pnpm 10.32.1。将项目解压到当前用户可写的本地目录，双击 [start-windows.cmd](../start-windows.cmd)，也可以在 PowerShell 里从仓库根目录启动。
+[下载 v0.1.2 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip) · [分步安装和首次配置](windows.md) · [备份与升级](windows.md#upgrade)
+
+安装 Node.js 22.19 或更新版本和 pnpm 10.32.1。完整解压源码包后，双击根目录的 [start-windows.cmd](../start-windows.cmd)，或在该目录打开 PowerShell 并运行以下命令。
 
 ```powershell
 .\start-windows.cmd
 ```
 
-脚本会切换到仓库根目录，检查 Node.js 和端口。首次缺少编译工具时会按两个锁文件安装依赖，需要能访问包仓库。每次启动都会构建前后端，网页和接口共用同一个回环端口。等终端出现 `Screwllum Web API listening`，再访问 <http://127.0.0.1:3840>。保持窗口打开，用 Ctrl+C 停止。
+脚本会检查端口、安装缺少的依赖、构建前后端并启动服务。看到 `Screwllum Web API listening` 后，访问 <http://127.0.0.1:3840>。网页和接口共用这个端口。请保持服务窗口打开，按 Ctrl+C 停止。
 
-默认数据目录是 `%USERPROFILE%\.screwllum`。如需改用其他端口或目录，在同一个 PowerShell 窗口设置变量。更改数据目录会切换工作区。已有数据请沿用原目录。
+默认数据目录为 `%USERPROFILE%\.screwllum`。端口冲突时，在同一窗口设置 `$env:SCREWLLUM_PORT = '3910'` 后再次启动。升级请保留原数据目录。若提交时失去连接，保留当前页面，按 [Windows 指南](windows.md)检查服务，恢复后点击“重新检查”。
 
-```powershell
-$env:SCREWLLUM_PORT = '3910'
-$env:SCREWLLUM_HOME = Join-Path $HOME 'Screwllum 数据'
-.\start-windows.cmd
-```
-
-上例使用 <http://127.0.0.1:3910>。切换分支或升级依赖后，可先执行 `pnpm.cmd install --frozen-lockfile` 和 `pnpm.cmd --dir screwllum-ui install --frozen-lockfile`。
-
-**首次初始化的排查步骤**
-
-1. 保存时若失去连接，请保留填写页面。另开标签访问同一地址的 [初始化状态](http://127.0.0.1:3840/api/setup/status)，自定义端口时同步修改地址。确认服务窗口仍在运行。恢复服务后点“重新检查”，这一步只读取状态。
-2. `needsSetup` 为 `false` 时可进入工作区，在系统设置中核对分配。为 `true` 时，检查保留的表单，确认后再提交。页面不会自动重发 API Key。
-3. `MODEL_CONFIG_BUSY` 表示文件被占用或无法替换。关闭占用 `pi\models.json` 的程序，确认当前用户有权写入目录。遇到 `MODEL_CONFIG_IO` 请检查磁盘空间、目录权限和 JSON 格式。先备份原文件，避免丢失已保存的凭据。排查时不要分享请求体、模型配置文件或 API Key。
-4. 开发模式的 `dev:live` 需要另有后端进程运行。使用启动脚本时只需访问它显示的地址。
-
-**隔离自测** 在完成构建后从仓库根目录执行以下命令。浏览器测试使用临时目录和随机本机端口，覆盖三模型分配、服务中断、恢复与重启。Windows 默认使用 Edge，也可以先设置 `$env:PW_CHANNEL = 'chrome'`。测试不会调用远端模型。
-
-```powershell
-node --test packages/host/dist/test/model-config-file.test.js packages/web-api/dist/test/onboarding.test.js
-node --test screwllum-ui/tests/native-setup.mjs
-```
+以下本机命令使用 Bash 语法。Windows 用户请使用上方的 PowerShell 指南。
 
 ### macOS 和 Linux
 

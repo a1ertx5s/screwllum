@@ -16,7 +16,9 @@
 
 ## Quick start
 
-Clone the repository and choose one of the options below. Run all commands from the repository root. The interface and the detailed guides are in Simplified Chinese.
+**On Windows**, download the [v0.1.2 Windows source ZIP](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip) and follow the [Windows deployment guide](docs/windows.md). Extract the entire archive before launching the script.
+
+You can also clone the repository and choose one of the options below. Run all commands from the repository root. The interface and the detailed guides are in Simplified Chinese.
 
 ```bash
 git clone https://github.com/a1ertx5s/screwllum.git
@@ -27,7 +29,7 @@ cd screwllum
 | --- | --- | --- |
 | [Try the demo](#local-demo) | Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:5173](http://127.0.0.1:5173) |
 | [Deploy the full workspace](#docker-compose) | Docker Engine, Docker Compose v2 | [127.0.0.1:3840](http://127.0.0.1:3840) |
-| [Run from source](#run-from-source) | Windows (preview), macOS or Linux, Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
+| [Run from source](#run-from-source) | Windows, macOS or Linux, Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
 
 ### Local demo
 
@@ -61,7 +63,7 @@ Once the container is healthy, open <http://127.0.0.1:3840> and [configure the m
 
 ### Run from source
 
-**Windows** users can install Node.js and pnpm, then double-click [start-windows.cmd](start-windows.cmd). It checks the port, installs missing dependencies, builds both projects and starts the local service. Leave the terminal open and visit <http://127.0.0.1:3840> once the address appears. See the [Windows guide](docs/deployment.md#windows) for other ports and troubleshooting.
+**Windows** users can install Node.js and pnpm, then double-click [start-windows.cmd](start-windows.cmd). It checks the port, installs missing dependencies, builds both projects and starts the local service. Leave the terminal open and visit <http://127.0.0.1:3840> once the address appears. See the [Windows guide](docs/windows.md) for other ports and troubleshooting.
 
 On macOS and Linux, use the following commands.
 
