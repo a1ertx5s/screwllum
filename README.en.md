@@ -16,7 +16,7 @@
 
 ## Quick start
 
-**On Windows**, download the [v0.1.2 Windows source ZIP](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip) and follow the [Windows deployment guide](docs/windows.md). Extract the entire archive before launching the script.
+**On Windows**, download the [v0.1.3 Windows source ZIP](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.3/screwllum-0.1.3-windows-source.zip) and follow the [Windows deployment guide](docs/windows.md). Extract the entire archive before launching the script.
 
 You can also clone the repository and choose one of the options below. Run all commands from the repository root. The interface and the detailed guides are in Simplified Chinese.
 
@@ -131,7 +131,7 @@ Browser tests require Chrome. Run `pnpm --dir screwllum-ui test:e2e` for the dem
 - [Architecture and runtime](docs/architecture.md) · [Deployment and operations](docs/deployment.md)
 - [OpenAPI contract](docs/plans/frontend/api/openapi.auto-continue.yaml) · [Model configuration API](docs/plans/frontend/api/model-setup-integration.md) · [Frontend changelog](docs/plans/frontend/CHANGELOG.md)
 - [TSecBench unattended CLI container](docs/tsecbench/README.md)
-- [Screwllum v0.1.2](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.2) uses draft Web API `0.10.0-auto-continue.1` with 95 operations. The application and API contract have independent version numbers.
+- [Screwllum v0.1.3](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.3) uses draft Web API `0.10.0-auto-continue.1` with 95 operations. The application and API contract have independent version numbers.
 
 ## License
 

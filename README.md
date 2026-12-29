@@ -16,7 +16,7 @@
 
 ## 快速开始
 
-**Windows 用户**可以直接[下载 v0.1.2 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip)，按 [Windows 部署指南](docs/windows.md)安装依赖并启动。
+**Windows 用户**可以直接[下载 v0.1.3 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.3/screwllum-0.1.3-windows-source.zip)，按 [Windows 部署指南](docs/windows.md)安装依赖并启动。
 
 也可以用 Git 获取源码。下列命令均在仓库根目录执行。
 
@@ -131,7 +131,7 @@ pnpm --dir screwllum-ui api:check
 - [架构与运行时](docs/architecture.md) · [部署与运维](docs/deployment.md)
 - [OpenAPI 契约](docs/plans/frontend/api/openapi.auto-continue.yaml) · [模型配置接口](docs/plans/frontend/api/model-setup-integration.md) · [前端变更日志](docs/plans/frontend/CHANGELOG.md)
 - [TSecBench 无人值守命令行容器](docs/tsecbench/README.md)
-- [Screwllum v0.1.2](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.2) 对应 Web API 草案 `0.10.0-auto-continue.1`，共 95 个操作。应用和接口契约各自维护版本号。
+- [Screwllum v0.1.3](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.3) 对应 Web API 草案 `0.10.0-auto-continue.1`，共 95 个操作。应用和接口契约各自维护版本号。
 
 ## 许可证
 

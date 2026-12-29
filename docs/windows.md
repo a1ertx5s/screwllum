@@ -1,10 +1,10 @@
 # Windows 本机部署指南
 
-[Screwllum v0.1.2](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.2) · [Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip) · [通用部署指南](deployment.md)
+[Screwllum v0.1.3](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.3) · [Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.3/screwllum-0.1.3-windows-source.zip) · [通用部署指南](deployment.md)
 
 在 Windows 上运行 Web 工作区只需一个服务窗口。网页和 Web API 共用 <http://127.0.0.1:3840>。第一次启动会下载依赖并编译源码，之后用同一个脚本启动。无需 Docker 或 WSL。
 
-[Windows 验证记录](https://github.com/a1ertx5s/screwllum/actions/runs/52441620458)覆盖 Windows Server 2025、Node.js 22.19.0、pnpm 10.32.1 和 Edge，包含启动、配置文件占用、三模型保存及重启恢复。
+[Windows 验证记录](https://github.com/a1ertx5s/screwllum/actions/runs/52463561937)覆盖 Windows Server 2025、Node.js 22.19.0、pnpm 10.32.1 和 Edge，覆盖启动、配置文件占用、三模型保存、重启恢复，以及发送到本地模拟服务的模型编号。
 
 已有工作区请先阅读[备份与升级](#upgrade)，继续使用原数据目录。
 
@@ -30,7 +30,7 @@ pnpm.cmd --version
 如果需要校验压缩包，可在下载目录运行以下命令，将结果与同一版本发布页的 `SHA256SUMS.txt` 比对。
 
 ```powershell
-Get-FileHash .\screwllum-0.1.2-windows-source.zip -Algorithm SHA256
+Get-FileHash .\screwllum-0.1.3-windows-source.zip -Algorithm SHA256
 ```
 
 ### 更换端口或指定数据目录
@@ -59,7 +59,22 @@ $env:SCREWLLUM_HOME = Join-Path $HOME 'Screwllum 数据'
 
 服务只监听本机回环地址，未内置登录鉴权。请勿将端口直接暴露给局域网或公网。密钥以明文保存在工作区的 `pi\models.json`。请限制数据目录和备份的访问权限，避免共享或同步到公共目录。
 
-## 4. 保存时出现 Failed to fetch
+## 4. 常见问题
+
+<a id="node-models"></a>
+
+### AI 会话能回复，Planner 或 Worker 提示 No valid model configured
+
+v0.1.2 的 Web 服务可能已保存三个模型，但在请求任务模型时漏传了编号。先按[升级步骤](#upgrade)换用 v0.1.3，保留原工作区。**无需删除配置、重做初始化或重新填写密钥。** 升级后检查以下几项。
+
+1. 确认旧服务已经停止。在新目录运行 `node apps/cli/dist/src/index.js --version`，构建后应显示 `0.1.3`。启动窗口端口应与浏览器一致。
+2. 在“系统设置”检查模型服务商、启用状态和分配。统一模式使用共享模型。按模块分配时，Pi Engine、Planner 和 Worker 各用自己的模型，收尾总结沿用 Planner。
+3. 新任务保存创建时的模型分配。已有任务若引用已删除或停用的模型，在草稿或暂停状态下打开任务配置，重新分配模型并保存。多个服务商使用同一编号时，先在系统设置确认服务商。
+4. 若三个角色都用了同一模型，检查是否指定了 `--model` 或 `SCREWLLUM_MODEL`。如需使用界面的分配，在当前 PowerShell 窗口执行 `Remove-Item Env:SCREWLLUM_MODEL -ErrorAction SilentlyContinue`，再从该窗口运行 `.\start-windows.cmd`。此命令仅影响当前窗口和它启动的进程。
+
+如果上游已经返回 HTTP 401、403 或模型不存在，请另外核对服务商授权和上游模型编号。[本机验证](#local-tests)可以用模拟服务检查模型分配。
+
+### 保存时出现 Failed to fetch
 
 **先保留当前页面。** 在另一个 PowerShell 窗口确认服务是否仍在运行。修改过端口时请同步替换下面的 3840。
 
@@ -84,7 +99,7 @@ Invoke-RestMethod "$base/api/setup/status" |
 
 ## 5. 备份、升级和回退
 
-从 v0.1.1 升级到 v0.1.2 沿用数据库 v20。从 v0.1.0 直接升级时，服务首次启动会将数据库从 v19 升至 v20。
+从 v0.1.1 或 v0.1.2 升级到 v0.1.3 沿用数据库 v20。从 v0.1.0 直接升级时，服务首次启动会将数据库从 v19 升至 v20。
 
 等任务、回复和报告作业结束，按 Ctrl+C 停止旧服务。将整个工作区复制到私有位置。以下命令使用当前 PowerShell 窗口的配置，**请先核对源目录**。如旧服务通过 `--home` 指定路径，请将 `$dataDir` 改为该路径。
 
@@ -107,11 +122,14 @@ Get-Item -LiteralPath (Join-Path $backup 'screwllum.db')
 
 **回退时**，先停止新版。将备份复制到另一个空目录，让旧版从该副本启动，保留原始备份。
 
+<a id="local-tests"></a>
+
 ## 6. 可选的本机验证
 
-完成构建后，在源码根目录执行。测试会创建临时工作区和随机端口，验证中文路径、三角色分配、断线恢复和重启后的持久化。浏览器测试默认使用 Edge，可事先设置 `$env:PW_CHANNEL = 'chrome'`。测试使用虚构凭据，不请求远端模型。
+完成构建后，在源码根目录执行。测试会创建临时工作区和随机端口，验证中文路径、三角色分配、断线恢复和重启后的持久化。浏览器测试默认使用 Edge，可事先设置 `$env:PW_CHANNEL = 'chrome'`。第三条命令在本机模拟模型服务，核对三个角色发出的模型编号、任务配置和收尾总结。测试只使用虚构凭据。
 
 ```powershell
 node --test packages/host/dist/test/model-config-file.test.js packages/web-api/dist/test/onboarding.test.js
 node --test screwllum-ui/tests/native-setup.mjs
+node --test --test-concurrency=1 apps/server/dist/test/web-role-models.test.js packages/web-api/dist/test/task-models.test.js
 ```

@@ -33,7 +33,7 @@ corepack prepare pnpm@10.32.1 --activate
 
 ## 2. Docker Compose 部署
 
-仓库提供 [Dockerfile](../Dockerfile)、[docker-compose.yml](../docker-compose.yml) 和 [.dockerignore](../.dockerignore)。Compose 会从当前源码构建本地镜像 `screwllum:0.1.2`；后端 API 与前端由同一个容器进程提供。Docker 会把容器端口转发到宿主机，因此你直接在宿主浏览器访问，不需要进入容器。
+仓库提供 [Dockerfile](../Dockerfile)、[docker-compose.yml](../docker-compose.yml) 和 [.dockerignore](../.dockerignore)。Compose 会从当前源码构建本地镜像 `screwllum:0.1.3`；后端 API 与前端由同一个容器进程提供。Docker 会把容器端口转发到宿主机，因此你直接在宿主浏览器访问，不需要进入容器。
 
 ### 2.1 启动与访问
 
@@ -82,7 +82,7 @@ docker compose stop
 docker run --rm --user root \
   -v screwllum-data:/data:ro \
   -v "$PWD":/backup \
-  screwllum:0.1.2 \
+  screwllum:0.1.3 \
   tar -czf /backup/screwllum-data-$(date +%F).tar.gz -C /data .
 docker compose start
 ```
@@ -97,7 +97,7 @@ docker volume rm screwllum-data
 docker run --rm --user root \
   -v screwllum-data:/data \
   -v "$PWD":/backup \
-  screwllum:0.1.2 \
+  screwllum:0.1.3 \
   tar -xzf /backup/screwllum-data-YYYY-MM-DD.tar.gz -C /data
 docker compose up -d
 ```
@@ -128,7 +128,7 @@ docker compose up -d --build
 
 ### Windows 原生启动
 
-[下载 v0.1.2 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip) · [分步安装和首次配置](windows.md) · [备份与升级](windows.md#upgrade)
+[下载 v0.1.3 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.3/screwllum-0.1.3-windows-source.zip) · [分步安装和首次配置](windows.md) · [备份与升级](windows.md#upgrade)
 
 安装 Node.js 22.19 或更新版本和 pnpm 10.32.1。完整解压源码包后，双击根目录的 [start-windows.cmd](../start-windows.cmd)，或在该目录打开 PowerShell 并运行以下命令。
 
@@ -390,7 +390,7 @@ sudo systemctl start screwllum
 
 ## 8. 备份、恢复与升级
 
-**升级前请先停止服务并备份完整数据目录或数据卷。** 从 v0.1.1 升级到 v0.1.2 沿用数据库 v20。从 v0.1.0 直接升级时，首次启动会将数据库从 v19 迁移到 v20，为每个会话保存自动续跑状态。已有会话默认关闭。若需回退，请使用升级前的备份和匹配的旧版本。
+**升级前请先停止服务并备份完整数据目录或数据卷。** 从 v0.1.1 或 v0.1.2 升级到 v0.1.3 沿用数据库 v20。从 v0.1.0 直接升级时，首次启动会将数据库从 v19 迁移到 v20，为每个会话保存自动续跑状态。已有会话默认关闭。若需回退，请使用升级前的备份和匹配的旧版本。
 
 ### 8.1 备份
 
@@ -535,6 +535,10 @@ docker compose logs screwllum
 - 当前数据目录确实是启动参数中的 `--home`；
 - 如果另一个浏览器或其他操作已经完成初始化，按提示回到设置或刷新，而不是重复提交。
 
+### 会话能回复，但任务节点提示 No valid model configured
+
+v0.1.3 修复了 Web 服务未将已保存的模型分配传给 Planner、Worker 和收尾总结的问题。升级后保留原工作区，重启服务。使用容器时应先从新版源码重新构建镜像。无需额外指定全局模型。已有任务优先读取任务保存的分配，没有模型快照的任务使用系统当前分配。显式设置的 `--model` 或 `SCREWLLUM_MODEL` 会覆盖 Web 默认分配。参见 [Windows 节点模型排查](windows.md#node-models)。
+
 ### 会话没有回复或提示未配置模型
 
 进入**系统设置**确认模型服务商存在、Key 已配置、模型已启用，并且分配有效。启动参数或 `SCREWLLUM_MODEL` 指定了不存在的模型时，去掉该覆盖后重启，让运行时使用设置中的分配。然后确认服务能够访问模型接口地址。
@@ -553,5 +557,5 @@ docker compose logs screwllum
 - 使用 Docker Compose 时，`docker compose stop` 停止容器，`docker compose down` 移除容器但保留数据卷；`docker compose down -v` 会同时删除数据卷，执行前务必确认已完成备份。
 - 彻底删除前确认已经导出需要的报告和证据。数据目录一旦删除不可恢复。
 - 卸载代码目录不会自动删除数据目录；`~/.screwllum` 或你指定的 `--home` 需要单独处理。
-- 删除 Docker 镜像不会删除数据卷：`docker image rm screwllum:0.1.2` 只移除本地镜像。
+- 删除 Docker 镜像不会删除数据卷：`docker image rm screwllum:0.1.3` 只移除本地镜像。
 - 清理旧凭据时，先在模型服务商处吊销它；仅删除本地文件并不等于凭据失效。

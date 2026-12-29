@@ -3,7 +3,7 @@
 # Unattended Screwllum CLI image for TSecBench.
 # Build for the platform's runtime architecture, commonly:
 #   docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
-#     -f Dockerfile.tsecbench -t screwllum-tsecbench:0.1.2-amd64-guide-parallel .
+#     -f Dockerfile.tsecbench -t screwllum-tsecbench:0.1.3-amd64-guide-parallel .
 #
 # Runtime secrets are supplied with -e / --env-file; they are never build args.
 
@@ -27,7 +27,7 @@ FROM node:22-bookworm-slim AS runtime
 LABEL org.opencontainers.image.title="Screwllum TSecBench Agent" \
       org.opencontainers.image.description="Unattended Screwllum CLI Operator for TSecBench" \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.version="0.1.2" \
+      org.opencontainers.image.version="0.1.3" \
       org.opencontainers.image.source="https://github.com/a1ertx5s/screwllum"
 
 ENV NODE_ENV=production

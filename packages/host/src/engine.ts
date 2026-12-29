@@ -6,6 +6,7 @@ import {
   type AgentRunEvent,
   type AgentBuiltinToolGate,
   type AgentRunHandle,
+  type AgentRunOptions,
   type AgentRunRequest,
   type AgentRunResult,
   type AgentToolCall,
@@ -230,6 +231,21 @@ export class EngineService extends Service {
     this.runtimes = new TaskRuntimeRepository(db);
   }
 
+  private runWithModel(
+    taskId: string | undefined,
+    request: AgentRunRequest,
+    handler: AgentToolHandler,
+    options?: AgentRunOptions,
+  ): AgentRunHandle {
+    const { role } = request;
+    if (request.model === undefined && (role === 'planner' || role === 'worker')) {
+      const web = this.host.get('screwWebM4') as Context['screwWebM4'] | undefined;
+      const model = web?.roleModel(role, taskId);
+      if (model !== undefined) request = { ...request, model };
+    }
+    return this.host.screwPi.run(request, handler, options);
+  }
+
   async runRole(input: EngineRunInput): Promise<AgentRunResult> {
     const runId = input.runId ?? randomUUID();
     const { toolHandler, taskId, runId: _ignoredRunId, ...rest } = input;
@@ -251,7 +267,7 @@ export class EngineService extends Service {
 
     let handle: AgentRunHandle | undefined;
     try {
-      handle = this.host.screwPi.run(request, handler);
+      handle = this.runWithModel(taskId, request, handler);
       for await (const event of handle.events) {
         this.host.screwStore.appendActivity({
           kind: `agent.${event.type}`,
@@ -689,7 +705,8 @@ export class EngineService extends Service {
     const runId = `wrapup-planner:${task.id}:${now}`;
     let result: AgentRunResult;
     try {
-      const handle = this.host.screwPi.run(
+      const handle = this.runWithModel(
+        task.id,
         {
           runId,
           role: 'planner',
@@ -945,7 +962,8 @@ export class EngineService extends Service {
       | undefined;
     const inputFiles = artifactService?.getTaskInputFiles(task.id) ?? [];
     try {
-      const handle = this.host.screwPi.run(
+      const handle = this.runWithModel(
+        task.id,
         {
           runId,
           role: 'worker',
@@ -1296,7 +1314,8 @@ export class EngineService extends Service {
     const runId = `planner:${task.id}:${round}`;
     let result: AgentRunResult;
     try {
-      const handle = this.host.screwPi.run(
+      const handle = this.runWithModel(
+        task.id,
         {
           runId,
           role: 'planner',
