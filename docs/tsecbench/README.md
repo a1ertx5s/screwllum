@@ -47,9 +47,9 @@ TSecBench 上传流程会用 `skopeo oci-archive:<tar>` 读取镜像包，并且
 docker buildx build --platform linux/amd64 \
   --provenance=false --sbom=false --load \
   -f Dockerfile.tsecbench \
-  -t screwllum-tsecbench:0.1.3-amd64-guide-parallel .
+  -t screwllum-tsecbench:0.1.4-amd64-guide-parallel .
 
-docker save screwllum-tsecbench:0.1.3-amd64-guide-parallel \
+docker save screwllum-tsecbench:0.1.4-amd64-guide-parallel \
   | gzip -c > screwllum-tsecbench-linux-amd64-guide-parallel.tar.gz
 ```
 

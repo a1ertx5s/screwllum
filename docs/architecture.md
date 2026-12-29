@@ -501,8 +501,11 @@ PiPlugin.apply:
 - RPC 类型在 `packages/plugin-pi/src/rpc.ts`，worker 入口 `dist/src/worker.js`；
 - `run.start` / `tool.call` / `tool.result` / `builtin.before/after/decision/result` /
   `event` / `chat.event` / `run.cancel` / `result` / `shutdown`；
-- worker 环境仅 PATH/HOME/TMPDIR 等最小项（Windows 额外 SYSTEMROOT），不继承宿主
-  API key/数据库路径；模型凭据通过 `$SCREWLLUM_HOME/pi/models.json` 读取；
+- Worker 使用精简环境，保留 PATH、HOME、TMPDIR 等项。Windows 还提供 SYSTEMROOT，默认用
+  系统和 Program Files 下的 Windows PowerShell 模块目录构造 `PSModulePath`。通过
+  `SCREWLLUM_WORKER_ENV_ALLOWLIST` 显式传入的同名变量优先。默认不继承宿主的 API Key 和数据库路径。
+  模型凭据由 Pi 从 `$SCREWLLUM_HOME/pi/models.json` 读取。
+- Pi 对话、Planner、Worker 和收尾子进程均通过管道与主服务通信。Windows 仅保留启动脚本的主窗口。
 - Pi 自动 discovery/extensions/skills/MCP 被禁用，只加载首方 gateway extension（仅 Worker
   启用 builtin 时）。
 
