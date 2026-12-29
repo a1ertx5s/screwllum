@@ -538,6 +538,8 @@ export class PiRuntimeService extends Service implements AgentRuntime {
             ? { SYSTEMROOT: process.env.SYSTEMROOT }
             : {}),
         },
+        // Only the launcher owns a console. Chat and task runs communicate over pipes.
+        windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       }) as ChildProcessWithoutNullStreams;
 
