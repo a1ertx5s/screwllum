@@ -1,4 +1,4 @@
-import { ApiError, mockMode, mutationHeaders, unwrap, type Live } from './client'
+import { requestId, localApi, ApiError, mockMode, mutationHeaders, unwrap, type Live } from './client'
 import { readLocal, writeLocal } from './workspace'
 
 // A lost receipt may still represent a successful write. Reuse the key on a
@@ -9,14 +9,14 @@ export async function resultWrite<T>(
   send: (header: { 'Idempotency-Key': string }) => Promise<T>,
 ) {
   if (mockMode) return send(mutationHeaders())
-  if (!navigator.onLine) throw new Error('网络离线，操作未提交。恢复连接后请重新确认。')
+  if (!localApi && !navigator.onLine) throw new Error('网络离线，操作未提交。恢复连接后请重新确认。')
   const key = 'live-result.' + scope
   const signature = JSON.stringify(input)
   const saved = readLocal<{ signature: string; id: string; time: number } | null>(key, null)
   const pending =
     saved?.signature === signature && Date.now() - saved.time < 86400000
       ? saved
-      : { signature, id: crypto.randomUUID(), time: Date.now() }
+      : { signature, id: requestId(), time: Date.now() }
   writeLocal(key, pending)
   try {
     const result = await send({ 'Idempotency-Key': pending.id })

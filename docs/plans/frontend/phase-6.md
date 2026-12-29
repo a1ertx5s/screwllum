@@ -2,7 +2,7 @@
 
 [开发计划](README.md) · [变更日志](CHANGELOG.md) · [MVP 清单](api/README.md) · [Batch A 交接](../../integration/web-mvp/batch-a-startup.md) · [Batch B 交接](../../integration/web-mvp/batch-b-create.md)
 
-**当前进度为 [6.14](#auto-continue)，已接入 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 的 95 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，[6.13](#model-setup) 增加模型探测和凭据写入，6.14 增加会话续跑的读取与保存。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
+**当前进度为 [6.15](#windows-setup)，已接入 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 的 95 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，[6.13](#model-setup) 增加模型探测和凭据写入，6.14 增加会话续跑的读取与保存。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
 
 ## 6.1 · Batch A 启动与只读查询
 
@@ -422,3 +422,30 @@ pnpm --dir screwllum-ui test:live
 - 隔离测试中开启一次，页面先后收到三轮自动回复，浏览器未提交用户消息。手动停止第一轮后开关仍开启，主动暂停任务未触发新一轮，随后两次引擎暂停分别触发后续回复。
 - 真实接口的 95 个操作按方法与路径核对一致，含一条 SSE。类型检查、生成类型校验、两种构建和 68 项单测通过。更新只读请求清单后，分批补跑因并发负载超时或中断的用例，合计 78 项模拟浏览器测试及 28 组真实接口测试通过。
 - 本机 3840 在无活动任务、对话和报告作业时备份并校验数据库，按原配置启动并完成 v19 至 v20 迁移。升级前后 39 张业务表的原有字段数据一致，已有会话的开关均默认关闭。以 1440 和 390 像素宽度只读验证开关位置和实时连接，未在实际工作区触发自动回复。
+
+<a id="windows-setup"></a>
+
+## 6.15 · Windows 本机启动与初始化恢复
+
+2026-12-29。沿用 Web API 草案 `0.10.0-auto-continue.1`。安装和端口配置见 [Windows 部署指南](../../deployment.md#windows)。
+
+### 问题与处理
+
+三角色分配使用一次 `POST /api/setup/complete`。原来浏览器的 `navigator.onLine` 为假时，启动读取可以成功，前端会在发送保存请求前拒绝写入。这个条件可以复现相同提示。原报告缺少当时的网络记录，无法确认是否命中了这一条件。Windows 上该标志可能受到 VPN 或防火墙影响，参见 [MDN 的联网状态说明](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/onLine)。
+
+- 真实模式的回环地址以请求结果为准。查询、写入和 SSE 均可在浏览器误报离线时使用。写入失败不自动重发。浏览器缺少 `crypto.randomUUID` 时使用 `getRandomValues` 生成请求编号。
+- 保存超时、断线或响应无法识别时，使用 `GET /api/setup/status` 回查。已完成则进入工作区。回查失败时锁定表单并提供“重新检查”。仍待初始化且版本未变时，保留草稿和幂等键，等待用户再次确认。改变内容或版本后使用新键。
+- 模型配置文件读取支持 UTF-8 BOM。替换使用同目录的独立临时文件，Windows 共享冲突按 10、20、40 毫秒间隔重试。遇到读写错误时回滚设置事务，错误响应不含本机路径、配置内容或凭据。
+
+| HTTP 状态与错误码 | 页面行为 |
+| --- | --- |
+| 503 `MODEL_CONFIG_BUSY` | 提示检查文件占用与访问权限，保留表单 |
+| 503 `MODEL_CONFIG_IO` | 提示检查目录、磁盘空间和 JSON 格式，保留表单 |
+| 503 `UNAVAILABLE` | 提示检查服务运行状态 |
+| 422 `VALIDATION_FAILED` | 按原有流程定位配置字段 |
+
+### 验证与限制
+
+- 在 macOS 上构建本机服务和真实接口页面。使用带中文和空格的临时目录，配置三种模型，在提交前停止测试服务，恢复后先回查再手动提交。重启后验证模型分配、配置文件和 API 脱敏。见 [本机回归测试](../../../screwllum-ui/tests/native-setup.mjs)。
+- [浏览器联调](../../../screwllum-ui/tests/batch-onboarding.mjs)覆盖联网状态误判、浏览器缺少 UUID 接口、代理错误页面、保存回执丢失、版本冲突和手动重试。[文件测试](../../../packages/host/test/model-config-file.test.ts)注入共享冲突和磁盘错误，检查原文件保留与临时文件清理。[接口回归](../../../packages/web-api/test/onboarding.test.ts)检查配置文件损坏后的数据库回滚和同键重试。
+- 未在 Windows 宿主机执行启动脚本或验证真实文件占用。Windows 不适用 Unix 文件访问位断言，目录权限以本机访问控制列表为准。见 [Node.js 文件权限说明](https://nodejs.org/docs/latest-v22.x/api/fs.html#fschmodpath-mode-callback)。

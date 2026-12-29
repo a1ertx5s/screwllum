@@ -2,7 +2,7 @@ import { applyLiveEvent } from './liveEvents'
 import { clearRecentRecords } from './liveExecution'
 import { applyBusinessEvent, useBusinessFeed } from './businessEvents'
 import { create } from 'zustand'
-import { web, mockMode, apiBase, cache, ApiError, type S, type Live } from './client'
+import { web, mockMode, localApi, apiBase, cache, ApiError, type S, type Live } from './client'
 import { applyChatEvent } from './turnEvents'
 import { applyExecutionEvent } from './executionEvents'
 
@@ -129,7 +129,7 @@ function close() {
 }
 
 function unavailable() {
-  if (!paused && navigator.onLine) return false
+  if (!paused && (localApi || navigator.onLine)) return false
   useStream.setState({ status: paused ? 'paused' : 'offline', retryIn: 0 })
   return true
 }
@@ -138,7 +138,7 @@ function retry() {
   close()
   if (unavailable()) return
   const retryIn = Math.min(30, 2 ** failures++)
-  useStream.setState({ status: 'reconnecting', retryIn })
+  useStream.setState({ status: navigator.onLine ? 'reconnecting' : 'offline', retryIn })
   retryTimer = window.setTimeout(() => void connect(), retryIn * 1000)
 }
 
@@ -244,6 +244,8 @@ export function reconnect() {
   void connect()
 }
 function offline() {
+  // Retry only the stream, never a write. Loopback can survive loss of internet.
+  if (localApi) return retry()
   close()
   if (!paused) useStream.setState({ status: 'offline', retryIn: 0 })
 }

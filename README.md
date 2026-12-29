@@ -27,7 +27,7 @@ cd screwllum
 | --- | --- | --- |
 | [用示例数据体验界面](#本地演示) | Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:5173](http://127.0.0.1:5173) |
 | [部署完整工作区](#docker-compose) | Docker Engine、Docker Compose v2 | [127.0.0.1:3840](http://127.0.0.1:3840) |
-| [从源码运行](#本机运行) | macOS 或 Linux、Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
+| [从源码运行](#本机运行) | Windows（原生启动试用）、macOS 或 Linux、Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
 
 ### 本地演示
 
@@ -60,6 +60,10 @@ docker compose ps
 - 端口冲突时可用 `SCREWLLUM_PORT=3910 docker compose up -d --build`，然后打开 <http://127.0.0.1:3910>。更多选项见 [Compose 部署指南](docs/deployment.md#2-docker-compose-部署)。
 
 ### 本机运行
+
+**Windows** 安装 Node.js 和 pnpm 后，双击仓库根目录的 [start-windows.cmd](start-windows.cmd)。等待终端显示服务地址，保持窗口打开，访问 <http://127.0.0.1:3840>。脚本会检查端口、补装缺少的依赖、构建前后端并启动本机服务。详见 [Windows 部署与初始化排查](docs/deployment.md#windows)。
+
+以下命令适用于 macOS 和 Linux。
 
 后端和前端分别维护依赖和锁文件。请使用 `build:live` 构建连接真实 API 的页面，默认的前端 `build` 会打包演示版。
 
@@ -94,7 +98,7 @@ node apps/server/dist/src/index.js --home "$HOME/.screwllum" --port 3840
 | 路径 | 内容 |
 | --- | --- |
 | `screwllum.db` | SQLite 数据库，保存会话、任务、授权、审批、发现、知识库与设置 |
-| `pi/models.json` | 模型服务配置和**明文 API Key**，文件权限为 `0600` |
+| `pi/models.json` | 模型服务配置和**明文 API Key**，macOS 和 Linux 创建权限为 `0600`，Windows 请限制数据目录的访问权限 |
 | `chat/`、`artifacts/` | 会话记录与上传附件 |
 | `evidence/`、`reports/` | 按 SHA-256 存储的证据正文和各版本报告 |
 

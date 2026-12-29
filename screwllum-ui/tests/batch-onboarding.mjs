@@ -51,10 +51,13 @@ test(
     await label('模型编号').nth(1).fill('demo/plan')
     await label('显示名称').nth(1).fill('规划模型')
     await label('上游模型标识').nth(1).fill('remote/plan')
+    await button('添加模型').click()
+    await label('模型编号').nth(2).fill('demo/worker')
     await button('下一步').click()
     await expect(label('执行轮次')).toHaveValue('15')
     await button('按模块分配').click()
     await label('Planner').selectOption('local-gateway/demo/plan')
+    await label('Worker').selectOption('local-gateway/demo/worker')
     await label('Planner 温度').fill('0.7')
     await label('Worker 最大输出 Tokens').fill('8192')
     await label('执行轮次').fill('22')
@@ -76,7 +79,7 @@ test(
       shared: 'local-gateway/demo/local/chat',
       pi: 'local-gateway/demo/local/chat',
       planner: 'local-gateway/demo/plan',
-      worker: 'local-gateway/demo/local/chat',
+      worker: 'local-gateway/demo/worker',
     })
     assert.equal(saved.allocation.options.planner.temperature, 0.7)
     assert.equal(saved.allocation.options.worker.maxTokens, 8192)
@@ -89,9 +92,10 @@ test(
     const next = (await h.api(status)).body
     assert.equal(next.needsSetup, false)
     assert(next.steps.every((s) => s.done))
-    assert.equal(next.availableModelCount, 2)
+    assert.equal(next.availableModelCount, 3)
     const { body: options } = await h.api('/api/tasks/create-options')
     assert.equal(options.defaults.models.planner, 'demo/plan')
+    assert.equal(options.defaults.models.worker, 'demo/worker')
     assert.equal(options.defaults.budget.turns, 22)
     await page.reload()
     await expect(button('实时连接')).toBeVisible()
@@ -108,7 +112,7 @@ test(
 )
 
 test(
-  'Onboarding · real version conflict, lost response, idempotent retry and status-only recovery',
+  'Onboarding · real version conflict, failed submission, idempotent retry and status-only recovery',
   { timeout: 55000 },
   async (t) => {
     const { h, visit, button, page, label, enter, submissions, paths, errors } = await setup(t)
@@ -128,20 +132,12 @@ test(
     await expect(page.getByRole('alert')).toContainText('已更新版本')
     await expect(label('并行上限')).toHaveValue('5')
     assert.deepEqual(paths(), [status, complete, status])
-    await page.route(
-      '**' + complete,
-      async (route) => {
-        const result = await route.fetch()
-        assert.equal(result.status(), 200)
-        await route.abort('failed')
-      },
-      { times: 1 },
-    )
+    await page.route('**' + complete, (route) => route.abort('failed'), { times: 1 })
     await submit.evaluate((b) => {
       b.click()
       b.click()
     })
-    await expect(page.getByRole('alert')).toContainText('未收到保存结果')
+    await expect(page.getByRole('alert')).toContainText('工作空间仍待初始化')
     assert.equal(submissions().length, 2)
     await page.route('**' + status, unavailable, { times: 1 })
     await submit.click()
@@ -211,7 +207,23 @@ test(
     await page.route('**' + complete, unavailable, { times: 1 })
     await submit.click()
     await expect(page.getByRole('alert')).toContainText('服务暂不可用')
-    await expect(page.getByRole('alert')).toContainText('pi 目录')
+    await expect(page.getByRole('alert')).toContainText('HTTP 503')
+    for (const [code, hint] of [
+      ['MODEL_CONFIG_BUSY', '文件被占用'],
+      ['MODEL_CONFIG_IO', '目录的权限'],
+    ]) {
+      await page.route(
+        '**' + complete,
+        (route) =>
+          route.fulfill({
+            status: 503,
+            json: { code, message: 'fixture', retryable: true },
+          }),
+        { times: 1 },
+      )
+      await submit.click()
+      await expect(page.getByRole('alert')).toContainText(hint)
+    }
     const send = async (headers, body) => h.api(complete, { method: 'POST', headers, json: body })
     const [first, last] = submissions()
     assert.notEqual(first.headers()['idempotency-key'], last.headers()['idempotency-key'])
@@ -249,6 +261,82 @@ test(
     await submit.click()
     await expect(button('实时连接')).toBeVisible()
     assert.equal((await h.api(status)).body.providerCount, 1)
+    assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'Onboarding · local API works without internet status or randomUUID and recovers a lost receipt',
+  { timeout: 55000 },
+  async (t) => {
+    const { h, page, visit, enter, button, submissions, errors, paths } = await setup(t)
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'onLine', { value: false })
+      Object.defineProperty(crypto, 'randomUUID', { value: undefined })
+    })
+    await visit('setup')
+    await enter()
+    await button('下一步').click()
+    await page.route(
+      '**' + complete,
+      async (route) => {
+        const result = await route.fetch()
+        assert.equal(result.status(), 200)
+        await route.abort('failed')
+      },
+      { times: 1 },
+    )
+    await button('完成初始化').click()
+    await expect(button('实时连接')).toHaveAttribute('title', '实时在线')
+    assert.deepEqual(paths().slice(0, 4), [status, complete, status, '/api/dashboard'])
+    assert.equal(submissions().length, 1)
+    assert.match(
+      submissions()[0].headers()['idempotency-key'],
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+    )
+    assert.equal((await h.api(status)).body.needsSetup, false)
+    await visit('settings/providers')
+    await expect(page.getByRole('main')).toContainText('本地测试网关')
+    assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'Onboarding · service outage, status-only recovery, bad proxy replies and retry',
+  { timeout: 55000 },
+  async (t) => {
+    const { page, visit, enter, label, button, submissions, errors } = await setup(t)
+    await visit('setup')
+    await enter()
+    await label('API Key').fill('fixture-only-key')
+    await button('下一步').click()
+    await label('并行上限').fill('6')
+    const submit = button('完成初始化')
+    const alert = page.getByRole('alert')
+    await page.route('**' + complete, (route) => route.abort('connectionrefused'), { times: 1 })
+    await page.route('**' + status, (route) => route.abort('connectionrefused'), { times: 1 })
+    await submit.click()
+    await expect(alert).toContainText('无法连接本机 Web API')
+    await expect(label('并行上限')).toBeDisabled()
+    await button('重新检查').click()
+    await expect(alert).toContainText('工作空间仍待初始化')
+    await expect(label('并行上限')).toHaveValue('6')
+    assert.equal(submissions().length, 1)
+    for (const [http, body, hint] of [
+      [500, '', 'HTTP 500'],
+      [200, '<html>fixture-only-key</html>', 'JSON'],
+      [200, '{}', 'HTTP 200'],
+    ]) {
+      await page.route('**' + complete, (route) => route.fulfill({ status: http, body }), { times: 1 })
+      await submit.click()
+      await expect(alert).toContainText(hint)
+      await expect(alert).not.toContainText('fixture-only-key')
+      await expect(label('并行上限')).toHaveValue('6')
+    }
+    await submit.click()
+    await expect(button('实时连接')).toBeVisible()
+    assert.equal(new Set(submissions().map((req) => req.headers()['idempotency-key'])).size, 1)
+    assert.equal(submissions().length, 5)
     assert.deepEqual(errors, [])
   },
 )

@@ -1,21 +1,23 @@
 import { useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, RefreshCw } from 'lucide-react'
-import { type Live, ApiError, cache, mockMode, unwrap, versionHeaders, web } from '../api/client'
+import { type Live, ApiError, cache, mockMode, versionHeaders } from '../api/client'
 import {
   allocationErrors,
   apiKeyError,
+  completeSetup,
   fieldErrors,
   initialSetup,
   prepareSetup,
   providerErrors,
   readSetup,
+  setupIssue,
   type Errors,
   type Status,
 } from '../api/setup'
 import { AllocationStep, ProviderStep } from '../components/SetupFields'
 import '../styles/setup.css'
 
-type Check = 'saved' | 'conflict'
+type Check = 'saved' | 'conflict' | { issue: string }
 type Attempt = { payload: string; headers: ReturnType<typeof versionHeaders> }
 
 export function SetupPage({
@@ -49,22 +51,25 @@ export function SetupPage({
     })
   }
 
-  // Once a write succeeds, only repeat the status read, even if that read fails.
+  // A missing response can still mean the server committed. Only replay reads automatically.
   async function confirmStatus(reason: Check) {
     setPending(reason)
     let next: Status
     try {
-      next = await readSetup()
-    } catch {
-      setNotice(
-        (reason === 'saved' ? '设置已保存。' : '工作空间配置已变化。') +
-          '暂时无法确认最新状态，请重新检查。',
-      )
+      next = await readSetup(5000)
+    } catch (error) {
+      const prefix =
+        reason === 'saved'
+          ? '设置已保存。'
+          : reason === 'conflict'
+            ? '工作空间配置已变化。'
+            : '暂时无法确认保存结果。'
+      setNotice(prefix + setupIssue(error) + '恢复后请重新检查。')
       return
     }
     if (!next.needsSetup) {
       if (
-        reason === 'conflict' ||
+        reason !== 'saved' ||
         cache.getQueryData<Live['Settings']>(['settings'])?.version !== next.settingsVersion
       )
         cache.clear()
@@ -73,6 +78,13 @@ export function SetupPage({
     }
     setStatus(next)
     setPending(undefined)
+    if (typeof reason === 'object' && next.settingsVersion === status.settingsVersion) {
+      // Preserve the idempotency key if a user retries the same form.
+      setNotice(
+        (pending ? '已重新连接。' : reason.issue) + '工作空间仍待初始化。已保留输入，可再次提交。',
+      )
+      return
+    }
     attempt.current = null
     setNotice('工作空间配置已变化，已更新版本并保留你的输入。请核对后再次提交。')
   }
@@ -115,13 +127,7 @@ export function SetupPage({
       attempt.current = { payload, headers: versionHeaders(status.settingsVersion) }
     let settings
     try {
-      settings = await unwrap(
-        web.POST('/setup/complete', {
-          params: { header: attempt.current.headers },
-          body,
-          signal: AbortSignal.timeout(30000),
-        }),
-      )
+      settings = await completeSetup(body, attempt.current.headers)
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 412 || (error.status === 409 && error.problem.code === 'STATE_CHANGED')) {
@@ -129,7 +135,13 @@ export function SetupPage({
           return
         }
         if (error.status === 503) {
-          setNotice('服务暂不可用。请检查服务端工作区的 pi 目录是否存在且可写。表单已保留，可直接重试。')
+          setNotice(
+            error.problem.code === 'MODEL_CONFIG_BUSY'
+              ? '模型配置文件被占用或无法替换。请关闭占用该文件的程序，检查工作区 pi 目录的写入权限后重试。'
+              : error.problem.code === 'MODEL_CONFIG_IO'
+                ? '无法读写模型配置。请检查工作区 pi 目录的权限、磁盘空间和 models.json 文件格式。已保留输入。'
+                : '服务暂不可用（HTTP 503）。请检查后端运行状态，稍后重试。',
+          )
           return
         }
         if (error.status === 422 && error.problem.fields?.length) {
@@ -153,7 +165,7 @@ export function SetupPage({
           )
         }
       } else {
-        setNotice('未收到保存结果。请检查网络后重试，保留原配置重试不会重复创建服务商。')
+        await confirmStatus({ issue: setupIssue(error) })
       }
       return
     }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHarness } from './scripted-harness.js';
 import { findOpenApiContractPath, loadContract } from '../src/index.js';
@@ -62,6 +62,21 @@ test('fresh install setup: status -> atomic complete -> needsSetup false, replay
       json: { ...body, allocation: { ...body.allocation, assignment: { ...body.allocation.assignment, worker: 'onboard-provider/nope' } } },
     });
     assert.equal(wrongModel.status, 422);
+
+    // A failed file write must not consume the idempotency key or advance the SQLite snapshot.
+    mkdirSync(dirname(modelsPath), { recursive: true });
+    const broken = '{"apiKey":"preserve-existing-value",';
+    writeFileSync(modelsPath, broken);
+    const failed = await api('/api/setup/complete', {
+      method: 'POST', headers: { 'idempotency-key': 'setup-1', 'if-match': `"${before.body.settingsVersion}"` }, json: body,
+    });
+    assert.equal(failed.status, 503);
+    assert.equal(failed.body.code, 'MODEL_CONFIG_IO');
+    assert(!JSON.stringify(failed.body).includes('preserve-existing-value'));
+    assert(!JSON.stringify(failed.body).includes(body.apiKey));
+    assert.equal(readFileSync(modelsPath, 'utf8'), broken);
+    assert.deepEqual((await api('/api/setup/status')).body, before.body);
+    rmSync(dirname(modelsPath), { recursive: true, force: true });
 
     const done = await api('/api/setup/complete', {
       method: 'POST', headers: { 'idempotency-key': 'setup-1', 'if-match': `"${before.body.settingsVersion}"` }, json: body,

@@ -27,7 +27,7 @@ cd screwllum
 | --- | --- | --- |
 | [Try the demo](#local-demo) | Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:5173](http://127.0.0.1:5173) |
 | [Deploy the full workspace](#docker-compose) | Docker Engine, Docker Compose v2 | [127.0.0.1:3840](http://127.0.0.1:3840) |
-| [Run from source](#run-from-source) | macOS or Linux, Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
+| [Run from source](#run-from-source) | Windows (preview), macOS or Linux, Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
 
 ### Local demo
 
@@ -60,6 +60,10 @@ Once the container is healthy, open <http://127.0.0.1:3840> and [configure the m
 - If port 3840 is busy, run `SCREWLLUM_PORT=3910 docker compose up -d --build` and open <http://127.0.0.1:3910>. See the [Compose guide](docs/deployment.md#2-docker-compose-部署) for other options.
 
 ### Run from source
+
+**Windows** users can install Node.js and pnpm, then double-click [start-windows.cmd](start-windows.cmd). It checks the port, installs missing dependencies, builds both projects and starts the local service. Leave the terminal open and visit <http://127.0.0.1:3840> once the address appears. See the [Windows guide](docs/deployment.md#windows) for other ports and troubleshooting.
+
+On macOS and Linux, use the following commands.
 
 The backend and UI have separate dependencies and lockfiles. Use `build:live` to connect to the real API. The UI's default `build` command produces the demo.
 
@@ -94,7 +98,7 @@ The data directory defaults to `~/.screwllum`. Override it with `--home` or `SCR
 | Path | Contents |
 | --- | --- |
 | `screwllum.db` | SQLite database for sessions, tasks, authorizations, approvals, findings, knowledge and settings |
-| `pi/models.json` | Provider settings and **plaintext API keys**, with file mode `0600` |
+| `pi/models.json` | Provider settings and **plaintext API keys**, created with mode `0600` on macOS and Linux. Restrict access to the data directory on Windows |
 | `chat/`, `artifacts/` | Conversation logs and uploaded attachments |
 | `evidence/`, `reports/` | Evidence files keyed by SHA-256 and versioned reports |
 
