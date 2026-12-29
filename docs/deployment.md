@@ -33,7 +33,7 @@ corepack prepare pnpm@10.32.1 --activate
 
 ## 2. Docker Compose 部署
 
-仓库提供 [Dockerfile](../Dockerfile)、[docker-compose.yml](../docker-compose.yml) 和 [.dockerignore](../.dockerignore)。Compose 会从当前源码构建本地镜像 `screwllum:0.1.1`；后端 API 与前端由同一个容器进程提供。Docker 会把容器端口转发到宿主机，因此你直接在宿主浏览器访问，不需要进入容器。
+仓库提供 [Dockerfile](../Dockerfile)、[docker-compose.yml](../docker-compose.yml) 和 [.dockerignore](../.dockerignore)。Compose 会从当前源码构建本地镜像 `screwllum:0.1.2`；后端 API 与前端由同一个容器进程提供。Docker 会把容器端口转发到宿主机，因此你直接在宿主浏览器访问，不需要进入容器。
 
 ### 2.1 启动与访问
 
@@ -82,7 +82,7 @@ docker compose stop
 docker run --rm --user root \
   -v screwllum-data:/data:ro \
   -v "$PWD":/backup \
-  screwllum:0.1.1 \
+  screwllum:0.1.2 \
   tar -czf /backup/screwllum-data-$(date +%F).tar.gz -C /data .
 docker compose start
 ```
@@ -97,7 +97,7 @@ docker volume rm screwllum-data
 docker run --rm --user root \
   -v screwllum-data:/data \
   -v "$PWD":/backup \
-  screwllum:0.1.1 \
+  screwllum:0.1.2 \
   tar -xzf /backup/screwllum-data-YYYY-MM-DD.tar.gz -C /data
 docker compose up -d
 ```
@@ -408,7 +408,7 @@ sudo systemctl start screwllum
 
 ## 8. 备份、恢复与升级
 
-**从 v0.1.0 升级到 v0.1.1 时，请先停止服务并备份完整数据目录或数据卷。** 首次启动会将数据库从 v19 迁移到 v20，为每个会话保存自动续跑状态。已有会话默认关闭。若需回退，请使用升级前的备份和匹配的旧版本。
+**升级前请先停止服务并备份完整数据目录或数据卷。** 从 v0.1.1 升级到 v0.1.2 沿用数据库 v20。从 v0.1.0 直接升级时，首次启动会将数据库从 v19 迁移到 v20，为每个会话保存自动续跑状态。已有会话默认关闭。若需回退，请使用升级前的备份和匹配的旧版本。
 
 ### 8.1 备份
 
@@ -571,5 +571,5 @@ docker compose logs screwllum
 - 使用 Docker Compose 时，`docker compose stop` 停止容器，`docker compose down` 移除容器但保留数据卷；`docker compose down -v` 会同时删除数据卷，执行前务必确认已完成备份。
 - 彻底删除前确认已经导出需要的报告和证据。数据目录一旦删除不可恢复。
 - 卸载代码目录不会自动删除数据目录；`~/.screwllum` 或你指定的 `--home` 需要单独处理。
-- 删除 Docker 镜像不会删除数据卷：`docker image rm screwllum:0.1.1` 只移除本地镜像。
+- 删除 Docker 镜像不会删除数据卷：`docker image rm screwllum:0.1.2` 只移除本地镜像。
 - 清理旧凭据时，先在模型服务商处吊销它；仅删除本地文件并不等于凭据失效。

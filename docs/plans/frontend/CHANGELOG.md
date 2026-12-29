@@ -6,6 +6,8 @@
 
 ## 未发布
 
+## Screwllum v0.1.2 · 2026-12-29
+
 ### 2026-12-29 · 6.15 · Windows 本机启动与初始化恢复
 
 - 新增 [start-windows.cmd](../../../start-windows.cmd)。启动时检查 Node.js 和端口，构建连接本机 Web API 的前端。[部署指南](../../deployment.md#windows)补充数据目录、端口和排查步骤。

@@ -24,7 +24,7 @@ FROM node:22-bookworm-slim AS runtime
 LABEL org.opencontainers.image.title="Screwllum" \
       org.opencontainers.image.description="Local-first authorized security testing agent with a Web workspace" \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.version="0.1.1" \
+      org.opencontainers.image.version="0.1.2" \
       org.opencontainers.image.source="https://github.com/a1ertx5s/screwllum"
 
 ENV NODE_ENV=production
