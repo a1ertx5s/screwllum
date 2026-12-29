@@ -6,6 +6,15 @@
 
 ## 未发布
 
+## Screwllum v0.1.2 · 2026-12-29
+
+### 2026-12-29 · 6.15 · Windows 本机启动与初始化恢复
+
+- 新增 [start-windows.cmd](../../../start-windows.cmd)。启动时检查 Node.js 和端口，构建连接本机 Web API 的前端。[部署指南](../../windows.md)补充数据目录、端口和排查步骤。
+- 浏览器报告离线时仍可连接本机服务。首次保存遇到断线、超时、空响应或错误页面后，先读取初始化状态。服务恢复后可保留表单重试，避免自动重发 API Key。
+- 模型配置兼容 UTF-8 BOM。Windows 短暂占用时有限重试。原文件无法解析或替换时保留原文件，返回可区分的错误。
+- [验证记录](phase-6.md#windows-setup)覆盖三个角色的模型分配、连接恢复、重启后持久化和真实文件占用。[Windows Server 2025 与 Edge 验证](https://github.com/a1ertx5s/screwllum/actions/runs/52441620458)通过。
+
 ## Screwllum v0.1.1 · 2026-12-27
 
 ### 2026-12-27 · 6.14 · 会话自动续跑

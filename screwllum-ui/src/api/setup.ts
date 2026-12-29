@@ -1,4 +1,4 @@
-import { unwrap, web, type Live } from './client'
+import { ApiError, requestId, web, type Live, type versionHeaders } from './client'
 
 export type Setup = Live['SetupCompletion']
 export type Status = Live['SetupStatus']
@@ -18,17 +18,48 @@ export const limits = {
   maxTokens: [128, 131072],
 } as const
 
-export async function readSetup() {
-  const status = await unwrap(
-    web.GET('/setup/status', { cache: 'no-store', signal: AbortSignal.timeout(15000) }),
-  )
+class InvalidReply extends Error {
+  constructor(readonly status: number) {
+    super('初始化接口返回格式异常')
+  }
+}
+
+// Keep raw exceptions and proxy response bodies out of the UI. They can include credentials.
+export function setupIssue(error: unknown) {
+  if (error instanceof InvalidReply || error instanceof ApiError)
+    return `初始化接口返回异常（HTTP ${error.status}）。请检查 Web API 服务和代理配置。`
+  if (error instanceof SyntaxError) return '初始化接口未返回有效的 JSON。请检查代理配置。'
+  if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name))
+    return '等待初始化接口响应超时。'
+  return '无法连接本机 Web API。请确认服务窗口仍在运行，并核对端口。'
+}
+
+export async function completeSetup(body: Setup, headers: ReturnType<typeof versionHeaders>) {
+  const { data, error, response } = await web.POST('/setup/complete', {
+    params: { header: headers },
+    body,
+    signal: AbortSignal.timeout(30000),
+  })
+  if (error && typeof error.code === 'string' && typeof error.message === 'string')
+    throw new ApiError(response.status, error)
+  if (!data || !Number.isSafeInteger(data.version) || !Array.isArray(data.providers) || !data.allocation)
+    throw new InvalidReply(response.status)
+  return data
+}
+
+export async function readSetup(timeout = 15000): Promise<Status> {
+  const { data: status, response } = await web.GET('/setup/status', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeout),
+  })
   if (
+    !status ||
     typeof status.needsSetup !== 'boolean' ||
     !Number.isSafeInteger(status.settingsVersion) ||
     !status.defaults ||
     !Array.isArray(status.steps)
   )
-    throw new Error('初始化状态不完整')
+    throw new InvalidReply(response.status)
   return status
 }
 
@@ -42,7 +73,7 @@ export function initialSetup(status: Status): Setup {
   const params = { temperature: 0.3, maxTokens: 4096 }
   return {
     provider: {
-      providerId: status.providerCount ? 'gateway-' + crypto.randomUUID().slice(0, 8) : 'local-gateway',
+      providerId: status.providerCount ? 'gateway-' + requestId().slice(0, 8) : 'local-gateway',
       name: '',
       protocol: 'openai_compatible',
       endpoint: '',

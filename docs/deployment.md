@@ -1,6 +1,6 @@
 # Screwllum 部署与使用指南
 
-[项目 README](../README.md) · [当前实现架构](architecture.md) · [前端说明](../screwllum-ui/README.md)
+[项目 README](../README.md) · [Windows 专用指南](windows.md) · [当前实现架构](architecture.md) · [前端说明](../screwllum-ui/README.md)
 
 本文面向第一次在 Docker 或本机 Node.js 环境部署 Screwllum 的使用者，覆盖容器部署、安装、首次配置、数据位置、后台运行、备份升级和常见问题。
 
@@ -10,7 +10,7 @@ Screwllum 当前是**单用户、本地运行**的应用：没有内置账号体
 
 | 项目 | 要求 |
 | --- | --- |
-| 操作系统 | Docker 方式由 Docker Engine 支持；本机方式支持 macOS 或 Linux |
+| 操作系统 | Docker 方式由 Docker Engine 支持；本机方式支持 macOS 或 Linux，另提供 [Windows 原生启动](#windows) |
 | Docker | Docker 方式：Docker Engine 与 Docker Compose v2；当前 Release 提供本地构建，不依赖预构建镜像 |
 | Node.js | 本机方式：`>=22.19`；Docker 方式不需要 |
 | pnpm | 本机方式：`10.32.1`；Docker 方式不需要 |
@@ -33,7 +33,7 @@ corepack prepare pnpm@10.32.1 --activate
 
 ## 2. Docker Compose 部署
 
-仓库提供 [Dockerfile](../Dockerfile)、[docker-compose.yml](../docker-compose.yml) 和 [.dockerignore](../.dockerignore)。Compose 会从当前源码构建本地镜像 `screwllum:0.1.1`；后端 API 与前端由同一个容器进程提供。Docker 会把容器端口转发到宿主机，因此你直接在宿主浏览器访问，不需要进入容器。
+仓库提供 [Dockerfile](../Dockerfile)、[docker-compose.yml](../docker-compose.yml) 和 [.dockerignore](../.dockerignore)。Compose 会从当前源码构建本地镜像 `screwllum:0.1.2`；后端 API 与前端由同一个容器进程提供。Docker 会把容器端口转发到宿主机，因此你直接在宿主浏览器访问，不需要进入容器。
 
 ### 2.1 启动与访问
 
@@ -82,7 +82,7 @@ docker compose stop
 docker run --rm --user root \
   -v screwllum-data:/data:ro \
   -v "$PWD":/backup \
-  screwllum:0.1.1 \
+  screwllum:0.1.2 \
   tar -czf /backup/screwllum-data-$(date +%F).tar.gz -C /data .
 docker compose start
 ```
@@ -97,7 +97,7 @@ docker volume rm screwllum-data
 docker run --rm --user root \
   -v screwllum-data:/data \
   -v "$PWD":/backup \
-  screwllum:0.1.1 \
+  screwllum:0.1.2 \
   tar -xzf /backup/screwllum-data-YYYY-MM-DD.tar.gz -C /data
 docker compose up -d
 ```
@@ -123,6 +123,26 @@ docker compose up -d --build
 - 镜像内包含 Node.js、Pi 运行时以及 `bash`、`curl`、`dnsutils`、`file`、`git`、`iproute2`、`jq`、`netcat`、`openssl`、`procps`、`python3`、`ripgrep`、`xxd` 等常用命令。它不是完整的安全工具箱；需要更多工具时扩展 [Dockerfile](../Dockerfile) 并重新构建。
 
 ## 3. 安装与构建（本机 Node.js）
+
+<a id="windows"></a>
+
+### Windows 原生启动
+
+[下载 v0.1.2 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip) · [分步安装和首次配置](windows.md) · [备份与升级](windows.md#upgrade)
+
+安装 Node.js 22.19 或更新版本和 pnpm 10.32.1。完整解压源码包后，双击根目录的 [start-windows.cmd](../start-windows.cmd)，或在该目录打开 PowerShell 并运行以下命令。
+
+```powershell
+.\start-windows.cmd
+```
+
+脚本会检查端口、安装缺少的依赖、构建前后端并启动服务。看到 `Screwllum Web API listening` 后，访问 <http://127.0.0.1:3840>。网页和接口共用这个端口。请保持服务窗口打开，按 Ctrl+C 停止。
+
+默认数据目录为 `%USERPROFILE%\.screwllum`。端口冲突时，在同一窗口设置 `$env:SCREWLLUM_PORT = '3910'` 后再次启动。升级请保留原数据目录。若提交时失去连接，保留当前页面，按 [Windows 指南](windows.md)检查服务，恢复后点击“重新检查”。
+
+以下本机命令使用 Bash 语法。Windows 用户请使用上方的 PowerShell 指南。
+
+### macOS 和 Linux
 
 从仓库根目录执行。前端 `screwllum-ui` 有独立的 `pnpm-lock.yaml`，所以需要单独安装它的依赖。
 
@@ -294,7 +314,7 @@ curl -s http://127.0.0.1:3840/api/setup/status
 ├── screwllum.db-wal      # WAL 日志（运行时存在）
 ├── screwllum.db-shm      # 共享内存文件（运行时存在）
 ├── pi/
-│   ├── models.json       # 服务商连接信息、模型与 API Key（0600）
+│   ├── models.json       # 服务商连接信息、模型与 API Key（明文）
 │   ├── auth.json
 │   └── models-store.json
 ├── evidence/             # 按 SHA-256 命名的证据正文
@@ -305,7 +325,7 @@ curl -s http://127.0.0.1:3840/api/setup/status
 ```
 
 - **SQLite**：任务、会话、消息、审批、授权、证据元数据、发现、报告版本、知识库、设置和通知已读状态等业务数据。
-- **`pi/models.json`**：模型服务商地址、协议、模型列表和 API Key。它是 Pi 运行时实际读取的文件；Web 设置保存凭据后会同步更新，文件权限为 `0600`。
+- **`pi/models.json`**：模型服务商地址、协议、模型列表和 API Key。它是 Pi 运行时实际读取的文件；Web 设置保存凭据后会同步更新，macOS 和 Linux 上创建权限为 `0600`。Windows 的实际访问权限取决于文件和目录的访问控制列表，请使用当前用户的私有目录。
 - **模型分配、默认预算、偏好**等设置保存在数据库中，并由 Web 设置接口维护。
 - **`evidence/`、`artifacts/`、`chat/`、`reports/`**：数据库只保存索引/元数据，正文或较大文件放在这些目录。
 
@@ -370,7 +390,7 @@ sudo systemctl start screwllum
 
 ## 8. 备份、恢复与升级
 
-**从 v0.1.0 升级到 v0.1.1 时，请先停止服务并备份完整数据目录或数据卷。** 首次启动会将数据库从 v19 迁移到 v20，为每个会话保存自动续跑状态。已有会话默认关闭。若需回退，请使用升级前的备份和匹配的旧版本。
+**升级前请先停止服务并备份完整数据目录或数据卷。** 从 v0.1.1 升级到 v0.1.2 沿用数据库 v20。从 v0.1.0 直接升级时，首次启动会将数据库从 v19 迁移到 v20，为每个会话保存自动续跑状态。已有会话默认关闭。若需回退，请使用升级前的备份和匹配的旧版本。
 
 ### 8.1 备份
 
@@ -435,7 +455,7 @@ sudo systemctl start screwllum
 
    然后在自己电脑打开 <http://127.0.0.1:3840>。不要用局域网共享或公网反向代理直接暴露 3840。
 
-2. **API Key 是本地明文。** `pi/models.json` 权限为 `0600`，但获得该文件或备份的人可以读到 Key。使用独立的测试凭据，限制数据目录和备份权限，不要放入生产凭据。
+2. **API Key 是本地明文。** 获得 `pi/models.json` 或备份的人可以读到 Key。使用独立的测试凭据，限制数据目录和备份权限，不要放入生产凭据。
 
 3. **运行工具没有 OS 沙箱。** Pi Bash 工具不按授权域名或目标 argv 做强制过滤，也没有命令白名单、网络出口隔离或系统调用沙箱。授权范围、风险、审批和预算检查仍会执行，但它们不是进程隔离。Docker 容器以非 root 用户运行可以收窄对宿主文件的直接访问，但它不是为执行不可信代码而设计的安全沙箱，也没有限制模型发起网络访问。只应在可信、隔离的 CTF/实验靶场中使用；优先保留人工审批。
 
@@ -533,5 +553,5 @@ docker compose logs screwllum
 - 使用 Docker Compose 时，`docker compose stop` 停止容器，`docker compose down` 移除容器但保留数据卷；`docker compose down -v` 会同时删除数据卷，执行前务必确认已完成备份。
 - 彻底删除前确认已经导出需要的报告和证据。数据目录一旦删除不可恢复。
 - 卸载代码目录不会自动删除数据目录；`~/.screwllum` 或你指定的 `--home` 需要单独处理。
-- 删除 Docker 镜像不会删除数据卷：`docker image rm screwllum:0.1.1` 只移除本地镜像。
+- 删除 Docker 镜像不会删除数据卷：`docker image rm screwllum:0.1.2` 只移除本地镜像。
 - 清理旧凭据时，先在模型服务商处吊销它；仅删除本地文件并不等于凭据失效。

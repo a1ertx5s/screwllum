@@ -1,5 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readModelConfig, writeModelConfig } from './model-config-file.js';
 import { Service, type Context, type Plugin } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 import type {} from './contracts.js';
@@ -150,15 +149,14 @@ function validEndpoint(value: unknown): string | undefined {
 }
 
 function readProviders(path: string | undefined): ProviderView[] {
-  if (path === undefined || !existsSync(path)) return [];
-  let parsed: unknown;
+  if (path === undefined) return [];
+  let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
+    parsed = readModelConfig(path);
   } catch {
     return [];
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
-  const rawProviders = (parsed as { providers?: unknown }).providers;
+  const rawProviders = parsed.providers;
   if (rawProviders === null || typeof rawProviders !== 'object' || Array.isArray(rawProviders)) {
     return [];
   }
@@ -450,18 +448,8 @@ export class SettingsService extends Service {
   private writeModelsFile(settings: SettingsView, secrets?: Record<string, string | null>): void {
     const path = this.config.modelsJsonPath;
     if (path === undefined) return;
-    let doc: any = { providers: {} };
-    if (existsSync(path)) {
-      try {
-        doc = JSON.parse(readFileSync(path, 'utf8')) as any;
-      } catch {
-        doc = { providers: {} };
-      }
-    }
-    if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) doc = { providers: {} };
-    const oldProviders = doc.providers && typeof doc.providers === 'object' && !Array.isArray(doc.providers)
-      ? doc.providers as Record<string, any>
-      : {};
+    const doc = readModelConfig(path);
+    const oldProviders = (doc.providers ?? {}) as Record<string, any>;
     const providers: Record<string, any> = {};
     for (const provider of settings.providers) {
       const oldProvider = oldProviders[provider.providerId] && typeof oldProviders[provider.providerId] === 'object'
@@ -491,12 +479,7 @@ export class SettingsService extends Service {
       }
       providers[provider.providerId] = raw;
     }
-    doc.providers = providers;
-    mkdirSync(dirname(path), { recursive: true });
-    const temporary = `${path}.tmp`;
-    writeFileSync(temporary, JSON.stringify(doc, null, 2), { mode: 0o600 });
-    renameSync(temporary, path);
-    try { chmodSync(path, 0o600); } catch { /* best effort on platforms without chmod */ }
+    writeModelConfig(path, { ...doc, providers });
   }
 
   async discoverModels(input: {
@@ -518,7 +501,7 @@ export class SettingsService extends Service {
     let key = input.apiKey;
     if ((key === undefined || key === '') && input.providerId !== undefined && this.config.modelsJsonPath !== undefined) {
       try {
-        const doc = JSON.parse(readFileSync(this.config.modelsJsonPath, 'utf8')) as any;
+        const doc = readModelConfig(this.config.modelsJsonPath) as any;
         const stored = doc?.providers?.[input.providerId]?.apiKey;
         if (typeof stored === 'string' && stored !== '') key = stored;
       } catch {

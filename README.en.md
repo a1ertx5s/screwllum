@@ -16,7 +16,9 @@
 
 ## Quick start
 
-Clone the repository and choose one of the options below. Run all commands from the repository root. The interface and the detailed guides are in Simplified Chinese.
+**On Windows**, download the [v0.1.2 Windows source ZIP](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip) and follow the [Windows deployment guide](docs/windows.md). Extract the entire archive before launching the script.
+
+You can also clone the repository and choose one of the options below. Run all commands from the repository root. The interface and the detailed guides are in Simplified Chinese.
 
 ```bash
 git clone https://github.com/a1ertx5s/screwllum.git
@@ -27,7 +29,7 @@ cd screwllum
 | --- | --- | --- |
 | [Try the demo](#local-demo) | Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:5173](http://127.0.0.1:5173) |
 | [Deploy the full workspace](#docker-compose) | Docker Engine, Docker Compose v2 | [127.0.0.1:3840](http://127.0.0.1:3840) |
-| [Run from source](#run-from-source) | macOS or Linux, Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
+| [Run from source](#run-from-source) | Windows, macOS or Linux, Node.js ≥ 22.19, pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
 
 ### Local demo
 
@@ -60,6 +62,10 @@ Once the container is healthy, open <http://127.0.0.1:3840> and [configure the m
 - If port 3840 is busy, run `SCREWLLUM_PORT=3910 docker compose up -d --build` and open <http://127.0.0.1:3910>. See the [Compose guide](docs/deployment.md#2-docker-compose-部署) for other options.
 
 ### Run from source
+
+**Windows** users can install Node.js and pnpm, then double-click [start-windows.cmd](start-windows.cmd). It checks the port, installs missing dependencies, builds both projects and starts the local service. Leave the terminal open and visit <http://127.0.0.1:3840> once the address appears. See the [Windows guide](docs/windows.md) for other ports and troubleshooting.
+
+On macOS and Linux, use the following commands.
 
 The backend and UI have separate dependencies and lockfiles. Use `build:live` to connect to the real API. The UI's default `build` command produces the demo.
 
@@ -94,7 +100,7 @@ The data directory defaults to `~/.screwllum`. Override it with `--home` or `SCR
 | Path | Contents |
 | --- | --- |
 | `screwllum.db` | SQLite database for sessions, tasks, authorizations, approvals, findings, knowledge and settings |
-| `pi/models.json` | Provider settings and **plaintext API keys**, with file mode `0600` |
+| `pi/models.json` | Provider settings and **plaintext API keys**, created with mode `0600` on macOS and Linux. Restrict access to the data directory on Windows |
 | `chat/`, `artifacts/` | Conversation logs and uploaded attachments |
 | `evidence/`, `reports/` | Evidence files keyed by SHA-256 and versioned reports |
 
@@ -125,7 +131,7 @@ Browser tests require Chrome. Run `pnpm --dir screwllum-ui test:e2e` for the dem
 - [Architecture and runtime](docs/architecture.md) · [Deployment and operations](docs/deployment.md)
 - [OpenAPI contract](docs/plans/frontend/api/openapi.auto-continue.yaml) · [Model configuration API](docs/plans/frontend/api/model-setup-integration.md) · [Frontend changelog](docs/plans/frontend/CHANGELOG.md)
 - [TSecBench unattended CLI container](docs/tsecbench/README.md)
-- [Screwllum v0.1.1](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.1) uses draft Web API `0.10.0-auto-continue.1` with 95 operations. The application and API contract have independent version numbers.
+- [Screwllum v0.1.2](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.2) uses draft Web API `0.10.0-auto-continue.1` with 95 operations. The application and API contract have independent version numbers.
 
 ## License
 

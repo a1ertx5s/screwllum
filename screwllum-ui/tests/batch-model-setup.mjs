@@ -67,7 +67,9 @@ async function fixture(t) {
   const checkFile = async (providerId, expected) => {
     const providers = JSON.parse(await readFile(file, 'utf8')).providers
     assert(providers[providerId].apiKey === expected)
-    assert.equal((await stat(file)).mode & 0o777, 0o600)
+    const info = await stat(file)
+    assert(info.isFile())
+    if (process.platform !== 'win32') assert.equal(info.mode & 0o777, 0o600)
   }
   const credentialWrites = () => requests.filter((r) => r.url().endsWith('/credential'))
   const approve = async () => {

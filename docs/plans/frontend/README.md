@@ -2,7 +2,11 @@
 
 [独立前端](../../../screwllum-ui/README.md) · [第六阶段](phase-6.md) · [第五阶段](phase-5.md) · [4.2 页面还原](phase-4.2.md) · [4.1 动效记录](phase-4.md#41-阶段动效验收) · [第四阶段记录](phase-4.md) · [第三阶段记录](phase-3.md) · [HTML 原型](../../prototypes/task.html) · [第一阶段验收](phase-1.md) · [第二阶段验收](phase-2.md) · [Web API 接口清单](api/README.md) · [变更日志](CHANGELOG.md)
 
-**第六阶段 · 6.14 · 会话自动续跑**
+**第六阶段 · 6.15 · Windows 本机启动与初始化恢复**
+
+新增 [Windows 启动脚本](../../../start-windows.cmd)和[部署指南](../../windows.md)。本机启动与保存按实际接口响应判断连接。初始化回执不确定时只回查状态，保留三角色分配和草稿。文件占用、磁盘或配置异常有单独提示。沿用 95 个操作。见[验证记录及限制](phase-6.md#windows-setup)。
+
+**6.14 · 会话自动续跑**
 
 [AI 会话](http://127.0.0.1:3840/#/sessions)底部的发送按钮左侧新增“自动续跑”。按会话保存开关，跨窗口同步，自动触发以紧凑提示显示。当前 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 共 95 个操作，含工作区 SSE 订阅。[接口说明](api/auto-continue-integration.md) · [6.14 联调记录](phase-6.md#auto-continue)
 

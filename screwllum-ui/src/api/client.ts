@@ -14,6 +14,11 @@ export const apiBase: string =
     : mockMode || import.meta.env.DEV
       ? '/api'
       : import.meta.env.VITE_API_BASE || '/api'
+// An offline Windows network profile can still reach the local Web service.
+export const localApi =
+  !mockMode &&
+  typeof window !== 'undefined' &&
+  ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(apiBase, location.href).hostname)
 // SSE uses EventSource. Allow only the operations implemented in the current Web API.
 const routes = {
   GET: [
@@ -138,7 +143,7 @@ const options = {
       )
         return Promise.reject(new Error('当前 Web API 尚未开放此操作'))
     }
-    if (typeof window !== 'undefined' && !navigator.onLine && request.method !== 'GET')
+    if (!localApi && typeof window !== 'undefined' && !navigator.onLine && request.method !== 'GET')
       return Promise.reject(new Error('网络离线，操作未提交。恢复连接后请重新确认。'))
     return globalThis.fetch(request)
   },
@@ -147,7 +152,7 @@ export const api = createClient<paths>(options)
 export const web = createClient<Pick<MvpPaths, WebRoute>>(options)
 export const cache = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, retry: false },
+    queries: { staleTime: 30_000, retry: false, networkMode: localApi ? 'always' : 'online' },
     mutations: { retry: false, networkMode: 'always' },
   },
 })
@@ -182,7 +187,17 @@ export async function unwrap<T>(
   throw new Error('未收到有效的响应')
 }
 
-export const mutationHeaders = () => ({ 'Idempotency-Key': crypto.randomUUID() })
+export function requestId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  return Array.from(
+    bytes,
+    (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0'),
+  ).join('')
+}
+export const mutationHeaders = () => ({ 'Idempotency-Key': requestId() })
 export const versionHeaders = (version: number) => ({
   ...mutationHeaders(),
   'If-Match': '"' + version + '"',

@@ -131,24 +131,28 @@ export interface Harness {
 }
 
 export async function createHarness(options: {
+  freshSetup?: boolean;
   chatScripts?: ScriptedChatScript[];
   piScripts?: FakePiRunScript[];
 }): Promise<Harness> {
   const workspace = createTempWorkspace('screwllum-web-cd-');
-  const modelsPath = workspace.path('models.json');
-  writeFileSync(
-    modelsPath,
-    JSON.stringify({
-      providers: {
-        'local-gateway': {
-          baseUrl: 'http://127.0.0.1:3425/v1',
-          api: 'openai-completions',
-          apiKey: 'sk-cd-secret',
-          models: [{ id: 'auto/deepseek-v4.1-flash', name: 'DeepSeek Local' }],
+  // Fresh installs start with no pi directory. Keep the open SQLite DB outside it.
+  const modelsPath = options.freshSetup ? workspace.path('pi', 'models.json') : workspace.path('models.json');
+  if (!options.freshSetup) {
+    writeFileSync(
+      modelsPath,
+      JSON.stringify({
+        providers: {
+          'local-gateway': {
+            baseUrl: 'http://127.0.0.1:3425/v1',
+            api: 'openai-completions',
+            apiKey: 'sk-cd-secret',
+            models: [{ id: 'auto/deepseek-v4.1-flash', name: 'DeepSeek Local' }],
+          },
         },
-      },
-    }),
-  );
+      }),
+    );
+  }
   const ctx = new Context();
   await ctx.plugin(StorePlugin, { path: workspace.path('screwllum.db') });
   await ctx.plugin(BudgetPlugin);

@@ -11,7 +11,18 @@ import {
   Paperclip,
 } from 'lucide-react'
 import { limitBudget, taskPayload } from '../api/creation'
-import { useSession, api, web, cache, ApiError, unwrap, mockMode, type S } from '../api/client'
+import {
+  requestId,
+  localApi,
+  useSession,
+  api,
+  web,
+  cache,
+  ApiError,
+  unwrap,
+  mockMode,
+  type S,
+} from '../api/client'
 import {
   readLocal,
   writeLocal,
@@ -184,7 +195,7 @@ function Editor({
   }
   async function submit() {
     if (busy || delay) return
-    if (!mockMode && !navigator.onLine) {
+    if (!mockMode && !localApi && !navigator.onLine) {
       report('网络离线，操作未提交。恢复连接后请重新确认。')
       return
     }
@@ -209,7 +220,7 @@ function Editor({
         return
       }
       const payload: S['NewTask'] = d.pending ?? {
-        clientRequestId: crypto.randomUUID(),
+        clientRequestId: requestId(),
         sessionId: d.sessionId || null,
         sourceMessageId: d.sourceMessageId,
         attachmentIds: d.attachmentIds,

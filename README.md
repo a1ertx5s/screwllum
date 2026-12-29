@@ -16,7 +16,9 @@
 
 ## 快速开始
 
-先获取源码。下面三种方式任选一种，命令均在仓库根目录执行。
+**Windows 用户**可以直接[下载 v0.1.2 Windows 源码包](https://github.com/a1ertx5s/screwllum/releases/download/v0.1.2/screwllum-0.1.2-windows-source.zip)，按 [Windows 部署指南](docs/windows.md)安装依赖并启动。
+
+也可以用 Git 获取源码。下列命令均在仓库根目录执行。
 
 ```bash
 git clone https://github.com/a1ertx5s/screwllum.git
@@ -27,7 +29,7 @@ cd screwllum
 | --- | --- | --- |
 | [用示例数据体验界面](#本地演示) | Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:5173](http://127.0.0.1:5173) |
 | [部署完整工作区](#docker-compose) | Docker Engine、Docker Compose v2 | [127.0.0.1:3840](http://127.0.0.1:3840) |
-| [从源码运行](#本机运行) | macOS 或 Linux、Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
+| [从源码运行](#本机运行) | Windows、macOS 或 Linux、Node.js ≥ 22.19、pnpm 10.32.1 | [127.0.0.1:3840](http://127.0.0.1:3840) |
 
 ### 本地演示
 
@@ -60,6 +62,10 @@ docker compose ps
 - 端口冲突时可用 `SCREWLLUM_PORT=3910 docker compose up -d --build`，然后打开 <http://127.0.0.1:3910>。更多选项见 [Compose 部署指南](docs/deployment.md#2-docker-compose-部署)。
 
 ### 本机运行
+
+**Windows** 安装 Node.js 和 pnpm 后，双击仓库根目录的 [start-windows.cmd](start-windows.cmd)。等待终端显示服务地址，保持窗口打开，访问 <http://127.0.0.1:3840>。脚本会检查端口、补装缺少的依赖、构建前后端并启动本机服务。详见 [Windows 部署与初始化排查](docs/windows.md)。
+
+以下命令适用于 macOS 和 Linux。
 
 后端和前端分别维护依赖和锁文件。请使用 `build:live` 构建连接真实 API 的页面，默认的前端 `build` 会打包演示版。
 
@@ -94,7 +100,7 @@ node apps/server/dist/src/index.js --home "$HOME/.screwllum" --port 3840
 | 路径 | 内容 |
 | --- | --- |
 | `screwllum.db` | SQLite 数据库，保存会话、任务、授权、审批、发现、知识库与设置 |
-| `pi/models.json` | 模型服务配置和**明文 API Key**，文件权限为 `0600` |
+| `pi/models.json` | 模型服务配置和**明文 API Key**，macOS 和 Linux 创建权限为 `0600`，Windows 请限制数据目录的访问权限 |
 | `chat/`、`artifacts/` | 会话记录与上传附件 |
 | `evidence/`、`reports/` | 按 SHA-256 存储的证据正文和各版本报告 |
 
@@ -125,7 +131,7 @@ pnpm --dir screwllum-ui api:check
 - [架构与运行时](docs/architecture.md) · [部署与运维](docs/deployment.md)
 - [OpenAPI 契约](docs/plans/frontend/api/openapi.auto-continue.yaml) · [模型配置接口](docs/plans/frontend/api/model-setup-integration.md) · [前端变更日志](docs/plans/frontend/CHANGELOG.md)
 - [TSecBench 无人值守命令行容器](docs/tsecbench/README.md)
-- [Screwllum v0.1.1](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.1) 对应 Web API 草案 `0.10.0-auto-continue.1`，共 95 个操作。应用和接口契约各自维护版本号。
+- [Screwllum v0.1.2](https://github.com/a1ertx5s/screwllum/releases/tag/v0.1.2) 对应 Web API 草案 `0.10.0-auto-continue.1`，共 95 个操作。应用和接口契约各自维护版本号。
 
 ## 许可证
 

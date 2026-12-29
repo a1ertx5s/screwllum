@@ -20,7 +20,7 @@ import {
   Layers,
 } from 'lucide-react'
 import { downloadFile } from '../api/results'
-import { ApiError, web, mockMode, cache, unwrap, versionHeaders, type S } from '../api/client'
+import { requestId, ApiError, web, mockMode, cache, unwrap, versionHeaders, type S } from '../api/client'
 import { useTodos, useSettings, useOptions } from '../api/workspace'
 import { Header, DownloadButton, Timestamp, TaskLink } from '../components/Catalog'
 import { Modal, QueryState } from '../components/ui/common'
@@ -480,7 +480,7 @@ function Providers({ s, done }: Props) {
           className="btn primary"
           onClick={() =>
             edit({
-              providerId: crypto.randomUUID(),
+              providerId: requestId(),
               name: '',
               enabled: true,
               protocol: 'openai_compatible',
