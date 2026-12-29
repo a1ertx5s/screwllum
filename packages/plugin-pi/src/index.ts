@@ -105,6 +105,15 @@ function workerInheritedEnv(allowlist: readonly string[] | undefined): Record<st
     const value = process.env[name];
     if (value !== undefined) result[name] = value;
   }
+  // Windows PowerShell may hang resolving built-in cmdlets in the minimal worker
+  // environment. Supply machine module directories only, unless explicitly overridden.
+  if (process.platform === 'win32' && process.env.SYSTEMROOT && process.env.ProgramFiles &&
+      !Object.keys(result).some((key) => key.toUpperCase() === 'PSMODULEPATH')) {
+    result.PSModulePath = [
+      join(process.env.SYSTEMROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
+      join(process.env.ProgramFiles, 'WindowsPowerShell', 'Modules'),
+    ].join(';');
+  }
   return result;
 }
 

@@ -36,10 +36,13 @@ test('Web setup routes each role to its remote model without a launch override, 
   mock.listen(0, '127.0.0.1');
   await once(mock, 'listening');
   const previous = process.env.SCREWLLUM_MODEL;
+  const previousAllowlist = process.env.SCREWLLUM_WORKER_ENV_ALLOWLIST;
   delete process.env.SCREWLLUM_MODEL;
+  delete process.env.SCREWLLUM_WORKER_ENV_ALLOWLIST;
   let server: Awaited<ReturnType<typeof startWebServer>> | undefined;
   t.after(async () => {
     if (previous !== undefined) process.env.SCREWLLUM_MODEL = previous;
+    if (previousAllowlist !== undefined) process.env.SCREWLLUM_WORKER_ENV_ALLOWLIST = previousAllowlist;
     await server?.close();
     mock.close();
     mock.closeAllConnections();
@@ -103,6 +106,12 @@ test('Web setup routes each role to its remote model without a launch override, 
   for (const { arguments: [, , options] } of workers) {
     assert.equal(options?.windowsHide, true, 'Pi subprocesses must not open Windows console windows');
     assert.deepEqual(options?.stdio, ['pipe', 'pipe', 'pipe']);
+    if (process.platform === 'win32' && process.env.SYSTEMROOT && process.env.ProgramFiles) {
+      assert.equal(options?.env?.PSModulePath, [
+        join(process.env.SYSTEMROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
+        join(process.env.ProgramFiles, 'WindowsPowerShell', 'Modules'),
+      ].join(';'));
+    }
   }
 
   await server.close();
