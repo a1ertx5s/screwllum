@@ -6,6 +6,14 @@
 
 ## 未发布
 
+## Screwllum v0.1.3 · 2026-12-29
+
+### 2026-12-29 · 6.16 · Windows 与 Web 任务模型分配
+
+- 修复初始化成功后，Planner、Worker 或收尾总结仍提示 `No valid model configured` 的问题。启动脚本无需额外传入模型编号。
+- 统一模型、按模块分配和任务自定义模型均可用于实际请求。服务商的上游编号与本地别名可以不同。遇到服务商已停用或同名模型无法区分时，提示检查分配。
+- 沿用 95 个 Web API 操作和数据库 v20。[升级步骤](../../windows.md#upgrade)及[验证记录](phase-6.md#role-models)已更新。[Windows Server 2025 与 Edge](https://github.com/a1ertx5s/screwllum/actions/runs/52463561937)通过。
+
 ## Screwllum v0.1.2 · 2026-12-29
 
 ### 2026-12-29 · 6.15 · Windows 本机启动与初始化恢复

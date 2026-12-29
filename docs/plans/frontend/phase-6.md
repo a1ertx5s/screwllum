@@ -2,7 +2,7 @@
 
 [开发计划](README.md) · [变更日志](CHANGELOG.md) · [MVP 清单](api/README.md) · [Batch A 交接](../../integration/web-mvp/batch-a-startup.md) · [Batch B 交接](../../integration/web-mvp/batch-b-create.md)
 
-**当前进度为 [6.15](#windows-setup)，已接入 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 的 95 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，[6.13](#model-setup) 增加模型探测和凭据写入，6.14 增加会话续跑的读取与保存。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
+**当前进度为 [6.16](#role-models)，已接入 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 的 95 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，[6.13](#model-setup) 增加模型探测和凭据写入，6.14 增加会话续跑的读取与保存。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
 
 ## 6.1 · Batch A 启动与只读查询
 
@@ -450,3 +450,20 @@ pnpm --dir screwllum-ui test:live
 - [浏览器联调](../../../screwllum-ui/tests/batch-onboarding.mjs)覆盖联网状态误判、浏览器缺少 UUID 接口、代理错误页面、保存回执丢失、版本冲突和手动重试。[文件测试](../../../packages/host/test/model-config-file.test.ts)注入共享冲突和磁盘错误，检查原文件保留与临时文件清理。[接口回归](../../../packages/web-api/test/onboarding.test.ts)检查配置文件损坏后的数据库回滚和同键重试。
 - [Windows Server 2025 验证](https://github.com/a1ertx5s/screwllum/actions/runs/52441620458)使用 Node.js 22.19.0 和 pnpm 10.32.1，从空目录启动 `start-windows.cmd`，检查中文数据路径、指定端口和模型文件共享锁。在 Edge 中验证断线恢复、三个角色分别保存和服务重启。首次测试发现清理配置目录时会尝试删除仍在使用的临时 SQLite 数据库，已将测试用的配置放进独立的 `pi` 子目录。
 - Windows 不适用 Unix 文件访问位断言，目录权限以本机访问控制列表为准。见 [Node.js 文件权限说明](https://nodejs.org/docs/latest-v22.x/api/fs.html#fschmodpath-mode-callback)。
+
+<a id="role-models"></a>
+
+## 6.16 · Web 角色模型调用
+
+v0.1.2 可以保存三个模型，但双击 Windows 启动脚本时通常没有全局模型参数。任务请求未携带模型编号，Pi 在连接服务商之前报 `No valid model configured`。同一问题也可在 macOS 复现。
+
+- v0.1.3 在发起请求时读取分配。Pi Engine 使用会话指定的模型或 Pi 分配。Planner、Worker 和收尾总结读取任务中的模型快照。没有任务分配时使用当前系统设置。共享模式使用共享槽位，收尾总结使用 Planner 的模型。
+- 请求本身指定的模型优先，其次是启动时的显式覆盖，再使用 Web 分配。调用模型时将本地编号转换为服务商的上游编号，保留编号中的斜杠。服务商停用或无法唯一匹配时提示重新检查分配。
+- Web API 仍为 `0.10.0-auto-continue.1`，共 95 个操作。数据库仍为 v20。从 v0.1.2 升级可复用原工作区和密钥。
+
+### 6.16 验收
+
+- [本机模型请求测试](../../../apps/server/test/web-role-models.test.ts)使用中文路径、空工作区和本地模拟模型接口。通过初始化接口保存三个角色后，使用真实 Pi 子进程发出文本请求，核对上游收到的编号，并验证重启与显式覆盖。没有向外部模型发送请求。
+- [任务配置回归](../../../packages/web-api/test/task-models.test.ts)使用脚本化响应核对规划、Worker 和收尾请求，以及调整默认分配、同名模型、停用服务商和任务自定义分配。
+- [Windows Server 2025 验证](https://github.com/a1ertx5s/screwllum/actions/runs/52463561937)通过。Node.js 22.19.0、pnpm 10.32.1、CMD 启动、文件占用、Edge 初始化与断线恢复、角色模型请求均通过。验证使用独立分支，未改动主分支的工作流配置。
+- 本地通过后端 161 项测试、前端 68 项单元测试、7 项初始化和模型设置浏览器测试及 1 项生产构建启动恢复测试。类型检查、接口类型一致性检查和真实数据源前端构建通过。
