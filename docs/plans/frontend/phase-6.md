@@ -2,7 +2,7 @@
 
 [开发计划](README.md) · [变更日志](CHANGELOG.md) · [MVP 清单](api/README.md) · [Batch A 交接](../../integration/web-mvp/batch-a-startup.md) · [Batch B 交接](../../integration/web-mvp/batch-b-create.md)
 
-**当前进度为 [6.16](#role-models)，已接入 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 的 95 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，[6.13](#model-setup) 增加模型探测和凭据写入，6.14 增加会话续跑的读取与保存。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
+**当前进度为 [6.17](#console-windows)，已接入 [0.10.0-auto-continue.1](api/openapi.auto-continue.yaml) 的 95 个操作。** 首版 30 个操作包括一条工作区 SSE 订阅。[6.8](#results) 增加 15 个结果接口，[6.9](#ops) 增加 5 个操作与导出接口，[6.10](#complete) 补齐 37 个操作，[6.11](#approval-mode) 新增 2 个自动审批操作，[6.12](#onboarding) 新增 2 个初始化操作，[6.13](#model-setup) 增加模型探测和凭据写入，6.14 增加会话续跑的读取与保存。[6.5](#ui-parity) 记录共用界面，[6.6](#must-events) 接入实时事件，[6.7](#chat-markdown) 增加 AI 回复排版。按 [Batch B](#batch-b)、[Batch C](#batch-c)、[Batch D](#batch-d) 依次验证创建、对话、执行与审批。范围遵循[后端适配指南](../../integration/web-mvp/frontend-adaptation-guide.md)。
 
 ## 6.1 · Batch A 启动与只读查询
 
@@ -467,3 +467,16 @@ v0.1.2 可以保存三个模型，但双击 Windows 启动脚本时通常没有�
 - [任务配置回归](../../../packages/web-api/test/task-models.test.ts)使用脚本化响应核对规划、Worker 和收尾请求，以及调整默认分配、同名模型、停用服务商和任务自定义分配。
 - [Windows Server 2025 验证](https://github.com/a1ertx5s/screwllum/actions/runs/52463561937)通过。Node.js 22.19.0、pnpm 10.32.1、CMD 启动、文件占用、Edge 初始化与断线恢复、角色模型请求均通过。验证使用独立分支，未改动主分支的工作流配置。
 - 本地通过后端 161 项测试、前端 68 项单元测试、7 项初始化和模型设置浏览器测试及 1 项生产构建启动恢复测试。类型检查、接口类型一致性检查和真实数据源前端构建通过。
+
+<a id="console-windows"></a>
+
+## 6.17 · Windows 命令行窗口
+
+Windows 启动脚本保留主服务窗口和 Ctrl+C 停止方式。[Pi 子进程入口](../../../packages/plugin-pi/src/index.ts)为单轮对话、Planner、Worker 及收尾总结统一指定 `windowsHide`。三个标准流继续通过管道传输。此次调整保留进程隔离、日志、审批和取消机制，不修改第三方依赖或系统终端设置。
+
+### 6.17 验收
+
+- [角色调用测试](../../../apps/server/test/web-role-models.test.ts)在真实创建三个子进程时检查窗口和管道选项。旧版缺少窗口选项，新增断言失败。修复后使用本地模拟模型服务验证流式响应和服务重启。
+- [Windows Server 2025 验证](https://github.com/a1ertx5s/screwllum/actions/runs/52473081628)在独立验证分支上采样可见控制台窗口。启动时检测到 1 个主窗口，对话、角色模型请求及 4 个并发节点运行时均未观察到新增控制台。并发用例使用本地回显程序，覆盖 Node.js、CMD、Windows PowerShell 和 PowerShell 7。未验证外部应用主动创建的独立窗口。
+- 并发测试发现精简环境下 Windows PowerShell 的 `Write-Output` 可能超时。[独立回显对比](https://github.com/a1ertx5s/screwllum/actions/runs/52472818440)显示仅指定系统内置模块目录仍然超时。增加 Program Files 下的机器级目录后成功。Worker 默认使用这两个目录构造 `PSModulePath`，保留显式传入的同名变量。
+- 本地通过后端 161 项测试、前端 68 项单元测试、7 项初始化和模型配置浏览器测试以及生产构建的启动恢复测试。Web API 仍为 `0.10.0-auto-continue.1`，共 95 个操作。数据库沿用 v20。

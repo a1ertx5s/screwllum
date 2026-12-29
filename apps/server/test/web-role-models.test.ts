@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,10 +36,13 @@ test('Web setup routes each role to its remote model without a launch override, 
   mock.listen(0, '127.0.0.1');
   await once(mock, 'listening');
   const previous = process.env.SCREWLLUM_MODEL;
+  const previousAllowlist = process.env.SCREWLLUM_WORKER_ENV_ALLOWLIST;
   delete process.env.SCREWLLUM_MODEL;
+  delete process.env.SCREWLLUM_WORKER_ENV_ALLOWLIST;
   let server: Awaited<ReturnType<typeof startWebServer>> | undefined;
   t.after(async () => {
     if (previous !== undefined) process.env.SCREWLLUM_MODEL = previous;
+    if (previousAllowlist !== undefined) process.env.SCREWLLUM_WORKER_ENV_ALLOWLIST = previousAllowlist;
     await server?.close();
     mock.close();
     mock.closeAllConnections();
@@ -70,6 +75,14 @@ test('Web setup routes each role to its remote model without a launch override, 
   });
   assert.equal(response.status, 200, await response.text());
 
+  // Observe the real spawn calls, including the named ESM import used by the Pi plugin.
+  const launches = t.mock.method(childProcess, 'spawn');
+  syncBuiltinESMExports();
+  t.after(() => {
+    launches.mock.restore();
+    syncBuiltinESMExports();
+  });
+
   const planner = await server.ctx.screwEngine.runRole({ role: 'planner', prompt: 'Say hello.', tools: [] });
   assert.equal(planner.status, 'completed', planner.error);
   const session = server.ctx.screwOperator.createSession();
@@ -87,6 +100,19 @@ test('Web setup routes each role to its remote model without a launch override, 
   const worker = await server.ctx.screwEngine.runRole({ role: 'worker', prompt: 'Say hello.', tools: [] });
   assert.equal(worker.status, 'completed', worker.error);
   assert.deepEqual(received, ['group/plan', 'group/chat', 'group/work']);
+  const workers = launches.mock.calls.filter(({ arguments: [exe, args] }) =>
+    exe === process.execPath && Array.isArray(args) && args[0]?.endsWith('worker.js'));
+  assert.equal(workers.length, 3);
+  for (const { arguments: [, , options] } of workers) {
+    assert.equal(options?.windowsHide, true, 'Pi subprocesses must not open Windows console windows');
+    assert.deepEqual(options?.stdio, ['pipe', 'pipe', 'pipe']);
+    if (process.platform === 'win32' && process.env.SYSTEMROOT && process.env.ProgramFiles) {
+      assert.equal(options?.env?.PSModulePath, [
+        join(process.env.SYSTEMROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
+        join(process.env.ProgramFiles, 'WindowsPowerShell', 'Modules'),
+      ].join(';'));
+    }
+  }
 
   await server.close();
   server = undefined;

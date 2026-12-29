@@ -6,6 +6,15 @@
 
 ## 未发布
 
+## Screwllum v0.1.4 · 2026-12-29
+
+### 2026-12-29 · 6.17 · Windows 命令行窗口
+
+- 修复 Pi 对话和任务执行时可能反复弹出命令行窗口的问题。保留主服务窗口、日志与 Ctrl+C 停止方式。
+- 补齐 Windows PowerShell 的系统模块搜索目录，解决精简环境下回显命令超时的问题。
+- 增加子进程窗口和管道回归检查。[原生 Windows 验证](https://github.com/a1ertx5s/screwllum/actions/runs/52473081628)覆盖主服务启动、三个角色调用和并发子进程。详见[验证记录](phase-6.md#console-windows)。
+- 从 v0.1.3 [升级](../../windows.md#upgrade)沿用原工作区、密钥和数据库 v20，无需重新初始化。Web API 没有变化。
+
 ## Screwllum v0.1.3 · 2026-12-29
 
 ### 2026-12-29 · 6.16 · Windows 与 Web 任务模型分配

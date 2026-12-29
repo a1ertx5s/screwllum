@@ -2,7 +2,11 @@
 
 [独立前端](../../../screwllum-ui/README.md) · [第六阶段](phase-6.md) · [第五阶段](phase-5.md) · [4.2 页面还原](phase-4.2.md) · [4.1 动效记录](phase-4.md#41-阶段动效验收) · [第四阶段记录](phase-4.md) · [第三阶段记录](phase-3.md) · [HTML 原型](../../prototypes/task.html) · [第一阶段验收](phase-1.md) · [第二阶段验收](phase-2.md) · [Web API 接口清单](api/README.md) · [变更日志](CHANGELOG.md)
 
-**第六阶段 · 6.16 · Web 角色模型调用**
+**第六阶段 · 6.17 · Windows 命令行窗口**
+
+Windows 启动后保留主服务窗口。Pi 对话和任务节点复用现有管道收发数据，避免反复弹出命令行窗口。见[验证记录](phase-6.md#console-windows)和[Windows 排查步骤](../../windows.md#console-windows)。
+
+**6.16 · Web 角色模型调用**
 
 修复 Windows 默认启动后任务节点提示未配置模型的问题。统一模型和按模块分配均已接入，任务配置与模型调用共用同一套分配规则。见[验证记录](phase-6.md#role-models)和[Windows 排查步骤](../../windows.md#node-models)。
 
